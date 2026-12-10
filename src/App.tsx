@@ -50,6 +50,11 @@ function currentNavigation(): { tab: Tab; section?: number } {
   return { tab: knownTab, section };
 }
 
+function appHistoryDepth(): number {
+  const depth: unknown = history.state?.ooDepth;
+  return typeof depth === 'number' && Number.isSafeInteger(depth) && depth >= 0 ? depth : 0;
+}
+
 function initialAppearance(): Appearance {
   try {
     const value = localStorage.getItem('oo_android_theme');
@@ -103,7 +108,7 @@ export default function App() {
   const [searchFilters, setSearchFilters] = useState<ForumSearch>(history.state?.ooFilters || {});
   const [firstPagePath, setFirstPagePath] = useState<string | undefined>(history.state?.ooFirstPage);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [messageKind, setMessageKind] = useState<MessageKind>('notifications');
+  const [messageKind, setMessageKind] = useState<MessageKind>(['notifications', 'letters', 'staff'].includes(history.state?.ooMessageKind) ? history.state.ooMessageKind : 'notifications');
   const [navHidden, setNavHidden] = useState(false);
   const lastScroll = useRef(0);
   const tabScroll = useRef(new Map<string, number>());
@@ -123,6 +128,7 @@ export default function App() {
   const [notification, setNotification] = useState('');
   const [contentLink, setContentLink] = useState<string | null>(null);
   const exitTimer = useRef<number | undefined>(undefined);
+  const backPending = useRef(false);
   const [appearance, setAppearance] = useState<Appearance>(initialAppearance);
   const [online, setOnline] = useState(navigator.onLine);
   const [pullDistance, setPullDistance] = useState(0);
@@ -141,17 +147,20 @@ export default function App() {
   const displayError = postsError;
   const isSearching = Boolean(query || Object.values(searchFilters).some(Boolean));
   const overlayOpen = authOpen || Boolean(readerPath || registrationPath || threadPath || pagePath || editorPath || localScreen || contentLink) || filtersOpen;
-  const screenState = () => ({ ooReader: readerPath, ooRegister: registrationPath, ooThread: threadPath, ooPage: pagePath, ooEditor: editorPath, ooLocal: localScreen, ooTab: tab, ooSection: selectedSection, ooQuery: query, ooSearchInput: searchInput, ooFilters: searchFilters, ooFeed: feedMode, ooFirstPage: firstPagePath, ooAuthOverlay: authOpen && history.state?.ooAuthOverlay === true, ooRegistrationFromAuth: Boolean(registrationPath) && history.state?.ooRegistrationFromAuth === true, ooRegistrationOverlay: Boolean(registrationPath) && history.state?.ooRegistrationOverlay === true });
+  const screenState = () => ({ ooReader: readerPath, ooRegister: registrationPath, ooThread: threadPath, ooPage: pagePath, ooEditor: editorPath, ooLocal: localScreen, ooTab: tab, ooSection: selectedSection, ooQuery: query, ooSearchInput: searchInput, ooFilters: searchFilters, ooFeed: feedMode, ooFirstPage: firstPagePath, ooMessageKind: messageKind, ooDepth: appHistoryDepth(), ooAuthOverlay: authOpen && history.state?.ooAuthOverlay === true, ooRegistrationFromAuth: Boolean(registrationPath) && history.state?.ooRegistrationFromAuth === true, ooRegistrationOverlay: Boolean(registrationPath) && history.state?.ooRegistrationOverlay === true });
   const clearedScreens = { ooReader: null, ooRegister: null, ooThread: null, ooPage: null, ooEditor: null, ooLocal: null };
   const currentScreenHash = () => localScreen ? `#${localScreen}` : editorPath ? '#editor' : pagePath ? '#page' : threadPath ? '#conversation' : readerPath ? `#post/${new URL(readerPath, 'https://openorigin.link').searchParams.get('id')}` : `#${tab}${selectedSection === undefined ? '' : `/${selectedSection}`}`;
   function clearPanels() {
     setReaderPath(null); setRegistrationPath(null); setThreadPath(null); setPagePath(null); setEditorPath(null); setLocalScreen(null);
     setAuthOpen(false); setClosingScreen(null); setContentLink(null); setNavHidden(false);
     window.clearTimeout(exitTimer.current);
+    exitTimer.current = undefined;
+    backPending.current = false;
   }
   function pushScreen(state: Record<string, unknown>, hash: string) {
+    const depth = appHistoryDepth();
     history.replaceState(screenState(), '', window.location.href);
-    history.pushState(state, '', hash);
+    history.pushState({ ...state, ooDepth: depth + 1 }, '', hash);
   }
 
   const refresh = useCallback(() => {
@@ -199,6 +208,8 @@ export default function App() {
   function finishLogin() {
     if (authFinishing.current) return;
     window.clearTimeout(exitTimer.current);
+    exitTimer.current = undefined;
+    backPending.current = false;
     setClosingScreen(null);
     setAuthOpen(false);
     setAfterLogin(undefined);
@@ -214,19 +225,16 @@ export default function App() {
   }
 
   function closeScreen(screen: Screen) {
-    if (closingScreen) return;
+    if (backPending.current) return;
+    backPending.current = true;
+    if (screen === 'auth') setAfterLogin(undefined);
     setClosingScreen(screen);
     const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 300;
     exitTimer.current = window.setTimeout(() => {
-      setClosingScreen(null);
-      if (screen === 'auth') { setAuthOpen(false); setAfterLogin(undefined); }
-      else if (screen === 'registration') setRegistrationPath(null);
-      else if (screen === 'thread') setThreadPath(null);
-      else if (screen === 'page') setPagePath(null);
-      else if (screen === 'editor') setEditorPath(null);
-      else if (screen === 'local') setLocalScreen(null);
-      else setReaderPath(null);
-      history.back();
+      exitTimer.current = undefined;
+      // popstate restores the complete parent screen in one render.
+      if (appHistoryDepth() > 0) history.back();
+      else navigate(tab, selectedSection, { replace: true });
     }, duration);
   }
 
@@ -240,8 +248,13 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = () => {
+      window.clearTimeout(exitTimer.current);
+      exitTimer.current = undefined;
+      backPending.current = false;
+      setClosingScreen(null);
       setFiltersOpen(false);
       setAuthOpen(window.location.hash === '#login');
+      if (window.location.hash !== '#login' && window.location.hash !== '#register' && typeof history.state?.ooRegister !== 'string') setAfterLogin(undefined);
       setReaderPath(typeof history.state?.ooReader === 'string' ? history.state.ooReader : null);
       setRegistrationPath(typeof history.state?.ooRegister === 'string' ? history.state.ooRegister : window.location.hash === '#register' ? '/register' : null);
       setThreadPath(typeof history.state?.ooThread === 'string' ? history.state.ooThread : null);
@@ -257,6 +270,7 @@ export default function App() {
       setSearchInput(typeof history.state?.ooSearchInput === 'string' ? history.state.ooSearchInput : '');
       setSearchFilters(history.state?.ooFilters || {});
       setFeedMode(['all','replies','day','hot','heat','featured'].includes(history.state?.ooFeed) ? history.state.ooFeed : 'all');
+      setMessageKind(['notifications', 'letters', 'staff'].includes(history.state?.ooMessageKind) ? history.state.ooMessageKind : 'notifications');
       if (authFinishing.current) {
         authFinishing.current = false;
         setQueuedAuthPath(authDestination.current);
@@ -287,7 +301,7 @@ export default function App() {
       if (destination.kind === 'login') { requestLogin(); return; }
       if (destination.kind === 'register') { openRegistration(destination.path); return; }
       if (destination.kind === 'thread') { openThread(destination.path); return; }
-      if (destination.kind === 'inbox') { navigate('messages'); setMessageKind(destination.inbox); return; }
+      if (destination.kind === 'inbox') { navigate('messages', undefined, { inbox: destination.inbox }); return; }
       if (destination.kind === 'home') { navigate('home'); return; }
       const next = { ...screenState(), ...clearedScreens };
       if (destination.kind === 'feed') {
@@ -317,7 +331,7 @@ export default function App() {
       }
     };
     const onBack = (event: Event) => {
-      if (!overlayOpen && selectedSection === undefined && !query && !firstPagePath && tab === 'home') return;
+      if (!overlayOpen && selectedSection === undefined && !query && !firstPagePath && tab === 'home' && appHistoryDepth() === 0) return;
       // Android needs a synchronous acknowledgement; the active screen may then protect a draft.
       event.preventDefault();
       queueMicrotask(() => {
@@ -331,8 +345,9 @@ export default function App() {
         else if (localScreen) closeScreen('local');
         else if (threadPath) closeScreen('thread');
         else if (readerPath) closeScreen('post');
-        else if (firstPagePath) history.back();
-        else { navigate('home'); }
+        else if (appHistoryDepth() > 0) {
+          if (!backPending.current) { backPending.current = true; history.back(); }
+        } else { navigate('home', undefined, { replace: true }); }
       });
     };
     window.addEventListener('openorigin:navigate', onNavigate);
@@ -342,7 +357,7 @@ export default function App() {
       window.removeEventListener('openorigin:navigate', onNavigate);
       window.removeEventListener('openorigin:back', onBack);
     };
-  }, [tab, selectedSection, query, authOpen, user, readerPath, closingScreen, filtersOpen, registrationPath, threadPath, pagePath, editorPath, localScreen, firstPagePath, searchFilters, searchInput, feedMode, contentLink, overlayOpen]);
+  }, [tab, selectedSection, query, authOpen, user, readerPath, closingScreen, filtersOpen, registrationPath, threadPath, pagePath, editorPath, localScreen, firstPagePath, searchFilters, searchInput, feedMode, messageKind, contentLink, overlayOpen]);
 
   useEffect(() => {
     if (!queuedAuthPath || authOpen || registrationPath) return;
@@ -383,16 +398,20 @@ export default function App() {
     return () => media.removeEventListener('change', apply);
   }, [appearance]);
 
-  function navigate(next: Tab, nextSection?: number) {
+  function navigate(next: Tab, nextSection?: number, options: { replace?: boolean; inbox?: MessageKind } = {}) {
     tabScroll.current.set(`${tab}/${selectedSection || 0}`, contentRef.current?.scrollTop || 0);
-    if (tab !== next || selectedSection !== nextSection || overlayOpen || firstPagePath || query) {
-      pushScreen({ ...screenState(), ...clearedScreens, ooTab: next, ooSection: nextSection, ooQuery: '', ooSearchInput: '', ooFilters: {}, ooFeed: 'all', ooFirstPage: undefined }, `#${next}${nextSection === undefined ? '' : `/${nextSection}`}`);
+    if (tab !== next || selectedSection !== nextSection || overlayOpen || firstPagePath || query || options.inbox && options.inbox !== messageKind) {
+      const state = { ...screenState(), ...clearedScreens, ooTab: next, ooSection: nextSection, ooQuery: '', ooSearchInput: '', ooFilters: {}, ooFeed: 'all', ooFirstPage: undefined, ooMessageKind: options.inbox ?? messageKind };
+      const hash = `#${next}${nextSection === undefined ? '' : `/${nextSection}`}`;
+      if (options.replace) history.replaceState(state, '', hash);
+      else pushScreen(state, hash);
     }
     clearPanels();
     setTab(next);
     setSelectedSection(nextSection);
     setQuery('');
     setSearchInput('');
+    if (options.inbox) setMessageKind(options.inbox);
     setFeedMode('all');
     setFirstPagePath(undefined);
     setSearchFilters(previous => Object.values(previous).some(Boolean) ? {} : previous);
@@ -468,7 +487,7 @@ export default function App() {
     setQuery(value);
     setFeedMode('all');
     setFirstPagePath(undefined);
-    if (tab !== 'home' && !showingCategoryPosts) { setTab('home'); history.pushState({}, '', '#home'); }
+    if (tab !== 'home' && !showingCategoryPosts) { pushScreen({ ...screenState(), ...clearedScreens, ooTab: 'home', ooQuery: value, ooFeed: 'all', ooFirstPage: undefined }, '#home'); setTab('home'); }
     const input = searchRef.current?.querySelector('input');
     input?.blur();
   }
@@ -539,7 +558,7 @@ export default function App() {
             {homeLoading && sections.length === 0 ? <LoadingPosts /> : sections.length > 0 ? <div className="oo-category-grid">{sections.map((item) => <button className="oo-category-card" key={item.id} type="button" onClick={() => navigate('categories', item.id)}><div className="oo-category-card-top"><SectionIcon section={item} /><h2>{item.name}</h2><ChevronRight size={17} /></div><p>{item.description || '发现更多交流与分享'}</p><div className="oo-category-meta">{item.postCount !== undefined && <span className="oo-category-count">{item.postCount.toLocaleString('zh-CN')} 篇帖子</span>}{item.lastUpdated && <span className="oo-category-updated">{item.lastUpdated}</span>}</div></button>)}</div> : <EmptyState icon={Layers3} title="暂未取得板块信息" detail="连接社区后，这里会显示网站的全部板块。" action="重新读取板块" onAction={refresh} />}
           </section>}
 
-          {tab === 'messages' && <MessageCenter user={user ?? null} onLogin={() => requestLogin('/notice', true)} initialKind={messageKind} onOpenThread={openInboxItem} />}
+          {tab === 'messages' && <MessageCenter user={user ?? null} onLogin={() => requestLogin('/notice', true)} initialKind={messageKind} onKindChange={setMessageKind} onOpenThread={openInboxItem} />}
 
           {tab === 'profile' && <ProfileCenter user={user ?? null} onLogin={() => requestLogin()} onOpen={openForumPage} appearance={appearance} onAppearance={setAppearance} />}
           </div>

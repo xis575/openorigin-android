@@ -2,10 +2,16 @@
 
 应用从 `release.config.json` 指定仓库的最新正式 GitHub Release 检查更新。仓库源码更新不会直接触发客户端下载；需要发布带 APK 的正式 Release。
 
+## 1.3.1 返回修复发布说明
+
+本修复版为 `1.3.1` / versionCode `6`。主要修复多数功能页面返回时需要重复操作、通知和私信不能恢复来源目录，以及取消登录和消息类型的返回状态问题；保留现有页面过渡动画。Android API 33+ 增加 `OnBackInvokedCallback`，传统返回键与新回调共用同一处理入口。
+
+源码全量 366 项测试及前端生产构建、资源同步已通过。发布前还应完成本轮签名 APK 的安装、逐级返回和覆盖升级验收，记录大小及 SHA-256 后上传。Android 9 模拟器能够覆盖传统返回入口；Android 17 真机尚未验证，发布说明应保留这一区别。详细执行状态见 [更新验收记录](VERIFICATION.md)。
+
 ## 版本与签名
 
 - 同时更新 `package.json`、`package-lock.json` 和 Android `versionName`，并递增 `android/app/build.gradle` 中的 `versionCode`。
-- GitHub tag 使用 `v主版本.次版本.修订号`，例如 `v1.3.0`。
+- GitHub tag 使用 `v主版本.次版本.修订号`，例如 `v1.3.1`。
 - 后续 APK 必须与已安装版本采用相同签名。使用固定的发布密钥，并独立备份；不要把密钥、密码或本机调试签名提交到仓库。
 - `release.config.json` 中的 `repository` 必须是实际发布 APK 的 `owner/repo`。
 

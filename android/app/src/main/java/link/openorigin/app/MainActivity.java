@@ -122,6 +122,8 @@ public final class MainActivity extends Activity {
     private boolean appRouterReady;
     private boolean appNavigationInFlight;
     private boolean appNavigationRetryRequested;
+    private Runnable unregisterSystemBack;
+    private boolean systemBackInFlight;
     private static final long MAX_BLOB_BYTES = 256L * 1024 * 1024;
     private AppUpdater appUpdater;
     private final AppUpdater.Listener updateListener = this::publishUpdateState;
@@ -151,6 +153,7 @@ public final class MainActivity extends Activity {
         applyTheme();
         if (!showWebViewCompatibilityNotice()) mainWebView.loadUrl(APP_URL);
         handleIntent(getIntent());
+        registerSystemBackCallback();
     }
 
     private boolean showWebViewCompatibilityNotice() {
@@ -322,7 +325,7 @@ public final class MainActivity extends Activity {
         settings.setUseWideViewPort(true);
         if (Build.VERSION.SDK_INT >= 26) settings.setSafeBrowsingEnabled(true);
         if (Build.VERSION.SDK_INT >= 29) settings.setForceDark(WebSettings.FORCE_DARK_OFF);
-        settings.setUserAgentString(settings.getUserAgentString() + " OpenOriginAndroid/1.3.0");
+        settings.setUserAgentString(settings.getUserAgentString() + " OpenOriginAndroid/" + BuildConfig.VERSION_NAME);
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false);
         view.setDownloadListener((url, userAgent, disposition, mime, length) -> requestDownload(view, url, userAgent, disposition, mime));
     }
@@ -687,11 +690,28 @@ public final class MainActivity extends Activity {
             else closeDetail();
         } else mainWebView.evaluateJavascript("window.dispatchEvent(new Event('openorigin:back'))", null);
     }
-    @Override public void onBackPressed() {
+    private void registerSystemBackCallback() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            unregisterSystemBack = Api33BackNavigation.register(this, this::handleSystemBack);
+        }
+    }
+    private static final class Api33BackNavigation {
+        static Runnable register(Activity activity, Runnable onBack) {
+            android.window.OnBackInvokedDispatcher dispatcher = activity.getOnBackInvokedDispatcher();
+            android.window.OnBackInvokedCallback callback = onBack::run;
+            dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+            return () -> dispatcher.unregisterOnBackInvokedCallback(callback);
+        }
+    }
+    @Override public void onBackPressed() { handleSystemBack(); }
+    private void handleSystemBack() {
+        if (systemBackInFlight || isFinishing() || isDestroyed()) return;
         if (detailVisible || fullScreenVideo != null) navigateBack();
         else {
+            systemBackInFlight = true;
             mainWebView.evaluateJavascript("(()=>{const e=new Event('openorigin:back',{cancelable:true});return !window.dispatchEvent(e)})()", handled -> {
-                if (!"true".equals(handled)) MainActivity.super.onBackPressed();
+                systemBackInFlight = false;
+                if (!"true".equals(handled) && !isFinishing() && !isDestroyed()) MainActivity.super.onBackPressed();
             });
         }
     }
@@ -790,7 +810,7 @@ public final class MainActivity extends Activity {
                         connection.setConnectTimeout(15000);
                         connection.setReadTimeout(30000);
                         connection.setInstanceFollowRedirects(false);
-                        connection.setRequestProperty("User-Agent", userAgent == null ? "OpenOriginAndroid/1.3.0" : userAgent);
+                        connection.setRequestProperty("User-Agent", userAgent == null ? "OpenOriginAndroid/" + BuildConfig.VERSION_NAME : userAgent);
                         String cookies = CookieManager.getInstance().getCookie(current);
                         if (cookies != null) connection.setRequestProperty("Cookie", cookies);
                         connection.setRequestProperty("Referer", "https://openorigin.link/");
@@ -1072,6 +1092,7 @@ public final class MainActivity extends Activity {
     @Override protected void onPause() { if (appUpdater != null) appUpdater.onHostPause(); CookieManager.getInstance().flush(); super.onPause(); }
     @Override protected void onResume() { super.onResume(); if (appUpdater != null) appUpdater.onHostResume(); }
     @Override protected void onDestroy() {
+        if (unregisterSystemBack != null) { unregisterSystemBack.run(); unregisterSystemBack = null; }
         if (appUpdater != null) { appUpdater.release(updateListener); appUpdater = null; }
         if (fileCallback != null) { fileCallback.onReceiveValue(null); fileCallback = null; }
         hideVideo();

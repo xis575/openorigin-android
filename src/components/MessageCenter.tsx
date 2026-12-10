@@ -10,6 +10,7 @@ interface MessageCenterProps {
   user: HomeData['user'];
   onLogin: () => void;
   initialKind?: MessageKind;
+  onKindChange?: (kind: MessageKind) => void;
   onOpenThread?: (href: string) => void;
 }
 
@@ -37,7 +38,7 @@ function MessageRow({ item, kind, onOpen }: { item: InboxMessage; kind: MessageK
   </button>;
 }
 
-export default function MessageCenter({ user, onLogin, onOpenThread, initialKind = 'notifications' }: MessageCenterProps) {
+export default function MessageCenter({ user, onLogin, onOpenThread, onKindChange, initialKind = 'notifications' }: MessageCenterProps) {
   const [kind, setKind] = useState<MessageKind>(initialKind);
   useEffect(() => setKind(initialKind), [initialKind]);
   const [revision, setRevision] = useState(0);
@@ -95,7 +96,7 @@ export default function MessageCenter({ user, onLogin, onOpenThread, initialKind
 
   return <section className="oo-inbox" aria-label="消息中心">
     <header className="oo-inbox-heading"><div><h1>消息中心</h1><p>回复、私信与社区通知</p></div>{user && <Button clear inline className="oo-inbox-refresh" aria-label="刷新消息" onClick={() => setRevision((value) => value + 1)} disabled={loading}><RefreshCw size={20} className={loading ? 'oo-spin' : ''} /></Button>}</header>
-    <div className="oo-inbox-tabs" role="tablist" aria-label="消息类型">{kinds.map(({ id, label, Icon }) => <button key={id} type="button" role="tab" id={`inbox-tab-${id}`} aria-selected={kind === id} aria-controls="inbox-content" className={kind === id ? 'is-active' : ''} onClick={() => setKind(id)}><Icon size={17} /><span>{label}</span></button>)}</div>
+    <div className="oo-inbox-tabs" role="tablist" aria-label="消息类型">{kinds.map(({ id, label, Icon }) => <button key={id} type="button" role="tab" id={`inbox-tab-${id}`} aria-selected={kind === id} aria-controls="inbox-content" className={kind === id ? 'is-active' : ''} onClick={() => { setKind(id); onKindChange?.(id); }}><Icon size={17} /><span>{label}</span></button>)}</div>
 
     <div id="inbox-content" role="tabpanel" aria-labelledby={`inbox-tab-${kind}`} aria-busy={loading}>
       {guest ? <div className="oo-inbox-state"><span className="oo-inbox-state-icon"><Bell size={35} strokeWidth={1.5} /></span><h2>{user ? '请重新登录后查看消息' : '让每一次交流都有回声'}</h2><p>{user ? '当前登录状态已失效，重新登录即可继续。' : '登录 openorigin，接收回复、私信和站务消息。'}</p><Button rounded large onClick={onLogin}><LogIn size={18} />登录账号<ArrowRight size={18} /></Button></div> : <>

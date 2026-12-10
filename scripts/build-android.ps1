@@ -34,7 +34,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Android APK build failed.' }
     } finally { Pop-Location }
     $apk = Join-Path $androidRoot 'app/build/outputs/apk/debug/app-debug.apk'
-    $deliverable = Join-Path $projectRoot 'openorigin-1.3.0-debug.apk'
+    $packageVersion = (Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw | ConvertFrom-Json).version
+    $deliverable = Join-Path $projectRoot ('openorigin-' + $packageVersion + '-debug.apk')
     Copy-Item -LiteralPath $apk -Destination $deliverable -Force
     Write-Output "APK: $deliverable"
 } finally { Pop-Location }
