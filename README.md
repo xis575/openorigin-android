@@ -41,6 +41,8 @@ openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 A
 
 安装包通过 [GitHub Releases](https://github.com/xis575/openorigin-android/releases) 发布。应用内打开“设置 → 关于 App → 检查更新”读取最新正式版本和更新记录。
 
+1.3.0 是首个提供应用内更新的版本。1.2.1 及更早版本需要先手动安装本版；后续可直接在 App 内下载更新。实际下载与覆盖安装的验证结果见 [更新验收记录](docs/VERIFICATION.md)。
+
 更新只在用户操作后下载，下载完成后使用 Android 系统安装。首个正式 Release 发布前，检查更新会显示暂无已发布版本。APK 必须与已安装应用同签名；完整说明见 [发布指南](docs/RELEASING.md)。
 
 运行要求：Android 8.0 或更新版本、Android System WebView 111 或更新版本。

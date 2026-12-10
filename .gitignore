@@ -10,6 +10,7 @@ android/local.properties
 *.tsbuildinfo
 *.apk
 *.apk.idsig
+*.apk.sha256
 *.aab
 *.zip
 *.pem
