@@ -1,0 +1,47 @@
+.oo-registration { position: absolute; inset: 0; z-index: 82; display: flex; flex-direction: column; min-height: 0; background: var(--oo-bg); color: var(--oo-text); }
+.oo-registration-toolbar { display: flex; align-items: center; min-height: 56px; padding: env(safe-area-inset-top,0px) 4px 0; flex-shrink: 0; background: var(--oo-surface); border-bottom: 1px solid var(--oo-outline); }
+.oo-registration-toolbar > button { width: 48px; height: 52px; display: grid; place-items: center; border: none; color: var(--oo-text); background: transparent; padding: 0; flex-shrink: 0; }
+.oo-registration-toolbar > h1 { flex: 1; min-width: 0; margin: 0; font-size: 18px; line-height: 1.5; font-weight: 500; }
+.oo-registration-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 13px 16px calc(24px + env(safe-area-inset-bottom,0px)); }
+.oo-registration-intro { font-size: 13px; line-height: 1.8; color: var(--oo-secondary); margin: 2px 0 15px; }
+.oo-registration-loading { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; color: var(--oo-secondary); font-size: 13px; margin-bottom: 8px; }
+.oo-registration-form { padding: 16px 14px; border-radius: 10px; background: var(--oo-surface); }
+.oo-registration-field { margin-bottom: 15px; }
+.oo-registration-field > label { display: block; margin-bottom: 7px; font-size: 13px; line-height: 1.5; color: var(--oo-text); }
+.oo-registration-field input, .oo-registration-field textarea { display: block; width: 100%; min-width: 0; padding: 10px 11px; border: 1px solid var(--oo-outline); border-radius: 6px; color: var(--oo-text); background: var(--oo-surface); font-size: 15px; line-height: 1.5; min-height: 44px; }
+.oo-registration-field textarea { resize: vertical; min-height: 88px; }
+.oo-registration-field input:focus, .oo-registration-field textarea:focus { border-color: var(--oo-primary); }
+.oo-registration-field [aria-invalid=true] { border-color: var(--oo-danger); }
+.oo-registration-field [disabled] { opacity: .65; }
+.oo-registration-help { color: var(--oo-secondary); font-size: 11px; line-height: 1.8; margin: 6px 0 0; overflow-wrap: anywhere; }
+.oo-registration-captcha-row { display: flex; align-items: center; gap: 10px; }
+.oo-registration-captcha-row > input { flex: 1; width: 0; }
+.oo-registration-captcha-row > button { display: grid; place-items: center; width: 124px; height: 44px; flex-shrink: 0; padding: 0; border: 1px solid var(--oo-outline); border-radius: 5px; background: var(--oo-surface-high); color: var(--oo-secondary); overflow: hidden; }
+.oo-registration-captcha-row img { display: block; max-width: 100%; width: 120px; height: 40px; object-fit: contain; font-size: 11px; }
+.oo-registration-rules { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 7px 0 17px; font-size: 12px; line-height: 1.8; }
+.oo-registration-rules > label { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; }
+.oo-registration-rules input { width: 18px; height: 18px; margin: 0; accent-color: var(--oo-primary); }
+.oo-registration-rules > button { border: none; background: transparent; color: var(--oo-primary-strong); font-size: 12px; padding: 7px 3px; }
+.oo-registration-submit { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
+.oo-registration-links { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 5px 10px; margin: 8px 0 11px; }
+.oo-registration-links > button { border: none; background: transparent; color: var(--oo-primary-strong); min-height: 40px; padding: 6px 0; font-size: 12px; }
+.oo-registration-github { display: flex; align-items: center; gap: 9px; }
+.oo-registration-error { display: flex; align-items: flex-start; gap: 8px; background: var(--oo-danger-surface); color: var(--oo-danger); padding: 12px; border-radius: 7px; margin-bottom: 12px; }
+.oo-registration-error > svg { flex-shrink: 0; margin-top: 3px; }
+.oo-registration-error > p { margin: 0; font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
+.oo-registration-uncertain, .oo-registration-fallback, .oo-registration-progress { padding: 15px; border-radius: 9px; background: var(--oo-surface); margin: 0 0 14px; }
+.oo-registration-uncertain > strong { font-size: 14px; font-weight: 500; }
+.oo-registration-uncertain p, .oo-registration-fallback p, .oo-registration-progress p { font-size: 13px; line-height: 1.9; margin: 7px 0 13px; color: var(--oo-secondary); }
+.oo-registration-fallback > button, .oo-registration-progress > button { display: flex; align-items: center; gap: 7px; margin-top: 8px; }
+.oo-registration-progress > button:not([role=button]) { border: none; background: transparent; color: var(--oo-primary-strong); font-size: 12px; padding: 8px 0; }
+.oo-registration-status { border-radius: 10px; background: var(--oo-surface); padding: 20px 16px 15px; }
+.oo-registration-status-title { display: flex; align-items: center; gap: 11px; margin-bottom: 15px; color: var(--oo-primary-strong); }
+.oo-registration-status-title h2 { font-size: 18px; font-weight: 500; line-height: 1.5; margin: 0; color: var(--oo-text); }
+.oo-registration-status > p { font-size: 13px; line-height: 1.9; color: var(--oo-secondary); margin: 0 0 12px; white-space: pre-line; overflow-wrap: anywhere; }
+.oo-registration-status > .oo-registration-poll-note { font-size: 11px; color: var(--oo-secondary); background: var(--oo-surface-high); border-radius: 5px; padding: 8px 10px; }
+.oo-registration-status-actions { display: flex; flex-direction: column; gap: 9px; margin-top: 17px; }
+.oo-registration-status-actions > button { display: flex; align-items: center; gap: 6px; }
+.oo-registration-footer { display: flex; justify-content: center; margin-top: 13px; }
+.oo-registration-footer > button { border: none; background: transparent; padding: 10px; color: var(--oo-secondary); font-size: 11px; min-height: 40px; }
+@media (min-width:600px) { .oo-registration-scroll { padding-left: max(16px,calc((100% - 440px)/2)); padding-right: max(16px,calc((100% - 440px)/2)); } }
+@media (max-width:359px) { .oo-registration-scroll { padding-left: 12px; padding-right: 12px; } .oo-registration-form { padding-left: 12px; padding-right: 12px; } .oo-registration-captcha-row > button { width: 109px; } }

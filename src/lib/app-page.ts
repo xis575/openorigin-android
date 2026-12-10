@@ -1,0 +1,473 @@
+import DOMPurify from 'dompurify';
+import { FORUM_ORIGIN, forumUrl } from './native';
+
+export interface AppRun { text: string; href?: string; external?: boolean; strong?: boolean; code?: boolean }
+export type AppPageNode =
+  | { key: string; kind: 'text' | 'heading'; runs: AppRun[]; level?: number; anchor?: string }
+  | { key: string; kind: 'image'; src: string; alt: string; small?: boolean }
+  | { key: string; kind: 'link'; label: string; href: string; external?: boolean; download?: boolean; filename?: string }
+  | { key: string; kind: 'group' | 'list' | 'details'; label?: string; children: AppPageNode[]; anchor?: string }
+  | { key: string; kind: 'tabs'; tabs: Array<{ label: string; children: AppPageNode[] }> }
+  | { key: string; kind: 'table'; rows: AppRun[][][] }
+  | { key: string; kind: 'form'; formKey: string }
+  | { key: string; kind: 'discussion'; label: string; discussionKey: string }
+  | { key: string; kind: 'calendar'; label: string; calendarKey: string }
+  | { key: string; kind: 'unavailable'; label: string; reason: string };
+export interface AppPageField {
+  name: string; label: string; type: string; initial: string | boolean | string[];
+  required: boolean; disabled: boolean; readOnly: boolean; placeholder?: string; help?: string;
+  minLength?: number; maxLength?: number; min?: string; max?: string; step?: string; pattern?: string;
+  options?: Array<{ value: string; label: string; disabled: boolean }>; multiple?: boolean; accept?: string;
+}
+export interface AppPageForm { key: string; title: string; fields: AppPageField[]; buttons: Array<{ key: string; label: string; disabled: boolean; reason?: string; confirmation?: string }>; captcha?: { src: string; label: string }; reason?: string }
+export interface AppPageData { status: 'ready' | 'login_required' | 'unsupported'; sourcePath: string; title: string; nodes: AppPageNode[]; forms: AppPageForm[]; issues: string[] }
+export type AppPageValues = Record<string, string | boolean | string[] | File[]>;
+export interface AppPageDiscussion { nodes: AppPageNode[]; forms: AppPageForm[] }
+export type AppPageSubmitResult = { kind: 'navigate'; location: string } | { kind: 'authorize'; location: string } | { kind: 'confirmed'; message: string; location?: string; details?: string[] } | { kind: 'page'; page: AppPageData; message: string; error: boolean; confirmed: boolean };
+export class AppPageError extends Error {
+  readonly code: 'unsupported' | 'invalid_input' | 'login_required' | 'busy' | 'uncertain' | 'network' | 'expired' | 'rate_limited';
+  readonly requiresReload: boolean; readonly retryAfter?: number;
+  constructor(message: string, code: AppPageError['code'] = 'unsupported', requiresReload = false, retryAfter?: number) { super(message); this.name = 'AppPageError'; this.code = code; this.requiresReload = requiresReload; this.retryAfter = retryAfter; }
+}
+interface Entry { name: string; value: string }
+type Protocol = 'get' | 'community' | 'settings' | 'html' | 'checkout' | 'github' | 'daily-checkin' | 'daily-makeup' | 'feedback-create' | 'feedback-vote' | 'feedback-delete' | 'feedback-reply' | 'feedback-reply-delete' | 'feedback-status' | 'unsupported';
+interface Descriptor { protocol: Protocol; endpoint: string; entries: Entry[]; fields: AppPageField[]; buttons: Record<string, { name?: string; value?: string; confirmation?: string; disabled?: boolean; reason?: string }>; csrfOverride: boolean; checkedValues: Record<string, string>; captchaRefresh?: string }
+interface PageSecret { csrf: string; forms: Map<string, Descriptor>; discussions: Map<string, { itemId: string; loggedIn: boolean }>; calendars: Map<string, string>; busy: boolean; stale: Set<string>; retryAt: number; sequence: number }
+const secrets = new WeakMap<AppPageData, PageSecret>();
+const text = (node: Node | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim() || '';
+const csrfValid = (value: string | undefined) => Boolean(value && value.length >= 8 && value.length <= 4096 && !/[\r\n\0]/.test(value) && !value.includes('[REDACTED]'));
+const object = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+const positiveId = (value: string | undefined) => Boolean(value && /^[1-9]\d*$/.test(value));
+
+export function appPagePath(path: string): string {
+  const url = new URL(forumUrl(path));
+  if (!['/', '/events', '/about', '/account', '/user', '/wardrobe', '/appeal', '/attachment', '/governance', '/github', '/setup', '/msg', '/register', '/notice'].includes(url.pathname)) throw new AppPageError('此入口尚未提供可识别的 App 页面数据。');
+  return url.pathname + url.search + url.hash;
+}
+function href(value: string | null, base: string): { href: string; external: boolean } | undefined {
+  if (!value) return undefined;
+  try { const url = new URL(value, new URL(base, FORUM_ORIGIN)); if (url.protocol !== 'https:' || url.username || url.password) return undefined; if (url.origin === FORUM_ORIGIN && url.pathname.startsWith('/actions/')) return undefined; return { href: url.origin === FORUM_ORIGIN ? url.pathname + url.search + url.hash : url.href, external: url.origin !== FORUM_ORIGIN }; } catch { return undefined; }
+}
+function endpoint(value: string, base: string): string { const url = new URL(forumUrl(new URL(value, new URL(base, FORUM_ORIGIN)).href)); return url.pathname + url.search; }
+function requestPath(value: string): string { const url = new URL(forumUrl(value)); return (import.meta.env.DEV ? '/forum' : '') + url.pathname + url.search; }
+function collect(form: HTMLFormElement): Entry[] {
+  const entries: Entry[] = [];
+  for (const control of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input[name],textarea[name],select[name]')) {
+    if (control.matches(':disabled')) continue;
+    if (control instanceof HTMLInputElement && (['file', 'submit', 'button', 'reset', 'image'].includes(control.type) || (['checkbox', 'radio'].includes(control.type) && !control.checked))) continue;
+    if (control instanceof HTMLSelectElement) { for (const option of control.selectedOptions) if (!option.disabled) entries.push({ name: control.name, value: option.value }); }
+    else entries.push({ name: control.name, value: control.value });
+  }
+  return entries;
+}
+function set(entries: Entry[], name: string, value: string) { for (let i = entries.length - 1; i >= 0; i--) if (entries[i].name === name) entries.splice(i, 1); entries.push({ name, value }); }
+const value = (entries: Entry[], name: string) => entries.find((field) => field.name === name)?.value;
+function runs(node: Node, base: string, flags: Partial<AppRun> = {}): AppRun[] {
+  if (node.nodeType === 3) return node.textContent ? [{ text: node.textContent, ...flags }] : [];
+  if (!(node instanceof Element) || node.matches('script,style,noscript,svg,button,input,select,textarea,[hidden],[aria-hidden="true"]')) return [];
+  if (node.tagName === 'BR') return [{ text: '\n', ...flags }];
+  const link = node.tagName === 'A' ? href(node.getAttribute('href'), base) : undefined;
+  const next = { ...flags, ...(link || {}), ...(node.matches('strong,b') ? { strong: true } : {}), ...(node.tagName === 'CODE' ? { code: true } : {}) };
+  return Array.from(node.childNodes).flatMap((child) => runs(child, base, next));
+}
+function label(control: Element, form: HTMLFormElement): string {
+  const explicit = control.id ? Array.from(form.querySelectorAll('label[for]')).find((item) => item.getAttribute('for') === control.id) : null;
+  return text(explicit) || control.getAttribute('aria-label') || text(control.closest('label')) || control.getAttribute('placeholder') || control.getAttribute('name') || '填写内容';
+}
+function controls(form: HTMLFormElement): AppPageField[] {
+  const parsed = Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input[name],textarea[name],select[name]')).filter((control) => !(control instanceof HTMLInputElement && ['hidden', 'submit', 'button', 'reset', 'image'].includes(control.type))).map((control) => {
+    const type = control instanceof HTMLTextAreaElement ? 'textarea' : control instanceof HTMLSelectElement ? 'select' : control.type;
+    const options = control instanceof HTMLSelectElement ? Array.from(control.options).map((option) => ({ value: option.value, label: text(option), disabled: option.disabled })) : undefined;
+    const initial = control instanceof HTMLSelectElement && control.multiple ? Array.from(control.selectedOptions).map((option) => option.value) : control instanceof HTMLInputElement && ['checkbox', 'radio'].includes(control.type) ? control.checked : type === 'password' || type === 'file' ? '' : control.value;
+    const help = control.getAttribute('aria-describedby')?.split(/\s+/).map((id) => text(form.ownerDocument.getElementById(id))).filter(Boolean).join(' ');
+    return { name: control.name, label: label(control, form), type, initial, required: control.required, disabled: control.matches(':disabled'), readOnly: 'readOnly' in control && control.readOnly, placeholder: control.getAttribute('placeholder') || undefined, help: help || undefined,
+      minLength: 'minLength' in control && control.minLength > 0 ? control.minLength : undefined, maxLength: 'maxLength' in control && control.maxLength > 0 ? control.maxLength : undefined,
+      min: control.getAttribute('min') || undefined, max: control.getAttribute('max') || undefined, step: control.getAttribute('step') || undefined, pattern: control.getAttribute('pattern') || undefined,
+      ...(options ? { options } : {}), ...(control instanceof HTMLSelectElement || control instanceof HTMLInputElement ? { multiple: control.multiple } : {}), ...(control instanceof HTMLInputElement && control.type === 'file' ? { accept: control.accept } : {}) };
+  });
+  const grouped: AppPageField[] = [], done = new Set<string>();
+  for (const field of parsed) {
+    if (done.has(field.name)) continue;
+    const peers = parsed.filter((candidate) => candidate.name === field.name);
+    if (peers.length > 1 && peers.every((peer) => peer.type === 'radio' || peer.type === 'checkbox')) {
+      const originals = Array.from(form.querySelectorAll<HTMLInputElement>('input[name]')).filter((input) => input.name === field.name);
+      const multiple = peers[0].type === 'checkbox';
+      grouped.push({ ...field, type: 'select', multiple, initial: multiple ? originals.filter((input) => input.checked).map((input) => input.value) : originals.find((input) => input.checked)?.value || '', required: peers.some((peer) => peer.required), disabled: peers.every((peer) => peer.disabled), options: originals.map((input) => ({ value: input.value, label: label(input, form), disabled: input.matches(':disabled') })) });
+    } else grouped.push(field);
+    done.add(field.name);
+  }
+  return grouped;
+}
+function register(page: AppPageData, secret: PageSecret, form: HTMLFormElement, forced?: { protocol: Protocol; entries: Entry[]; title?: string }): AppPageForm {
+  const key = `form-${secret.sequence++}`;
+  const entries = collect(form), fields = controls(form);
+  let target = page.sourcePath.split('#')[0], protocol: Protocol = 'unsupported', reason: string | undefined;
+  try { target = endpoint(form.getAttribute('action') || page.sourcePath, page.sourcePath); } catch { reason = '该表单提交到站外地址，当前 App 不执行。'; }
+  if (!reason && new URL(page.sourcePath, FORUM_ORIGIN).pathname === '/register' && form.matches('[data-auth-form],[data-github-form]')) {
+    reason = '此表单需要注册资料、规则同意或身份查询的专用确认流程，请进入 App 注册与申请查询继续。';
+    fields.forEach((field) => { field.disabled = true; });
+  }
+  if (!reason) {
+    if ((form.getAttribute('method') || 'get').toLowerCase() === 'get' && !forced && !form.matches('[data-v2-form],[data-settings-form],[data-attachment-checkout],[data-github-form],[data-feedback-form],[data-feedback-reply-form]')) protocol = 'get';
+    else if (forced) protocol = forced.protocol;
+    else if (form.matches('[data-settings-form]')) protocol = 'settings';
+    else if (form.matches('[data-attachment-checkout]')) protocol = 'checkout';
+    else if (form.matches('[data-github-form]') && new URL(target, FORUM_ORIGIN).pathname === '/auth/github/start') protocol = 'github';
+    else if (form.matches('[data-v2-form]') && /^[a-z_]{1,64}$/.test(value(entries, 'action') || '')) { protocol = 'community'; target = '/actions/community'; }
+    else if (form.getAttribute('method')?.toLowerCase() === 'post' && !form.hasAttribute('onsubmit')) protocol = 'html';
+    else reason = '该表单没有提供已识别的提交协议，请刷新页面数据后重试。';
+    if (protocol === 'community' && ['daily_checkin', 'daily_makeup'].includes(value(entries, 'action') || '')) {
+      const action = value(entries, 'action')!, operation = value(entries, 'operation_id');
+      if (!operation || operation.includes('[REDACTED]')) { protocol = 'unsupported'; reason = '签到操作标识缺失，请刷新签到数据。'; }
+      else { protocol = action === 'daily_checkin' ? 'daily-checkin' : 'daily-makeup'; for (let i = entries.length - 1; i >= 0; i--) if (!['action', 'operation_id', ...(action === 'daily_makeup' ? ['date'] : [])].includes(entries[i].name)) entries.splice(i, 1); }
+    }
+    if (protocol === 'community' && value(entries, 'action') === 'dm_send') { protocol = 'unsupported'; reason = '私信需要先核验收件人，请返回消息会话发送。'; }
+  }
+  const csrfOverride = ['community', 'daily-checkin', 'daily-makeup', 'feedback-create', 'feedback-vote', 'feedback-delete', 'feedback-reply', 'feedback-reply-delete', 'feedback-status'].includes(protocol);
+  if (protocol !== 'get' && protocol !== 'unsupported' && !(csrfOverride ? csrfValid(secret.csrf) : csrfValid(value(entries, '_csrf')) || csrfValid(secret.csrf))) { protocol = 'unsupported'; reason = '页面校验信息缺失或已过期，请刷新后重新核对。'; }
+  const buttonElements = Array.from(form.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button[type="submit"],button:not([type]),input[type="submit"]'));
+  const buttonSecrets: Descriptor['buttons'] = {};
+  const buttons = (buttonElements.length ? buttonElements : [null]).map((button, index) => {
+    const buttonKey = `${key}-submit-${index}`;
+    const buttonLabel = button ? button instanceof HTMLInputElement ? button.value : text(button) : forced?.title || '提交';
+    const confirmation = button?.getAttribute('data-confirm') || form.getAttribute('data-confirm') || (/删除|撤销|解除|注销|支付|兑换|购买/.test(buttonLabel) || protocol === 'checkout' ? `确认执行“${buttonLabel || '此操作'}”？` : undefined);
+    const override = button?.hasAttribute('formaction') || button?.hasAttribute('formmethod');
+    buttonSecrets[buttonKey] = { ...(button?.name ? { name: button.name, value: button.value } : {}), confirmation };
+    const originalDisabled = Boolean(button?.matches(':disabled')) && !fields.some((field) => !field.disabled && field.type !== 'hidden');
+    return { key: buttonKey, label: buttonLabel || '提交', disabled: Boolean(reason || originalDisabled || override), ...(reason || originalDisabled || override ? { reason: reason || (override ? '该按钮使用独立提交地址，当前未识别其完整协议。' : button?.getAttribute('title') || '当前账号或页面未允许此操作。') } : {}), confirmation };
+  });
+  const checkedValues: Record<string, string> = {};
+  form.querySelectorAll<HTMLInputElement>('input[type=checkbox][name],input[type=radio][name]').forEach((input) => { checkedValues[input.name] = input.value; });
+  const captcha = form.querySelector<HTMLImageElement>('img[data-captcha-refresh]');
+  const captchaLink = captcha ? href(captcha.getAttribute('src'), page.sourcePath) : undefined;
+  let captchaRefresh: string | undefined;
+  try { if (captcha?.dataset.captchaRefresh) captchaRefresh = endpoint(captcha.dataset.captchaRefresh, page.sourcePath); } catch { /* A remote captcha endpoint is not adopted. */ }
+  const result = { key, title: forced?.title || form.getAttribute('aria-label') || text(form.querySelector('legend,h2,h3')) || buttons[0].label, fields, buttons, ...(captchaLink && !captchaLink.external ? { captcha: { src: requestPath(captchaLink.href), label: captcha?.alt || '验证码' } } : {}), reason };
+  secret.forms.set(key, { protocol, endpoint: forced ? '/actions/community' : target, entries: forced?.entries || entries, fields, buttons: buttonSecrets, csrfOverride, checkedValues, captchaRefresh });
+  buttons.forEach((button) => { buttonSecrets[button.key].disabled = button.disabled; buttonSecrets[button.key].reason = button.reason; });
+  page.forms.push(result);
+  return result;
+}
+
+export function parseAppPage(html: string, path: string): AppPageData {
+  const sourcePath = appPagePath(path), doc = new DOMParser().parseFromString(html, 'text/html');
+  const page: AppPageData = { status: 'unsupported', sourcePath, title: text(doc.querySelector('h1')) || doc.title.split('·')[0].trim() || '社区', nodes: [], forms: [], issues: [] };
+  const secret: PageSecret = { csrf: doc.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content || '', forms: new Map(), discussions: new Map(), calendars: new Map(), busy: false, stale: new Set(), retryAt: 0, sequence: 0 };
+  secrets.set(page, secret);
+  const registrationQuery = new URL(sourcePath, FORUM_ORIGIN).pathname === '/register' && doc.querySelector('form.o-application-query[data-auth-form][action="/actions/login"]');
+  if (!registrationQuery && (doc.body.dataset.page === 'login' || doc.querySelector('form[data-auth-form][action="/actions/login"]'))) return { ...page, status: 'login_required' };
+  if (doc.querySelector('#challenge-form,#challenge-running') || /Just a moment/i.test(doc.title)) { page.issues.push('当前请求需要重新完成站点访问校验，尚未取得可用页面数据。'); return page; }
+  const feedbackOnly = new URL(sourcePath, FORUM_ORIGIN).pathname === '/' && /^(#home-feedback|#feedback-)/.test(new URL(sourcePath, FORUM_ORIGIN).hash);
+  const checkinOnly = new URL(sourcePath, FORUM_ORIGIN).pathname === '/' && new URL(sourcePath, FORUM_ORIGIN).hash === '#app-checkin';
+  const managementOnly = new URL(sourcePath, FORUM_ORIGIN).pathname === '/msg';
+  let main = feedbackOnly ? doc.querySelector('[data-feedback-box]') : doc.querySelector('main,#mian');
+  if (managementOnly && main) {
+    const holder = doc.createElement('main'), title = doc.createElement('h1'); title.textContent = '帖子管理与可用操作'; holder.append(title);
+    const read = doc.createElement('a'); read.href = sourcePath; read.textContent = '返回 App 帖子阅读与回复'; holder.append(read);
+    for (const form of main.querySelectorAll<HTMLFormElement>('form')) {
+      if (form.closest('[hidden],[aria-hidden="true"]')) continue;
+      if (form.matches('[data-editor],[data-reply-compose]')) continue;
+      const group = doc.createElement('section'), context = doc.createElement('h3');
+      const article = form.closest('article'); context.textContent = text(article?.querySelector('.o-reply-author-name,.o-reply-head,h2,.o-post-header h1')) || '当前帖子操作';
+      group.append(context, form.cloneNode(true)); holder.append(group);
+    }
+    const seen = new Set<string>();
+    for (const link of main.querySelectorAll<HTMLAnchorElement>('.o-v2-actions a[href],.o-topic-tools a[href],.o-topic-edit a[href],.o-topic-delete a[href],.o-reply-more a[href],[data-mod-panel] a[href],a.btn[href],a[href^="/add?"]')) {
+      if (link.closest('[hidden],[aria-hidden="true"]') || seen.has(link.getAttribute('href')!)) continue;
+      seen.add(link.getAttribute('href')!); holder.append(link.cloneNode(true));
+    }
+    if (holder.childElementCount === 2) { const note = doc.createElement('p'); note.textContent = '当前账号没有收到额外的可用管理表单。帖子正文、评分和回复请返回 App 帖子页面操作。'; holder.append(note); }
+    main = holder; page.title = '帖子管理与可用操作';
+  }
+  if (checkinOnly) {
+    const holder = doc.createElement('main');
+    const candidates = Array.from(doc.querySelectorAll('[data-checkin-widget],[data-growth-total],[data-growth-badge],[data-growth-progress],[data-growth-history],[data-xp-task],[data-daily-login],[data-daily-checkin]')).map((node) => node.closest('[data-checkin-widget],.o-growth-header,.o-growth-section,.o-growth-stats,.o-growth-tasks') || node);
+    const unique = Array.from(new Set(candidates)).filter((node, index, all) => !all.some((ancestor, other) => other !== index && ancestor.contains(node)));
+    for (const node of unique) holder.append(node.cloneNode(true));
+    main = holder; page.title = '签到成长';
+    if (!holder.childElementCount) { page.issues.push('当前首页未提供签到或成长上下文，请登录后刷新。'); if (doc.querySelector('a.o-login,form[action="/actions/login"]')) page.status = 'login_required'; return page; }
+  }
+  if (!main) { page.issues.push('未找到可识别的页面正文，请重试读取。'); return page; }
+  if (feedbackOnly) page.title = text(main.querySelector('h2')) || '社区意见箱';
+  let sequence = 0;
+  const ignored = new WeakSet<Element>();
+  const key = () => `node-${sequence++}`;
+  function actionForm(element: Element, protocol: Protocol, entries: Entry[], fields: AppPageField[], title: string): AppPageNode {
+    const form = doc.createElement('form'); form.method = 'post';
+    const model = register(page, secret, form, { protocol, entries, title });
+    model.fields = fields; secret.forms.get(model.key)!.fields = fields;
+    model.buttons[0].disabled ||= element.matches(':disabled');
+    secret.forms.get(model.key)!.buttons[model.buttons[0].key].disabled = model.buttons[0].disabled;
+    if (element.matches(':disabled')) model.buttons[0].reason = element.getAttribute('title') || '当前账号未允许此操作。';
+    if (/delete/.test(protocol)) { model.buttons[0].confirmation = `确认${title}？删除后无法恢复。`; secret.forms.get(model.key)!.buttons[model.buttons[0].key].confirmation = model.buttons[0].confirmation; }
+    return { key: key(), kind: 'form', formKey: model.key };
+  }
+  function walk(node: Node, reveal = false): AppPageNode[] {
+    if (node.nodeType === 3) return node.textContent?.trim() ? [{ key: key(), kind: 'text', runs: [{ text: node.textContent.trim() }] }] : [];
+    if (!(node instanceof Element) || ignored.has(node) || node.matches('script,style,noscript,template,iframe,object,embed,canvas,output,.o-mobile-nav,.o-header,.o-site-footer')) return [];
+    if (node.getAttribute('aria-hidden') === 'true' && !node.matches('.w-avatar-art,.w-title-art')) return [];
+    if (node.hasAttribute('hidden') && !reveal && !node.matches('[data-rank-panel],[data-event-rules-box]')) return [];
+    const anchor = node.id || undefined;
+    if (node.matches('[data-calendar-month],[data-checkin-calendar][data-calendar-lazy]')) {
+      const month = node.getAttribute('data-calendar-month') || node.getAttribute('data-calendar-lazy') || '';
+      if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month) || !csrfValid(secret.csrf)) return [{ key: key(), kind: 'unavailable', label: '签到日历', reason: '日历月份或校验上下文缺失，请刷新签到数据。' }];
+      const calendarKey = `calendar-${month}`; secret.calendars.set(calendarKey, month);
+      return [{ key: key(), kind: 'calendar', label: node.tagName === 'BUTTON' ? text(node) || month : `查看 ${month} 签到日历`, calendarKey }];
+    }
+    if (node.matches('form')) {
+      const form = node as HTMLFormElement;
+      const forced = form.matches('[data-feedback-form]') ? { protocol: 'feedback-create' as const, entries: [{ name: 'action', value: 'feedback_create' }], title: '提交建议' } : form.matches('[data-feedback-reply-form]') && positiveId(form.getAttribute('data-feedback-reply-form') || undefined) ? { protocol: 'feedback-reply' as const, entries: [{ name: 'action', value: 'feedback_reply_create' }, { name: 'item_id', value: form.getAttribute('data-feedback-reply-form')! }], title: '回复建议' } : undefined;
+      const model = register(page, secret, form, forced);
+      return [{ key: key(), kind: 'form', formKey: model.key }];
+    }
+    if (node.matches('[data-rank-card]')) {
+      const tabs = Array.from(node.querySelectorAll<HTMLElement>('[data-rank-tab]')).flatMap((tab) => {
+        const panel = Array.from(node.querySelectorAll<HTMLElement>('[data-rank-panel]')).find((item) => item.dataset.rankPanel === tab.dataset.rankTab);
+        if (!panel) return [];
+        ignored.add(tab); ignored.add(panel);
+        return [{ label: text(tab), children: Array.from(panel.childNodes).flatMap((child) => walk(child, true)) }];
+      });
+      const children = Array.from(node.childNodes).flatMap((child) => walk(child));
+      if (tabs.length) children.push({ key: key(), kind: 'tabs', tabs });
+      return [{ key: key(), kind: 'group', children, anchor }];
+    }
+    if (node.matches('[data-feedback-thread-toggle]')) {
+      const itemId = node.getAttribute('data-feedback-thread-toggle') || undefined;
+      const item = node.closest('[data-feedback-item]');
+      if (!positiveId(itemId) || item?.getAttribute('data-feedback-item') !== itemId) return [{ key: key(), kind: 'unavailable', label: text(node) || '查看讨论', reason: '讨论对象标识缺失，请刷新意见箱。' }];
+      const discussionKey = `discussion-${itemId}`;
+      secret.discussions.set(discussionKey, { itemId: itemId!, loggedIn: Boolean(node.closest('[data-feedback-logged-in="1"]') || doc.querySelector('[data-feedback-form]')) });
+      return [{ key: key(), kind: 'discussion', label: text(node) || '查看讨论', discussionKey }];
+    }
+    if (node.matches('[data-feedback-vote],[data-feedback-delete],[data-feedback-reply-delete]')) {
+      const protocol = node.hasAttribute('data-feedback-vote') ? 'feedback-vote' : node.hasAttribute('data-feedback-delete') ? 'feedback-delete' : 'feedback-reply-delete';
+      const id = node.getAttribute(protocol === 'feedback-vote' ? 'data-feedback-vote' : protocol === 'feedback-delete' ? 'data-feedback-delete' : 'data-feedback-reply-delete') || undefined;
+      if (positiveId(id)) return [actionForm(node, protocol, [{ name: 'action', value: protocol.replaceAll('-', '_') }, { name: 'id', value: id! }], [], protocol === 'feedback-vote' ? node.getAttribute('aria-pressed') === 'true' ? '取消支持' : `支持 ${text(node)}` : '删除')];
+    }
+    if (node.matches('select[data-feedback-status-select]')) {
+      const id = node.getAttribute('data-feedback-status-select') || undefined;
+      if (positiveId(id)) {
+        const wrapper = doc.createElement('form'); wrapper.append(node.cloneNode(true)); wrapper.querySelector('select')!.name = 'status';
+        return [actionForm(node, 'feedback-status', [{ name: 'action', value: 'feedback_status' }, { name: 'id', value: id! }], controls(wrapper), '更新建议状态')];
+      }
+    }
+    if (node.matches('button[data-feedback-expand],[data-feedback-more],[data-feedback-thread]')) return [];
+    if (node.tagName === 'BUTTON') {
+      const controlsId = node.getAttribute('aria-controls'), target = controlsId ? doc.getElementById(controlsId) : null;
+      if (target && !node.hasAttribute('data-feedback-thread-toggle')) { ignored.add(target); return [{ key: key(), kind: 'details', label: text(node) || '展开说明', children: Array.from(target.childNodes).flatMap((child) => walk(child, true)) }]; }
+      return text(node) ? [{ key: key(), kind: 'unavailable', label: text(node), reason: '此按钮的交互协议尚未识别，请刷新页面数据后重试。' }] : [];
+    }
+    if (node.tagName === 'A') {
+      const link = href(node.getAttribute('href'), sourcePath), label = text(node) || node.getAttribute('aria-label') || node.getAttribute('title');
+      if (!link || !label) return [];
+      const url = new URL(link.href, FORUM_ORIGIN);
+      return [{ key: key(), kind: 'link', label, ...link, download: node.hasAttribute('download') || node.hasAttribute('data-download-ready') || (url.pathname === '/attachment' && url.searchParams.get('dl') === '1'), filename: node.getAttribute('download') || undefined }];
+    }
+    if (node.tagName === 'IMG') {
+      const source = href(node.getAttribute('src'), sourcePath);
+      return source ? [{ key: key(), kind: 'image', src: new URL(source.href, FORUM_ORIGIN).href, alt: node.getAttribute('alt') || '', small: Boolean(node.closest('.o-avatar,.w-avatar,.o-avatar-small')) }] : [];
+    }
+    if (node.tagName.toLowerCase() === 'svg') {
+      if (!node.matches('.w-avatar-art,.w-title-art') && !node.closest('.w-card')) return [];
+      const clean = DOMPurify.sanitize(node.outerHTML, { USE_PROFILES: { svg: true }, FORBID_TAGS: ['script', 'foreignObject', 'animate', 'set'], FORBID_ATTR: ['style'] });
+      return clean ? [{ key: key(), kind: 'image', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(clean), alt: node.getAttribute('aria-label') || '装扮预览', small: true }] : [];
+    }
+    if (/^H[1-6]$/.test(node.tagName)) return [{ key: key(), kind: 'heading', runs: runs(node, sourcePath), level: Number(node.tagName[1]), anchor }];
+    if (node.matches('p,pre,blockquote,dt,dd')) return [{ key: key(), kind: 'text', runs: runs(node, sourcePath, node.tagName === 'PRE' ? { code: true } : {}), anchor }, ...Array.from(node.querySelectorAll('img,button,select[data-feedback-status-select]')).flatMap((child) => walk(child, reveal))];
+    if (node.tagName === 'TABLE') return [{ key: key(), kind: 'table', rows: Array.from(node.querySelectorAll('tr')).map((row) => Array.from(row.querySelectorAll('th,td')).map((cell) => runs(cell, sourcePath))) }];
+    if (node.tagName === 'DETAILS') return [{ key: key(), kind: 'details', label: text(node.querySelector(':scope > summary')) || '展开详情', children: Array.from(node.childNodes).filter((child) => !(child instanceof Element && child.tagName === 'SUMMARY')).flatMap((child) => walk(child, true)), anchor }];
+    if (node.matches('input,select,textarea,summary')) return [];
+    const children = Array.from(node.childNodes).flatMap((child) => walk(child, reveal));
+    if (!children.length) return [];
+    if (node.matches('ul,ol')) return [{ key: key(), kind: 'list', children, anchor }];
+    if (node.matches('li,article,section,.panel,.w-card,.o-ranks-card,.o-event-hero,.o-pf-hero')) return [{ key: key(), kind: 'group', children, anchor }];
+    return children;
+  }
+  page.nodes = Array.from(main.childNodes).flatMap((node) => walk(node));
+  if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/register' && page.forms.some((form) => form.reason?.includes('专用确认流程'))) page.nodes.unshift({ key: 'app-registration-entry', kind: 'link', label: '进入 App 注册与申请查询', href: sourcePath });
+  if (page.nodes.length) page.status = 'ready';
+  else page.issues.push('正文格式暂未识别，刷新后仍无内容时请反馈当前入口。');
+  return page;
+}
+
+async function timed<T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>, timeout = 25000): Promise<T> {
+  const controller = new AbortController(), abort = () => controller.abort();
+  if (signal?.aborted) controller.abort(); signal?.addEventListener('abort', abort, { once: true });
+  const timer = window.setTimeout(abort, timeout);
+  try { return await work(controller.signal); } finally { window.clearTimeout(timer); signal?.removeEventListener('abort', abort); }
+}
+export async function loadAppPage(path: string, signal?: AbortSignal): Promise<AppPageData> {
+  const sourcePath = appPagePath(path);
+  try {
+    return await timed(signal, async (requestSignal) => {
+      const response = await fetch(requestPath(sourcePath), { credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', signal: requestSignal, headers: { Accept: 'text/html' } });
+      if (response.status === 401) return { status: 'login_required', sourcePath, title: '登录后继续', nodes: [], forms: [], issues: [] };
+      if (!response.ok) throw new AppPageError(`页面读取失败（${response.status}），请稍后重试。`, 'network');
+      if (!response.headers.get('Content-Type')?.toLowerCase().includes('text/html')) throw new AppPageError('此入口返回了文件或未知数据，请从附件下载按钮重试。');
+      const html = await response.text(); if (html.length > 5_000_000) throw new AppPageError('页面数据较大，请缩小筛选范围后重试。');
+      return parseAppPage(html, sourcePath);
+    });
+  } catch (error) { if (signal?.aborted) throw new DOMException('Aborted', 'AbortError'); if (error instanceof AppPageError) throw error; throw new AppPageError('连接中断或超时，请稍后重新读取页面。', 'network'); }
+}
+export function refreshAppPageCaptcha(page: AppPageData, formKey: string): AppPageData {
+  const secret = secrets.get(page), descriptor = secret?.forms.get(formKey), model = page.forms.find((form) => form.key === formKey);
+  if (!secret || !descriptor?.captchaRefresh || !model?.captcha) throw new AppPageError('当前表单未提供验证码刷新入口。');
+  const url = new URL(descriptor.captchaRefresh, FORUM_ORIGIN);
+  if (value(descriptor.entries, 'captcha_id') !== undefined) { const challenge = Array.from(crypto.getRandomValues(new Uint8Array(16)), (number) => number.toString(16).padStart(2, '0')).join(''); set(descriptor.entries, 'captcha_id', challenge); url.searchParams.set('challenge', challenge); }
+  url.searchParams.set('r', String(Date.now()));
+  const updated = { ...page, forms: page.forms.map((form) => form.key === formKey ? { ...form, captcha: { ...form.captcha!, src: requestPath(url.href) } } : form) };
+  secrets.set(updated, secret); return updated;
+}
+export async function submitAppPageForm(page: AppPageData, formKey: string, values: AppPageValues, buttonKey: string, options: { confirmed?: boolean; signal?: AbortSignal } = {}): Promise<AppPageSubmitResult> {
+  const secret = secrets.get(page), descriptor = secret?.forms.get(formKey), button = descriptor?.buttons[buttonKey];
+  const model = page.forms.find((form) => form.key === formKey)?.buttons.find((item) => item.key === buttonKey);
+  if (!secret || !descriptor || !button || secret.stale.has(formKey)) throw new AppPageError('操作上下文已变化，请刷新后核对结果。', 'expired', true);
+  if (secret.busy) throw new AppPageError('上一项操作尚未完成，请稍候。', 'busy');
+  if (secret.retryAt > Date.now()) throw new AppPageError('操作较频繁，请稍后重试。', 'rate_limited', false, Math.ceil((secret.retryAt - Date.now()) / 1000));
+  if (descriptor.protocol === 'unsupported' || model?.disabled || button.disabled) throw new AppPageError(model?.reason || button.reason || '当前动作协议未识别，请刷新数据后重试。');
+  if (button.confirmation && !options.confirmed) throw new AppPageError('请先核对并确认这项操作。', 'invalid_input');
+  const entries = descriptor.entries.map((field) => ({ ...field }));
+  if (Object.keys(values).some((name) => !descriptor.fields.some((field) => field.name === name && !field.disabled))) throw new AppPageError('表单包含页面未提供的字段。', 'invalid_input');
+  const files: Array<{ name: string; file: File }> = [];
+  for (const field of descriptor.fields) {
+    if (field.disabled) continue;
+    let input = values[field.name] ?? field.initial;
+    if (field.name === 'content' && ['feedback-create', 'feedback-reply'].includes(descriptor.protocol) && typeof input === 'string') { input = input.trim(); if (descriptor.protocol === 'feedback-create' && input.length < 2) throw new AppPageError('请至少输入 2 个字的建议。', 'invalid_input'); }
+    if (field.readOnly && JSON.stringify(input) !== JSON.stringify(field.initial)) throw new AppPageError(`${field.label}不能在当前页面修改。`, 'invalid_input');
+    if (field.type === 'file') {
+      if (!Array.isArray(input) || input.some((item) => !(item instanceof File))) { if (field.required) throw new AppPageError(`请选择${field.label}。`, 'invalid_input'); continue; }
+      if (field.required && !input.length) throw new AppPageError(`请选择${field.label}。`, 'invalid_input');
+      if (!field.multiple && input.length > 1) throw new AppPageError(`${field.label}只能选择一个文件。`, 'invalid_input');
+      for (const file of input as File[]) files.push({ name: field.name, file });
+      continue;
+    }
+    for (let i = entries.length - 1; i >= 0; i--) if (entries[i].name === field.name) entries.splice(i, 1);
+    if (field.type === 'checkbox' || field.type === 'radio') { if (input === true) entries.push({ name: field.name, value: descriptor.checkedValues[field.name] || 'on' }); else if (field.required) throw new AppPageError(`请确认${field.label}。`, 'invalid_input'); continue; }
+    const data = Array.isArray(input) ? input : [input];
+    if (data.some((item) => typeof item !== 'string')) throw new AppPageError(`${field.label}格式不正确。`, 'invalid_input');
+    if (field.required && !data.some((item) => String(item).trim())) throw new AppPageError(`请填写${field.label}。`, 'invalid_input');
+    for (const item of data as string[]) {
+      if (field.maxLength !== undefined && item.length > field.maxLength || field.minLength !== undefined && item.length < field.minLength) throw new AppPageError(`${field.label}长度不符合当前页面要求。`, 'invalid_input');
+      if (field.options && !field.options.some((option) => option.value === item && !option.disabled)) throw new AppPageError(`${field.label}选项已变化，请重新选择。`, 'invalid_input');
+      entries.push({ name: field.name, value: item });
+    }
+  }
+  if (descriptor.protocol === 'get') { const url = new URL(descriptor.endpoint, FORUM_ORIGIN); url.search = ''; for (const entry of entries) url.searchParams.append(entry.name, entry.value); if (button.name) url.searchParams.append(button.name, button.value || ''); return { kind: 'navigate', location: url.pathname + url.search }; }
+  if (descriptor.csrfOverride || !value(entries, '_csrf')) set(entries, '_csrf', secret.csrf);
+  if (descriptor.protocol === 'html' && button.name) entries.push({ name: button.name, value: button.value || '' });
+  const body = new FormData(); for (const entry of entries) body.append(entry.name, entry.value); for (const file of files) body.append(file.name, file.file);
+  if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  secret.busy = true; let sent = false;
+  try {
+    return await timed(options.signal, async (signal) => {
+      sent = true;
+      const response = await fetch(requestPath(descriptor.endpoint), { method: 'POST', body, credentials: 'same-origin', mode: 'same-origin', redirect: descriptor.protocol === 'html' ? 'follow' : 'error', cache: 'no-store', signal, headers: { Accept: descriptor.protocol === 'html' ? 'text/html' : 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
+      const contentType = response.headers.get('Content-Type')?.toLowerCase() || '';
+      if (descriptor.protocol === 'html' && contentType.includes('text/html') && response.ok) {
+        const html = await response.text(); if (html.length > 5_000_000) throw new AppPageError('服务器页面过大，操作结果尚未核对。', 'uncertain', true);
+        const nextPath = response.url && !import.meta.env.DEV ? endpoint(response.url, page.sourcePath) : page.sourcePath;
+        const document = new DOMParser().parseFromString(html, 'text/html');
+        if (document.body.dataset.page === 'login') throw new AppPageError('登录状态已失效，请重新登录。', 'login_required', true);
+        const next = parseAppPage(html, nextPath), error = text(document.querySelector('.alert-danger,.o-auth-error:not([hidden]),.o-settings-result.is-error'));
+        const success = text(document.querySelector('.alert-success,.o-settings-result:not(.is-error)'));
+        secret.stale.add(formKey);
+        return { kind: 'page', page: next, error: Boolean(error), confirmed: Boolean(success), message: error || success || '服务器已返回新的页面内容，请核对处理结果。' };
+      }
+      let payload: Record<string, unknown> | undefined;
+      if (contentType.includes('application/json')) { const raw = await response.text(); if (raw.length <= 2_000_000) { try { payload = object(JSON.parse(raw) as unknown); } catch { /* Keep an incomplete response unconfirmed. */ } } }
+      if (!response.ok || payload?.ok === false || typeof payload?.error === 'string' && payload.error.trim()) {
+        let message = typeof payload?.error === 'string' && payload.error.length <= 500 && response.status < 500 ? payload.error : '操作未获确认，请保留输入并刷新核对。';
+        for (const field of entries) if (/csrf|token|operation|draft|nonce/.test(field.name) && field.value.length >= 8) message = message.split(field.value).join('••••');
+        const reload = [401, 403, 409].includes(response.status) || response.status >= 500;
+        const retry = Number(response.headers.get('Retry-After')); if (response.status === 429 && retry > 0 && retry <= 3600) secret.retryAt = Date.now() + retry * 1000;
+        throw new AppPageError(message, response.status === 401 ? 'login_required' : response.status === 429 ? 'rate_limited' : reload ? 'expired' : 'invalid_input', reload, secret.retryAt > Date.now() ? Math.ceil((secret.retryAt - Date.now()) / 1000) : undefined);
+      }
+      if (!payload) throw new AppPageError('服务器未返回可核验结果，请保留输入并刷新，勿重复提交。', 'uncertain', true);
+      if (descriptor.protocol === 'daily-checkin' || descriptor.protocol === 'daily-makeup') {
+        if (typeof payload.calendar !== 'string' || !Number.isSafeInteger(payload.streak) || descriptor.protocol === 'daily-checkin' && !Number.isSafeInteger(payload.xp)) throw new AppPageError('签到结果尚未完整确认，请刷新核对今日记录。', 'uncertain', true);
+        secret.stale.add(formKey);
+        return { kind: 'confirmed', message: typeof payload.message === 'string' ? payload.message : descriptor.protocol === 'daily-checkin' ? `签到已确认，连续 ${String(payload.streak)} 天` : '补签记录已确认。' };
+      }
+      if (descriptor.protocol === 'github' && payload.ok === true && typeof payload.authorize_url === 'string') { const url = new URL(payload.authorize_url); if (url.origin === 'https://github.com' && url.pathname === '/login/oauth/authorize' && !url.username && !url.password) return { kind: 'authorize', location: url.href }; throw new AppPageError('GitHub 授权地址未通过核对，请刷新表单。', 'uncertain', true); }
+      let location: string | undefined;
+      const returned = descriptor.protocol === 'checkout' ? payload.redirect : payload.location || payload.redirect;
+      if (typeof returned === 'string') { try { location = endpoint(returned, page.sourcePath) + new URL(returned, FORUM_ORIGIN).hash; } catch { throw new AppPageError('返回地址不属于本社区，请刷新核对操作结果。', 'uncertain', true); } }
+      if (descriptor.protocol === 'checkout' && !(payload.ok === true && location && /^\/attachment\?id=[a-f0-9]{32}(?:&(?:ready|review|dl)=1)*$/.test(location))) throw new AppPageError('附件确认结果未能核验，请刷新附件信息。', 'uncertain', true);
+      if (descriptor.protocol === 'settings' && payload.ok !== true || descriptor.protocol === 'feedback-vote' && !(typeof payload.voted === 'boolean' && Number.isSafeInteger(payload.votes_count)) || descriptor.protocol === 'feedback-create' && !object(payload.item) || descriptor.protocol === 'feedback-reply' && !object(payload.reply)) throw new AppPageError('服务器未返回此操作所需的确认数据，请刷新核对。', 'uncertain', true);
+      if (descriptor.protocol === 'feedback-status') {
+        if (typeof payload.status !== 'string' || payload.status !== value(entries, 'status') || typeof payload.label !== 'string') throw new AppPageError('建议状态未获确认，请刷新核对。', 'uncertain', true);
+        secret.stale.add(formKey); return { kind: 'confirmed', message: typeof payload.message === 'string' ? payload.message : payload.label || '建议状态已更新。' };
+      }
+      const details = Array.isArray(payload.codes) && payload.codes.every((code) => typeof code === 'string') ? (payload.codes as string[]).slice(0, 200) : typeof payload.code === 'string' && payload.code.length <= 300 ? [payload.code] : undefined;
+      const message = typeof payload.message === 'string' && payload.message.trim() && payload.message.length <= 500 ? payload.message : undefined;
+      if (!(payload.ok === true || location || message || details?.length || typeof payload.active === 'boolean' || descriptor.protocol === 'feedback-vote' || descriptor.protocol === 'feedback-create' || descriptor.protocol === 'feedback-reply')) throw new AppPageError('提交结果暂未确认，请先刷新核对，避免重复操作。', 'uncertain', true);
+      secret.stale.add(formKey);
+      return { kind: 'confirmed', message: message || '服务器已确认操作结果。', location, details };
+    }, files.length ? 45000 : 30000);
+  } catch (error) {
+    if (error instanceof AppPageError) { if (error.requiresReload) secret.stale.add(formKey); throw error; }
+    if (sent) secret.stale.add(formKey);
+    throw new AppPageError('请求中断，结果尚未确认。输入已保留，请先刷新核对，勿重复提交。', sent ? 'uncertain' : 'network', sent);
+  } finally { secret.busy = false; }
+}
+
+export async function loadAppPageCalendar(page: AppPageData, calendarKey: string, signal?: AbortSignal): Promise<AppPageDiscussion> {
+  const secret = secrets.get(page), month = secret?.calendars.get(calendarKey);
+  if (!secret || !month || !csrfValid(secret.csrf)) throw new AppPageError('当前页面没有提供该月份的日历上下文，请刷新。');
+  return timed(signal, async (requestSignal) => {
+    const body = new FormData(); body.set('_csrf', secret.csrf); body.set('action', 'daily_calendar'); body.set('month', month);
+    const response = await fetch(requestPath('/actions/community'), { method: 'POST', body, credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: 'no-store', signal: requestSignal, headers: { Accept: 'application/json' } });
+    if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json')) throw new AppPageError('日历读取失败，请稍后重试。', response.status === 401 ? 'login_required' : 'network');
+    const payload = object(await response.json() as unknown);
+    if (typeof payload?.html !== 'string' || payload.html.length > 1_000_000) throw new AppPageError('返回的日历格式未识别，请刷新签到数据。');
+    const document = new DOMParser().parseFromString('<html><head></head><body><main></main></body></html>', 'text/html');
+    const meta = document.createElement('meta'); meta.name = 'csrf-token'; meta.content = secret.csrf; document.head.append(meta);
+    document.querySelector('main')!.innerHTML = payload.html;
+    const parsed = parseAppPage(document.documentElement.outerHTML, '/account?view=app-calendar');
+    const childSecret = secrets.get(parsed)!;
+    const formMap = new Map<string, string>();
+    const forms = parsed.forms.map((form) => {
+      const key = `calendar-${month}-${form.key}`, descriptor = childSecret.forms.get(form.key)!;
+      formMap.set(form.key, key);
+      const buttons: Descriptor['buttons'] = {};
+      const model = { ...form, key, buttons: form.buttons.map((button, index) => { const next = `${key}-submit-${index}`; buttons[next] = descriptor.buttons[button.key]; return { ...button, key: next }; }) };
+      secret.forms.set(key, { ...descriptor, buttons }); return model;
+    });
+    childSecret.calendars.forEach((value, key) => secret.calendars.set(key, value));
+    const remap = (node: AppPageNode): AppPageNode => node.kind === 'form' ? { ...node, formKey: formMap.get(node.formKey)! } : node.kind === 'group' || node.kind === 'list' || node.kind === 'details' ? { ...node, children: node.children.map(remap) } : node.kind === 'tabs' ? { ...node, tabs: node.tabs.map((tab) => ({ ...tab, children: tab.children.map(remap) })) } : node;
+    return { nodes: parsed.nodes.map(remap), forms };
+  }, 15000);
+}
+
+export async function loadAppPageDiscussion(page: AppPageData, discussionKey: string, signal?: AbortSignal): Promise<AppPageDiscussion> {
+  const secret = secrets.get(page), discussion = secret?.discussions.get(discussionKey);
+  if (!secret || !discussion) throw new AppPageError('讨论对象已变化，请刷新意见箱。');
+  return timed(signal, async (requestSignal) => {
+    const response = await fetch(requestPath('/?ajax=feedback_replies&id=' + encodeURIComponent(discussion.itemId)), { credentials: 'same-origin', cache: 'no-store', signal: requestSignal, headers: { Accept: 'application/json' } });
+    if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json')) throw new AppPageError('讨论读取失败，请重试。', 'network');
+    const result = object(await response.json() as unknown);
+    if (!Array.isArray(result?.replies)) throw new AppPageError('讨论数据格式尚未识别，请刷新后重试。');
+    const nodes: AppPageNode[] = [], forms: AppPageForm[] = [];
+    for (const raw of result.replies) {
+      const reply = object(raw); if (!reply || typeof reply.content !== 'string' || typeof reply.author_name !== 'string') throw new AppPageError('讨论内容未能完整读取，请重试。');
+      const author = typeof reply.author_url === 'string' ? href(reply.author_url, page.sourcePath) : undefined;
+      const children: AppPageNode[] = [{ key: `reply-author-${String(reply.id)}`, kind: 'text', runs: [{ text: reply.author_name, ...(author || {}), strong: true }, { text: typeof reply.created_label === 'string' ? ` · ${reply.created_label}` : '' }] }, { key: `reply-body-${String(reply.id)}`, kind: 'text', runs: [{ text: reply.content }] }];
+      if (reply.can_delete === true && positiveId(String(reply.id))) {
+        const key = `feedback-reply-delete-${String(reply.id)}`, buttonKey = `${key}-submit-0`, confirmation = '删除这条讨论回复？删除后无法恢复。';
+        secret.forms.set(key, { protocol: 'feedback-reply-delete', endpoint: '/actions/community', entries: [{ name: 'action', value: 'feedback_reply_delete' }, { name: 'id', value: String(reply.id) }], fields: [], buttons: { [buttonKey]: { confirmation } }, csrfOverride: true, checkedValues: {} });
+        forms.push({ key, title: '删除讨论回复', fields: [], buttons: [{ key: buttonKey, label: '删除回复', disabled: false, confirmation }] }); children.push({ key: `reply-delete-${String(reply.id)}`, kind: 'form', formKey: key });
+      }
+      nodes.push({ key: `reply-${String(reply.id)}`, kind: 'group', children });
+    }
+    if (!nodes.length) nodes.push({ key: 'discussion-empty', kind: 'text', runs: [{ text: '还没有讨论。' }] });
+    if (discussion.loggedIn && csrfValid(secret.csrf)) {
+      const key = `feedback-reply-${discussion.itemId}`, buttonKey = `${key}-submit-0`;
+      const field: AppPageField = { name: 'content', label: '回复建议', type: 'textarea', initial: '', required: true, disabled: false, readOnly: false, maxLength: 300 };
+      const targetOptions = [{ value: '', label: '回复这条建议', disabled: false }, ...result.replies.flatMap((raw) => { const reply = object(raw); return reply && positiveId(String(reply.id)) && typeof reply.author_name === 'string' ? [{ value: String(reply.id), label: `回复 ${reply.author_name}`, disabled: false }] : []; })];
+      const target: AppPageField = { name: 'reply_to_id', label: '回复对象', type: 'select', initial: '', options: targetOptions, required: false, disabled: false, readOnly: false };
+      secret.forms.set(key, { protocol: 'feedback-reply', endpoint: '/actions/community', entries: [{ name: 'action', value: 'feedback_reply_create' }, { name: 'item_id', value: discussion.itemId }], fields: [target, field], buttons: { [buttonKey]: {} }, csrfOverride: true, checkedValues: {} });
+      forms.push({ key, title: '参与讨论', fields: [target, field], buttons: [{ key: buttonKey, label: '发送回复', disabled: false }] }); nodes.push({ key: `reply-compose-${key}`, kind: 'form', formKey: key });
+    } else nodes.push({ key: 'discussion-login', kind: 'link', label: '登录后参与讨论', href: '/login' });
+    return { nodes, forms };
+  });
+}

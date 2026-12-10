@@ -1,0 +1,60 @@
+.oo-thread { position: absolute; inset: 0; z-index: 70; display: flex; flex-direction: column; min-height: 0; color: var(--oo-text); background: var(--oo-bg); }
+.oo-thread-toolbar { display: flex; align-items: center; gap: 4px; min-height: 56px; padding: env(safe-area-inset-top, 0px) 4px 0; border-bottom: 1px solid var(--oo-outline); background: var(--oo-surface); flex-shrink: 0; }
+.oo-thread-toolbar > button { display: grid; place-items: center; flex-shrink: 0; width: 46px; height: 52px; padding: 0; border: none; background: transparent; color: inherit; }
+.oo-thread-toolbar > div { flex: 1; min-width: 0; }
+.oo-thread-toolbar strong { display: block; font-size: 16px; line-height: 1.5; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oo-thread-toolbar small { display: block; color: var(--oo-secondary); font-size: 11px; line-height: 1.6; }
+.oo-thread-history { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 13px 20px; }
+.oo-thread-loading { display: flex; align-items: center; justify-content: center; gap: 10px; height: 180px; color: var(--oo-secondary); font-size: 13px; }
+.oo-thread-state { display: flex; flex: 1; align-items: center; justify-content: center; flex-direction: column; gap: 15px; min-height: 240px; padding: 36px 20px; color: var(--oo-secondary); text-align: center; }
+.oo-thread-state h1 { margin: 0; color: var(--oo-text); font-size: 18px; font-weight: 500; }
+.oo-thread-state p { margin: 0; font-size: 13px; line-height: 1.9; }
+.oo-thread-state button { display: inline-flex; align-items: center; gap: 7px; }
+.oo-thread-message { display: flex; align-items: flex-start; gap: 9px; margin: 16px 0; }
+.oo-thread-message.is-mine { flex-direction: row-reverse; }
+.oo-thread-avatar { display: grid; place-items: center; width: 31px; height: 31px; flex: 0 0 31px; border-radius: 50%; overflow: hidden; background: var(--oo-surface-high); color: var(--oo-secondary); }
+.oo-thread-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.oo-thread-message > div { max-width: 80%; min-width: 0; }
+.oo-thread-message header { display: flex; align-items: baseline; gap: 8px; min-height: 18px; margin: -3px 2px 5px; font-size: 10px; color: var(--oo-secondary); }
+.oo-thread-message.is-mine header { justify-content: flex-end; }
+.oo-thread-message p { margin: 0; padding: 10px 13px; border: 1px solid var(--oo-outline); border-radius: 3px 12px 12px; background: var(--oo-surface); font-size: 15px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.oo-thread-message.is-mine p { border-radius: 12px 3px 12px 12px; background: var(--oo-surface-high); }
+.oo-thread-message small { display: block; margin: 4px 2px 0; color: var(--oo-primary-strong); font-size: 10px; }
+.oo-thread-history-hint { padding: 24px 12px; text-align: center; color: var(--oo-secondary); font-size: 13px; line-height: 1.8; }
+.oo-thread-history-hint p { margin: 0 0 8px; }
+.oo-thread-history-hint button, .oo-thread-paging button { display: inline-flex; align-items: center; gap: 3px; min-height: 36px; padding: 5px 9px; border: none; border-radius: 16px; background: var(--oo-surface-high); color: var(--oo-primary-strong); font-size: 11px; }
+.oo-thread-paging { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; }
+.oo-thread-empty { margin: 30px 10px; text-align: center; color: var(--oo-secondary); font-size: 13px; }
+.oo-thread-error { flex-shrink: 0; padding: 10px 15px; border-top: 1px solid var(--oo-outline); color: var(--oo-text); background: var(--oo-surface-high); font-size: 12px; line-height: 1.7; }
+.oo-thread-error > div { display: flex; align-items: flex-start; gap: 8px; }
+.oo-thread-error svg { flex-shrink: 0; margin-top: 3px; }
+.oo-thread-error p { margin: 0; overflow-wrap: anywhere; }
+.oo-thread-error > button { min-height: 32px; margin: 3px 17px 0 0; padding: 3px 0; border: none; color: var(--oo-primary-strong); background: transparent; font-size: inherit; }
+.oo-thread-notice { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; padding: 7px 14px; background: var(--oo-surface-high); color: var(--oo-secondary); font-size: 12px; }
+.oo-thread-read-tools { display: flex; justify-content: flex-end; flex-shrink: 0; padding: 2px 15px; border-top: 1px solid var(--oo-outline); background: var(--oo-surface); }
+.oo-thread-read-tools > button { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 0; border: none; background: transparent; color: var(--oo-secondary); font-size: 11px; }
+.oo-thread-compose { max-height: 50%; overflow: auto; flex-shrink: 0; padding: 7px 14px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--oo-surface); border-top: 1px solid var(--oo-outline); }
+.oo-thread-uid { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; font-size: 12px; color: var(--oo-secondary); }
+.oo-thread-uid > input { flex: 1; min-width: 0; min-height: 39px; border: 1px solid var(--oo-outline); border-radius: 6px; padding: 6px 10px; background: var(--oo-surface-high); color: var(--oo-text); font: inherit; font-size: 15px; }
+.oo-thread-compose textarea { display: block; resize: none; width: 100%; min-height: 75px; max-height: 18vh; padding: 9px 11px; border: 1px solid var(--oo-outline); border-radius: 6px; outline: none; background: var(--oo-surface-high); color: var(--oo-text); font-family: inherit; font-size: 15px; line-height: 1.65; }
+.oo-thread-compose textarea:focus, .oo-thread-uid > input:focus { border-color: var(--oo-primary); outline: none; }
+.oo-thread-compose > footer { display: flex; align-items: center; gap: 10px; margin-top: 9px; }
+.oo-thread-compose > footer > button:first-child { display: inline-flex; align-items: center; gap: 4px; min-height: 38px; border: none; background: transparent; color: var(--oo-secondary); padding: 0; font-size: 11px; }
+.oo-thread-compose > footer > span { flex: 1; min-width: 0; text-align: right; font-size: 11px; color: var(--oo-secondary); }
+.oo-thread-compose > footer > span.is-over-limit { color: #b3261e; }
+.oo-thread-compose > footer > button:last-child { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 39px; padding: 0 16px; }
+.oo-thread-recipient-confirm { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 10px; border-left: 2px solid var(--oo-primary); padding: 8px 9px; color: var(--oo-text); background: var(--oo-surface-high); font-size: 12px; }
+.oo-thread-recipient-confirm > svg { flex-shrink: 0; margin-top: 2px; color: var(--oo-primary-strong); }
+.oo-thread-recipient-confirm strong { font-size: 13px; font-weight: 500; }
+.oo-thread-recipient-confirm p { margin: 4px 0 0; font-size: 11px; line-height: 1.6; color: var(--oo-secondary); }
+.oo-thread-unavailable { text-align: center; flex-shrink: 0; padding: 10px 15px calc(12px + env(safe-area-inset-bottom, 0px)); background: var(--oo-surface); font-size: 12px; color: var(--oo-secondary); }
+.oo-thread-unavailable p { margin: 0 0 9px; line-height: 1.7; }
+.oo-thread-unavailable button { display: inline-flex; align-items: center; gap: 6px; }
+.oo-thread button:disabled { opacity: .45; }
+.oo-thread-leave-shade { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: 20px; background: #0007; }
+.oo-thread-leave-shade > section { width: min(100%, 360px); border-radius: 20px; padding: 22px; background: var(--oo-surface); color: var(--oo-text); box-shadow: 0 12px 36px #0003; }
+.oo-thread-leave-shade h2 { margin: 0 0 12px; font-size: 20px; }
+.oo-thread-leave-shade p { margin: 0 0 22px; color: var(--oo-secondary); line-height: 1.7; }
+.oo-thread-leave-shade section > div { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.oo-thread-leave-shade button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 24px; color: var(--oo-primary-strong); background: var(--oo-surface-high); font: inherit; cursor: pointer; }
+.oo-thread-leave-shade button:focus-visible { outline: 2px solid var(--oo-primary); outline-offset: 3px; }

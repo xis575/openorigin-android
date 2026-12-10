@@ -1,0 +1,11 @@
+import { cp, mkdir, readdir, rm } from 'node:fs/promises';
+import { resolve } from 'node:path';
+const root = resolve(import.meta.dirname, '..');
+const source = resolve(root, 'dist');
+const target = resolve(root, 'android/app/src/main/assets/app');
+await readdir(source);
+if (!target.startsWith(root + '/') && !target.startsWith(root + '\\')) throw new Error('Invalid asset path');
+await mkdir(target, { recursive: true });
+for (const name of await readdir(target)) await rm(resolve(target, name), { recursive: true, force: true });
+await cp(source, target, { recursive: true });
+console.log('Synced compiled Konsta Material frontend into Android assets.');

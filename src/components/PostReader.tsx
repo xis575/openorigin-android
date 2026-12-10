@@ -1,0 +1,346 @@
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ChangeEvent } from 'react';
+import { Button } from 'konsta/react';
+import { ArrowDown, ArrowLeft, ArrowRight, Bookmark, Check, ChevronRight, CircleAlert, Download, FileText, Heart, ImagePlus, LoaderCircle, LockKeyhole, LogIn, MessageCircle, MoreVertical, RefreshCw, Send, Share2, Star, UserRound, X } from 'lucide-react';
+import type { HomeData } from '../lib/forum';
+import { FORUM_ORIGIN, openForumPage, openAppPage, shareForumPage, showContentLink } from '../lib/native';
+import { loadPost, type ReaderPost, type ReaderReply } from '../lib/post';
+import { CommunityActionError, loadTopicActionContext, performTopicAction, addTopicReplyImages, uploadTopicReplyImage, removeTopicReplyImage, retainTopicReplyImages, replyImagesUseDifferentDraft, type TopicReplyImage, type TopicAction, type TopicActionContext, type TopicActionFields } from '../lib/community-actions';
+import './PostReader.css';
+
+interface PostReaderProps { path: string; user: HomeData['user']; active?: boolean; onBack: () => void; onLogin: () => void }
+
+function ReaderAvatar({ name, src, onClick }: { name?: string; src?: string; onClick?: () => void }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  return <button className="oo-reader-avatar" type="button" onClick={onClick} disabled={!onClick} aria-label={name ? `查看${name}的主页` : '作者头像'}>{src && !failed ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : name ? name.slice(0, 1) : <UserRound size={19} />}</button>;
+}
+
+function ReplyRow({ reply, onRichClick, onReply }: { reply: ReaderReply; onRichClick: (event: MouseEvent<HTMLElement>) => void; onReply: () => void }) {
+  return <article className={`oo-reader-reply${reply.nested ? ' is-nested' : ''}`} data-reply-anchor={reply.id}>
+    <ReaderAvatar name={reply.author} src={reply.avatar} onClick={reply.authorUrl ? () => openForumPage(reply.authorUrl!) : undefined} />
+    <div className="oo-reader-reply-main"><header><button type="button" onClick={reply.authorUrl ? () => openForumPage(reply.authorUrl!) : undefined} disabled={!reply.authorUrl}>{reply.author}</button><span>{reply.floor}</span></header>{reply.html && <div className="oo-reader-body oo-reader-reply-body" onClick={onRichClick} dangerouslySetInnerHTML={{ __html: reply.html }} />}{reply.notice && <p className="oo-reader-reply-notice">{reply.notice}</p>}<footer><time>{reply.time}</time><button type="button" onClick={onReply}><MessageCircle size={14} />回复</button>{reply.likes && <span><Heart size={14} />{reply.likes}</span>}</footer></div>
+  </article>;
+}
+
+export default function PostReader({ path, user, active = true, onBack, onLogin }: PostReaderProps) {
+  const [post, setPost] = useState<ReaderPost | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [toast, setToast] = useState('');
+  const [actionContext, setActionContext] = useState<TopicActionContext | null>(null);
+  const [contextLoading, setContextLoading] = useState(true);
+  const [actionBusy, setActionBusy] = useState<TopicAction | null>(null);
+  const [actionError, setActionError] = useState('');
+  const [needsReload, setNeedsReload] = useState(false);
+  const [retryAfter, setRetryAfter] = useState(0);
+  const [panel, setPanel] = useState<'reply' | 'rate' | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [replyTarget, setReplyTarget] = useState('');
+  const [selectedScore, setSelectedScore] = useState(0);
+  const [replyImages, setReplyImages] = useState<TopicReplyImage[]>([]);
+  const [imageBusy, setImageBusy] = useState(false);
+  const [leave, setLeave] = useState(false);
+  const [discardImages, setDiscardImages] = useState(false);
+  const [imagesDetached, setImagesDetached] = useState(false);
+  const [canDiscardImages, setCanDiscardImages] = useState(false);
+  const leaveDestination = useRef<{ path: string; mode?: string } | null>(null);
+  const allowNavigation = useRef(false);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const imagePreviews = useRef(new Map<string, string>());
+  const imageContext = useRef<TopicActionContext | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const repliesRef = useRef<HTMLElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const moreController = useRef<AbortController | null>(null);
+  const actionController = useRef<AbortController | null>(null);
+  const actionInFlight = useRef(false);
+  const generation = useRef(0);
+  const pendingReplyAnchor = useRef('');
+  const hasDraft = Boolean(replyText.trim() || replyImages.length);
+  const draftRef = useRef(false); draftRef.current = hasDraft;
+  const busyRef = useRef(false); busyRef.current = Boolean(actionBusy) || imageBusy;
+
+  function requestBack() {
+    if (busyRef.current) return;
+    if (menuOpen) { setMenuOpen(false); return; }
+    if (hasDraft) { leaveDestination.current = null; setLeave(true); }
+    else if (panel) setPanel(null);
+    else onBack();
+  }
+  function reloadReader() {
+    if (busyRef.current) return;
+    setRevision(value => value + 1);
+  }
+
+  useEffect(() => {
+    const guard = (event: Event) => {
+      if (!active || !draftRef.current || allowNavigation.current) return;
+      const detail = (event as CustomEvent<{ path: string; mode?: string }>).detail;
+      if (new URL(detail.path, FORUM_ORIGIN).pathname === '/login') return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (busyRef.current) return;
+      leaveDestination.current = detail; setLeave(true);
+    };
+    const back = (event: Event) => {
+      if (!active) return;
+      if (!hasDraft && !busyRef.current && !menuOpen && !panel && !leave && !discardImages) return;
+      (event as Event & { ooHandledByScreen?: boolean }).ooHandledByScreen = true;
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (discardImages) setDiscardImages(false); else if (leave) setLeave(false); else requestBack();
+    };
+    window.addEventListener('openorigin:navigate', guard, true);
+    window.addEventListener('openorigin:back', back);
+    return () => { window.removeEventListener('openorigin:navigate', guard, true); window.removeEventListener('openorigin:back', back); };
+  }, [active, hasDraft, menuOpen, panel, leave, discardImages]);
+
+  useEffect(() => () => imagePreviews.current.forEach(url => URL.revokeObjectURL(url)), []);
+
+  useEffect(() => {
+    setReplyText(''); setReplyTarget(''); setPanel(null); setToast('');
+    pendingReplyAnchor.current = '';
+  }, [path]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const currentGeneration = ++generation.current;
+    moreController.current?.abort();
+    setLoading(true); setLoadingMore(false); setError(''); setPost(null); setMenuOpen(false);
+    setActionContext(null); setContextLoading(true); setActionError(''); setNeedsReload(false); setRetryAfter(0);
+    contentRef.current?.scrollTo({ top: 0 });
+    loadPost(path, controller.signal).then((result) => { if (!controller.signal.aborted) setPost(result); }).catch((reason) => {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '帖子加载失败，请稍后重试。');
+    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    loadTopicActionContext(path, controller.signal).then((result) => {
+      if (!controller.signal.aborted && generation.current === currentGeneration) {
+        if (imageContext.current && !retainTopicReplyImages(imageContext.current, result)) {
+          setNeedsReload(true); setActionError('服务器图片草稿已变化。文字仍保留，请核对最新讨论；可以清除本地待发图片后重新选择。');
+          setImagesDetached(true);
+          setCanDiscardImages(replyImagesUseDifferentDraft(imageContext.current, result));
+        } else { imageContext.current = result; setImagesDetached(false); setCanDiscardImages(false); }
+        setActionContext(result);
+      }
+    }).catch((reason) => {
+      if (!controller.signal.aborted) setActionError(reason instanceof Error ? reason.message : '互动状态暂未加载。');
+    }).finally(() => { if (!controller.signal.aborted) setContextLoading(false); });
+    return () => { controller.abort(); actionController.current?.abort(); };
+  }, [path, revision, user?.profileUrl]);
+
+  useEffect(() => {
+    const resume = () => { if (!actionInFlight.current && !draftRef.current && !busyRef.current) setRevision((value) => value + 1); };
+    window.addEventListener('openorigin:resume', resume);
+    return () => { window.removeEventListener('openorigin:resume', resume); moreController.current?.abort(); };
+  }, []);
+
+  useEffect(() => {
+    if (!post || loading) return;
+    const hash = pendingReplyAnchor.current || new URL(path, FORUM_ORIGIN).hash.slice(1);
+    if (!hash) return;
+    let name = hash;
+    try { name = decodeURIComponent(hash); } catch { /* Preserve malformed fragments as literal text. */ }
+    const frame = requestAnimationFrame(() => {
+      if (name === 'post-comments') { repliesRef.current?.scrollIntoView({ block: 'start' }); return; }
+      const anchor = Array.from(contentRef.current?.querySelectorAll('[data-reply-anchor], [data-reader-anchor]') || []).find((node) => node.getAttribute('data-reply-anchor') === name || node.getAttribute('data-reader-anchor') === name);
+      anchor?.scrollIntoView({ block: 'start' });
+      if (anchor) pendingReplyAnchor.current = '';
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [post, loading, path]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(''), 2200);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    if (retryAfter <= 0) return;
+    const timer = window.setTimeout(() => setRetryAfter((value) => Math.max(0, value - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [retryAfter]);
+
+  useEffect(() => {
+    if (panel !== 'reply') return;
+    const frame = requestAnimationFrame(() => textareaRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [panel]);
+
+  async function richClick(event: MouseEvent<HTMLElement>) {
+    const target = event.target as Element;
+    const copy = target.closest('[data-reader-copy]');
+    if (copy) {
+      event.preventDefault();
+      const code = copy.parentElement?.querySelector('pre')?.textContent || '';
+      try { await navigator.clipboard.writeText(code); setToast('代码已复制'); } catch { setToast('可长按代码选择并复制'); }
+      return;
+    }
+    const anchor = target.closest('a[href]');
+    if (!anchor) return;
+    const raw = anchor.getAttribute('href')!;
+    if (raw.startsWith('#')) {
+      event.preventDefault();
+      const element = Array.from(contentRef.current?.querySelectorAll('[id]') || []).find((node) => node.id === raw.slice(1));
+      element?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    event.preventDefault();
+    const url = new URL(raw, FORUM_ORIGIN);
+    if (url.origin === FORUM_ORIGIN) {
+      if (url.pathname === '/login') onLogin();
+      else openForumPage(url.pathname + url.search + url.hash);
+    } else showContentLink(url.href);
+  }
+
+  async function moreReplies() {
+    if (!post?.nextRepliesUrl || loadingMore) return;
+    const controller = new AbortController();
+    moreController.current = controller;
+    setLoadingMore(true); setError('');
+    try {
+      const next = await loadPost(post.nextRepliesUrl, controller.signal);
+      if (controller.signal.aborted) return;
+      if (next.status !== 'ready') { setError('更多讨论暂未能读取，请刷新后重试。'); return; }
+      setPost((previous) => {
+        if (!previous) return previous;
+        const keys = new Set(previous.replies.map((reply) => reply.id));
+        return { ...previous, replies: [...previous.replies, ...next.replies.filter((reply) => !keys.has(reply.id))], nextRepliesUrl: next.nextRepliesUrl };
+      });
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '讨论加载失败，请稍后重试。');
+    } finally { if (!controller.signal.aborted) setLoadingMore(false); }
+  }
+
+  function canAct(action: TopicAction) {
+    if (!user || actionContext?.status === 'login_required' || (actionContext && !actionContext.authenticated)) { onLogin(); return false; }
+    if (actionInFlight.current || retryAfter > 0) return false;
+    if (needsReload) { setActionError('请先刷新核对结果，再继续操作。'); return false; }
+    if (!actionContext) { setActionError('互动状态暂未加载，请刷新后重试。'); return false; }
+    if (!actionContext.actions[action].enabled) { setActionError(actionContext.actions[action].reason || '当前帖子未提供此操作。'); return false; }
+    setActionError('');
+    return true;
+  }
+
+  function beginReply(reply?: ReaderReply) {
+    if (!canAct('reply')) return;
+    const target = reply && actionContext?.actions.reply.targets.find((candidate) => candidate.anchorId === reply.id);
+    if (reply && !target) { openAppPage(reply.href); return; }
+    if (target) setReplyTarget(target.key);
+    setPanel('reply');
+  }
+
+  async function submitAction(action: TopicAction, fields: TopicActionFields = {}) {
+    if (!canAct(action) || !actionContext) return;
+    actionInFlight.current = true;
+    const controller = new AbortController();
+    actionController.current = controller;
+    const currentGeneration = generation.current;
+    setActionBusy(action);
+    try {
+      const result = await performTopicAction(actionContext, action, fields, controller.signal);
+      if (controller.signal.aborted || generation.current !== currentGeneration) return;
+      setActionContext(result.context);
+      if (action === 'like' && result.count !== undefined) setPost((previous) => previous ? { ...previous, likes: String(result.count) } : previous);
+      setToast(result.message);
+      if (action === 'reply') {
+        setReplyText(''); setReplyTarget(''); setPanel(null);
+        imagePreviews.current.forEach(url => URL.revokeObjectURL(url)); imagePreviews.current.clear(); setReplyImages([]); imageContext.current = null;
+        if (result.location) pendingReplyAnchor.current = new URL(result.location, FORUM_ORIGIN).hash.slice(1);
+      } else if (action === 'rate') setPanel(null);
+      if (result.refreshRequired) setRevision((value) => value + 1);
+    } catch (reason) {
+      if (generation.current !== currentGeneration || controller.signal.aborted) return;
+      setActionError(reason instanceof Error ? reason.message : '操作结果暂未确认，请刷新核对。');
+      if (reason instanceof CommunityActionError) {
+        setNeedsReload(reason.requiresReload);
+        if (reason.retryAfter) setRetryAfter(reason.retryAfter);
+        if (reason.code === 'login_required') onLogin();
+      }
+    } finally {
+      actionInFlight.current = false;
+      if (actionController.current === controller) actionController.current = null;
+      setActionBusy(null);
+    }
+  }
+
+  function submitReply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void submitAction('reply', { reply: replyText, ...(replyTarget ? { replyTarget } : {}) });
+  }
+
+  async function addImages(files: File[]) {
+    if (!files.length || !actionContext || imageBusy || !canAct('reply')) return;
+    try {
+      const items = addTopicReplyImages(actionContext, files);
+      imageContext.current = actionContext;
+      for (let index = 0; index < items.length; index++) imagePreviews.current.set(items[index].key, URL.createObjectURL(files[index]));
+      setReplyImages(previous => [...previous, ...items]);
+      setImageBusy(true); actionInFlight.current = true;
+      const controller = new AbortController(); actionController.current = controller;
+      for (const item of items) {
+        try { await uploadTopicReplyImage(actionContext, item, controller.signal); }
+        catch (failure) { if (!controller.signal.aborted) setActionError(failure instanceof Error ? failure.message : '图片上传尚未确认。'); }
+        if (controller.signal.aborted) break;
+        setReplyImages(previous => [...previous]);
+      }
+    } catch (failure) { setActionError(failure instanceof Error ? failure.message : '无法添加图片。'); }
+    finally { actionInFlight.current = false; setImageBusy(false); actionController.current = null; }
+  }
+  async function imageAction(item: TopicReplyImage, remove: boolean) {
+    const imageState = imageContext.current || actionContext;
+    if (!imageState || imageBusy || actionInFlight.current) return;
+    setImageBusy(true); actionInFlight.current = true; setActionError('');
+    const controller = new AbortController(); actionController.current = controller;
+    try {
+      await (remove ? removeTopicReplyImage(imageState, item, controller.signal) : uploadTopicReplyImage(imageState, item, controller.signal));
+      if (!controller.signal.aborted && remove) { const url = imagePreviews.current.get(item.key); if (url) URL.revokeObjectURL(url); imagePreviews.current.delete(item.key); setReplyImages(previous => previous.filter(image => image !== item)); if (replyImages.length === 1 && needsReload) { imageContext.current = null; setRevision(value => value + 1); } }
+    } catch (failure) { if (!controller.signal.aborted) setActionError(failure instanceof Error ? failure.message : '图片操作尚未确认。'); }
+    finally { actionInFlight.current = false; setImageBusy(false); actionController.current = null; setReplyImages(previous => [...previous]); }
+  }
+  function selectImages(event: ChangeEvent<HTMLInputElement>) { const files = Array.from(event.target.files || []); event.target.value = ''; void addImages(files); }
+
+  const interactionsDisabled = loading || Boolean(actionBusy) || imageBusy || retryAfter > 0 || (Boolean(user) && contextLoading);
+  const selectedTarget = actionContext?.actions.reply.targets.find((target) => target.key === replyTarget);
+  const rating = actionContext?.actions.rate;
+
+  return <section className="oo-reader" aria-label="帖子阅读页">
+    <header className="oo-reader-toolbar"><button type="button" aria-label="返回" disabled={Boolean(actionBusy) || imageBusy} onClick={requestBack}><ArrowLeft size={23} /></button><span>帖子详情</span><button type="button" aria-label="分享帖子" onClick={() => shareForumPage(post?.title || 'openorigin 帖子', path)}><Share2 size={21} /></button><button type="button" aria-label="更多帖子操作" aria-expanded={menuOpen} onClick={() => setMenuOpen((value) => !value)}><MoreVertical size={22} /></button></header>
+    {menuOpen && <><button type="button" className="oo-reader-menu-scrim" aria-label="关闭更多操作" onClick={() => setMenuOpen(false)} /><div className="oo-reader-menu"><button type="button" disabled={Boolean(actionBusy) || imageBusy} onClick={() => { setMenuOpen(false); reloadReader(); }}><RefreshCw size={18} />刷新帖子</button><button type="button" onClick={() => { setMenuOpen(false); openAppPage(path); }}><FileText size={18} />更多帖子操作</button></div></>}
+
+    <div ref={contentRef} className="oo-reader-scroll">
+      {error && <div className="oo-reader-error" role="alert"><CircleAlert size={18} /><span>{error}</span><button type="button" disabled={Boolean(actionBusy) || imageBusy} onClick={reloadReader}>重试</button></div>}
+      {loading ? <div className="oo-reader-loading" role="status" aria-label="正在加载帖子"><div className="oo-reader-skeleton-author"><span /><div><i /><i /></div></div><div className="oo-reader-skeleton-title" />{[0, 1, 2, 3, 4, 5].map((line) => <div className="oo-reader-skeleton-line" key={line} />)}</div> : post?.status === 'guest' ? <div className="oo-reader-state"><LogIn size={36} strokeWidth={1.5} /><h1>登录后继续阅读</h1><p>此内容需要使用社区账号查看。</p><Button rounded inline onClick={onLogin}>登录账号<ArrowRight size={17} /></Button></div> : post?.status === 'ready' ? <>
+        <article className="oo-reader-post"><div className="oo-reader-author-row"><ReaderAvatar name={post.author} src={post.avatar} onClick={post.authorUrl ? () => openForumPage(post.authorUrl!) : undefined} /><div><button type="button" className="oo-reader-author-name" disabled={!post.authorUrl} onClick={post.authorUrl ? () => openForumPage(post.authorUrl!) : undefined}>{post.author || 'openorigin'}</button><p>{post.published}{post.views && <><span> · </span>{post.views}</>}</p></div>{post.authorLevel && <span className="oo-reader-author-level">{post.authorLevel}</span>}</div>
+          <h1>{post.title}</h1>
+          {(post.category || post.tags.length > 0) && <div className="oo-reader-tags">{post.category && <button type="button" onClick={post.categoryUrl ? () => openForumPage(post.categoryUrl!) : undefined}>{post.category}<ChevronRight size={12} /></button>}{post.tags.map((tag) => <button type="button" key={tag.href} onClick={() => openForumPage(tag.href)}>#{tag.name}</button>)}</div>}
+          {post.summary && <p className="oo-reader-summary">{post.summary}</p>}
+          {post.html && <div className="oo-reader-body" onClick={richClick} dangerouslySetInnerHTML={{ __html: post.html }} />}
+          {post.gate && <div className="oo-reader-gate"><LockKeyhole size={30} strokeWidth={1.5} /><h2>{post.gate.title}</h2><p>{post.gate.detail}</p>{post.gate.loginRequired && !user ? <Button rounded inline onClick={onLogin}>登录账号</Button> : <Button rounded inline tonal onClick={() => openAppPage(path)}>查看权限说明</Button>}</div>}
+          {post.attachments.length > 0 && <section className="oo-reader-attachments" aria-label="帖子附件"><h2>附件</h2>{post.attachments.map((attachment) => <button className="oo-reader-attachment" key={attachment.id} type="button" onClick={() => { const url = new URL(attachment.href, FORUM_ORIGIN); if (url.pathname === '/login') onLogin(); else openAppPage(attachment.href); }}><span className="oo-reader-file-icon"><FileText size={25} /></span><span><strong>{attachment.name}</strong>{attachment.detail && <small>{attachment.detail}</small>}{attachment.requiredLevel && !attachment.detail && <small>{attachment.requiredLevel}</small>}</span><Download size={20} /></button>)}</section>}
+        </article>
+
+        <section className="oo-reader-replies" ref={repliesRef} aria-label="帖子讨论"><header><h2>讨论</h2></header>{post.replies.map((reply) => <ReplyRow key={reply.id} reply={reply} onRichClick={richClick} onReply={() => beginReply(reply)} />)}{post.repliesNotice && <div className="oo-reader-discussion-notice"><p>{post.repliesNotice}</p>{post.commentsNeedLogin && !user && <Button rounded tonal inline onClick={onLogin}>登录后参与讨论</Button>}</div>}{post.replies.length === 0 && !post.repliesNotice && <div className="oo-reader-discussion-notice"><p>{post.gate ? '讨论与正文使用相同的访问权限。' : '还没有讨论，写下第一条回复吧。'}</p>{!post.gate && <button type="button" onClick={() => beginReply()}>参与讨论<ArrowRight size={15} /></button>}</div>}{post.nextRepliesUrl && <Button rounded tonal onClick={moreReplies} disabled={loadingMore} className="oo-reader-more-replies">{loadingMore ? <LoaderCircle size={16} className="oo-spin" /> : <ArrowDown size={16} />}{loadingMore ? '正在加载' : '更多讨论'}</Button>}</section>
+      </> : !loading && <div className="oo-reader-state"><FileText size={35} strokeWidth={1.5} /><h1>{error ? '帖子暂未加载' : '在应用内继续阅读'}</h1><p>可以重新读取帖子内容与当前账号可用的操作。</p><Button rounded tonal onClick={() => openAppPage(path)}>更多帖子操作<ArrowRight size={17} /></Button></div>}
+    </div>
+
+    {actionError && <div className="oo-reader-action-error" role="alert"><div><CircleAlert size={17} /><p>{actionError}{retryAfter > 0 && <span> {retryAfter} 秒后可重试</span>}</p><button type="button" aria-label="关闭互动提示" onClick={() => setActionError('')}><X size={17} /></button></div><footer><button type="button" disabled={Boolean(actionBusy) || imageBusy} onClick={reloadReader}><RefreshCw size={14} />{needsReload ? '刷新核对' : '重新加载互动'}</button><button type="button" onClick={() => openAppPage(path)}>可用操作<ChevronRight size={14} /></button></footer></div>}
+    {panel && <section className="oo-reader-action-panel" aria-label={panel === 'reply' ? '撰写回复' : '帖子评分'}>
+      <header><strong>{panel === 'reply' ? selectedTarget?.label || (replyTarget ? '回复对象待核对' : '回复帖子') : '为帖子评分'}</strong><button type="button" disabled={Boolean(actionBusy) || imageBusy} aria-label="收起编辑区" onClick={() => setPanel(null)}><X size={20} /></button></header>
+      {panel === 'reply' ? <form onSubmit={submitReply}>
+        {replyTarget && <div className="oo-reader-quote-target"><MessageCircle size={14} /><span>{selectedTarget?.label || '原回复暂未加载，请刷新或重新选择回复对象。'}</span><button type="button" disabled={Boolean(actionBusy) || imageBusy} onClick={() => setReplyTarget('')}>取消引用</button></div>}
+        <textarea ref={textareaRef} onPaste={event => { const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/')); if (files.length) { if (!event.clipboardData.getData('text/plain')) event.preventDefault(); void addImages(files); } }} aria-label="回复内容" placeholder="分享你的想法…" value={replyText} onChange={(event) => setReplyText(event.target.value)} disabled={Boolean(actionBusy) || imageBusy} maxLength={actionContext?.actions.reply.maxLength} rows={4} />
+        <input ref={imageInput} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" onChange={selectImages} />
+        {replyImages.length > 0 && <div className="oo-reader-reply-images" aria-label="回复图片">{replyImages.map(item => <article key={item.key}><img src={imagePreviews.current.get(item.key)} alt={item.name} /><div><span>{item.state === 'done' ? '已上传' : item.state === 'uploading' ? '上传中…' : item.state === 'failed' ? '上传未确认' : '等待上传'}</span>{item.error && <small>{item.error}</small>}<div>{item.state === 'failed' && <button type="button" disabled={imageBusy} onClick={() => void imageAction(item, false)}>重试上传</button>}<button type="button" disabled={imageBusy} onClick={() => void imageAction(item, true)}>移除图片</button></div></div></article>)}</div>}
+        {replyImages.length > 0 && (imagesDetached || needsReload) && <div className="oo-reader-image-recovery"><p>请核对最新讨论中是否已有这条回复。{canDiscardImages ? '服务器已提供新图片草稿，可以清除上一组本地待发列表后重新选择。' : '当前图片仍需由原草稿确认或移除，清空界面不会取消服务器上的待发图片。'}</p>{canDiscardImages && <button type="button" disabled={imageBusy} onClick={() => setDiscardImages(true)}>清除本地待发图片</button>}</div>}
+        <div className="oo-reader-compose-actions">{actionContext?.actions.reply.supportsImages && <button type="button" disabled={Boolean(actionBusy) || imageBusy || replyImages.length >= 4} onClick={() => imageInput.current?.click()}><ImagePlus size={19} />添加图片</button>}<span>{replyText.length}{actionContext?.actions.reply.maxLength ? ` / ${actionContext.actions.reply.maxLength}` : ''}</span><Button rounded inline type="submit" disabled={interactionsDisabled || needsReload || (!replyText.trim() && !replyImages.length) || replyImages.some(item => item.state !== 'done') || Boolean(replyTarget && !selectedTarget)}>{actionBusy === 'reply' ? <LoaderCircle size={17} className="oo-spin" /> : <Send size={17} />}{actionBusy === 'reply' ? '发表中' : '发表'}</Button></div>
+      </form> : <div className="oo-reader-rating"><p>{rating?.average !== undefined ? `${rating.average.toFixed(1)} 分 · ${rating.count || 0} 人评分` : '选择你的评分'}</p><div className="oo-reader-stars" role="radiogroup" aria-label="评分星级">{[1, 2, 3, 4, 5].map((score) => <button key={score} type="button" role="radio" aria-checked={selectedScore === score} aria-label={`${score} 星`} disabled={Boolean(actionBusy) || imageBusy} onClick={() => setSelectedScore(score)}><Star size={31} fill={score <= selectedScore ? 'currentColor' : 'none'} /></button>)}</div><div className="oo-reader-rating-actions"><button type="button" disabled={Boolean(actionBusy) || !rating?.score} onClick={() => setSelectedScore(0)}>撤销评分</button><span>{selectedScore ? `${selectedScore} 星` : '未评分'}</span><Button rounded inline disabled={interactionsDisabled || needsReload || selectedScore === rating?.score} onClick={() => void submitAction('rate', { score: selectedScore })}>{actionBusy === 'rate' ? <LoaderCircle size={17} className="oo-spin" /> : <Check size={17} />}确认评分</Button></div></div>}
+    </section>}
+    <footer className="oo-reader-bottom" aria-label="帖子互动"><button type="button" className="oo-reader-reply-entry" disabled={interactionsDisabled} onClick={() => beginReply()}><MessageCircle size={20} /><span>{hasDraft ? '继续编辑' : '回复'}</span></button><button type="button" disabled={interactionsDisabled} onClick={() => void submitAction('like', { desiredState: !actionContext?.actions.like.active })} aria-label="点赞帖子" aria-pressed={actionContext?.actions.like.active || false}>{actionBusy === 'like' ? <LoaderCircle size={21} className="oo-spin" /> : <Heart size={21} fill={actionContext?.actions.like.active ? 'currentColor' : 'none'} />}<span>{post?.likes || '点赞'}</span></button><button type="button" disabled={interactionsDisabled} onClick={() => void submitAction('bookmark', { desiredState: !actionContext?.actions.bookmark.active })} aria-label="收藏帖子" aria-pressed={actionContext?.actions.bookmark.active || false}>{actionBusy === 'bookmark' ? <LoaderCircle size={21} className="oo-spin" /> : <Bookmark size={21} fill={actionContext?.actions.bookmark.active ? 'currentColor' : 'none'} />}<span>{actionContext?.actions.bookmark.active ? '已收藏' : '收藏'}</span></button><button type="button" disabled={interactionsDisabled} onClick={() => { if (canAct('rate')) { setSelectedScore(rating?.score || 0); setPanel('rate'); } }} aria-label="评分帖子"><Star size={21} fill={rating?.score ? 'currentColor' : 'none'} /><span>{rating?.score ? `${rating.score}星` : '评分'}</span></button></footer>
+    {discardImages && <div className="oo-reader-leave-shade"><section role="dialog" aria-modal="true" aria-label="清除本地待发图片"><h2>清除本地图片列表？</h2><p>回复文字会保留。此操作只清除本地待发列表，不删除服务器上的图片或已经发表的留言。</p><Button rounded tonal onClick={() => setDiscardImages(false)}>保留图片</Button><Button rounded clear onClick={() => { imagePreviews.current.forEach(url => URL.revokeObjectURL(url)); imagePreviews.current.clear(); imageContext.current = null; setReplyImages([]); setDiscardImages(false); setImagesDetached(false); setRevision(value => value + 1); }}>清除并重新核对</Button></section></div>}
+    {leave && <div className="oo-reader-leave-shade"><section role="dialog" aria-modal="true" aria-label="离开回复编辑"><h2>离开当前帖子？</h2><p>尚未发表的回复会丢失。已经上传的图片仍以服务器草稿状态为准。</p><Button rounded tonal onClick={() => { leaveDestination.current = null; setLeave(false); }}>继续编辑</Button><Button rounded clear onClick={() => { const destination = leaveDestination.current; allowNavigation.current = true; if (destination) { if (destination.mode === 'page') openAppPage(destination.path); else openForumPage(destination.path); } else onBack(); }}>放弃回复并离开</Button></section></div>}
+    {toast && <div className="oo-reader-toast" role="status"><Check size={16} />{toast}</div>}
+  </section>;
+}
+
+

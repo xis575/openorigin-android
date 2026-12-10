@@ -1,0 +1,91 @@
+# openorigin Android
+
+openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 Android 容器，在应用内阅读、搜索与参与讨论。
+
+[![Android](https://img.shields.io/badge/Android-8.0%2B-005DD1)](https://github.com/xis575/openorigin-android)
+[![License](https://img.shields.io/badge/License-MIT-2A67B5)](LICENSE)
+[![Source checks](https://github.com/xis575/openorigin-android/actions/workflows/check.yml/badge.svg)](https://github.com/xis575/openorigin-android/actions/workflows/check.yml)
+
+[下载与版本记录](https://github.com/xis575/openorigin-android/releases) · [报告问题](https://github.com/xis575/openorigin-android/issues) · [论坛](https://openorigin.link/)
+
+## 功能
+
+- **社区浏览**：自动读取论坛全部板块（当前 13 个），展示介绍、帖子数与最近更新时间；最新、回复、24 小时新帖、24 小时热门、累计热度和精选排序。
+- **搜索与阅读**：关键词、作者、板块、等级、附件与评论范围筛选；帖子正文、图片、附件、评论和引用回复。
+- **社区互动**：点赞、收藏、评分，活动、排行、意见箱、签到成长及服务端当前开放的表单操作。
+- **编辑器**：Markdown 工具、服务器预览、手动保存草稿、图片与文本附件、大附件分片上传、取消及同文件重试。
+- **账号与消息**：应用内账号登录、GitHub 授权、注册与申请状态查询、通知和私信；操作按论坛权限开放。
+- **外观**：浅色、深色与跟随系统；日间主色 `#005DD1`，夜间主色 `#2A67B5`，自绘个人中心和导航图标。
+- **关于 App**：当前版本、开源许可与 GitHub 仓库；检查正式 Release，下载后由安卓系统确认安装。
+
+论坛功能使用 App 界面承接。系统文件选择、分享和 APK 安装使用 Android 自带界面；帖子中的站外引用提供复制链接操作。
+
+## 界面预览
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/home.jpg" width="210" alt="首页与帖子列表"><br>首页</td>
+    <td align="center"><img src="docs/screenshots/categories.jpg" width="210" alt="全部板块与快捷入口"><br>板块</td>
+    <td align="center"><img src="docs/screenshots/profile.jpg" width="210" alt="个人中心与自绘图标"><br>个人中心</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/profile-dark.jpg" width="210" alt="夜间蓝色主题"><br>夜间模式</td>
+    <td align="center"><img src="docs/screenshots/settings.jpg" width="210" alt="应用设置"><br>设置</td>
+    <td align="center"><img src="docs/screenshots/about.jpg" width="210" alt="应用版本与更新检查"><br>关于 App</td>
+  </tr>
+</table>
+
+截图来自当前客户端的访客界面；帖子数、时间和内容随论坛更新。
+
+## 安装与更新
+
+安装包通过 [GitHub Releases](https://github.com/xis575/openorigin-android/releases) 发布。应用内打开“设置 → 关于 App → 检查更新”读取最新正式版本和更新记录。
+
+更新只在用户操作后下载，下载完成后使用 Android 系统安装。首个正式 Release 发布前，检查更新会显示暂无已发布版本。APK 必须与已安装应用同签名；完整说明见 [发布指南](docs/RELEASING.md)。
+
+运行要求：Android 8.0 或更新版本、Android System WebView 111 或更新版本。
+
+## 本地开发
+
+需要 Node.js 22.12+、JDK 17、Android SDK 35 / build-tools 35.0.0。Gradle Wrapper 使用 8.10.2。
+
+```sh
+npm ci
+npm run dev
+```
+
+预览地址为 `http://127.0.0.1:5173`。开发服务的 `/forum` 路径代理至真实论坛，请使用公开读取或测试账号进行联调。
+
+```sh
+npm test
+npx tsc --noEmit
+npm run build
+npm run sync:android
+cd android
+./gradlew assembleDebug
+```
+
+Windows 可使用 `scripts/build-android.ps1`。Linux / macOS 首次检出后若 Wrapper 没有执行权限，可运行 `chmod +x android/gradlew`，或在 `android` 目录用 `sh gradlew assembleDebug`。构建资源嵌入 APK，不依赖电脑上的开发服务。
+
+## 项目结构
+
+```text
+src/components/       App 页面与自绘 SVG 图标
+src/lib/              论坛解析、提交协议与版本更新检查
+android/app/src/main/ Android 容器、附件保存和更新安装
+release.config.json   GitHub 更新仓库配置
+licenses/             第三方许可证原文
+docs/                 截图、发布流程与隐私说明
+```
+
+## 当前边界
+
+消息暂未提供后台推送；客户端在页面内读取或刷新消息。部分功能依赖论坛 HTML 和公开脚本提供的表单结构，站点改版可能需要同步适配。上传、发帖、账号操作、积分下载及系统安装仍需要对应账号权限与真机联调。
+
+本项目不包含论坛服务端，也不将论坛帖子、附件或参考应用的代码和素材打包进应用。仓库中的界面截图仅用于展示客户端。
+
+## 贡献与许可
+
+欢迎 [提交 Issue](https://github.com/xis575/openorigin-android/issues) 或 Pull Request。开发约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+主项目使用 [MIT License](LICENSE)；依赖许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 和 `licenses/`。数据说明见 [隐私说明](docs/PRIVACY.md)。

@@ -1,0 +1,50 @@
+.oo-about-app { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; background: var(--oo-bg); color: var(--oo-text); }
+.oo-about-toolbar { display: flex; align-items: center; flex-shrink: 0; min-height: 56px; padding: env(safe-area-inset-top,0px) 8px 0; background: var(--oo-surface); border-bottom: 1px solid var(--oo-outline); }
+.oo-about-toolbar > button { display: grid; place-items: center; width: 44px; height: 48px; flex-shrink: 0; border: 0; border-radius: 50%; color: var(--oo-text); background: transparent; }
+.oo-about-toolbar h1 { font-size: 18px; font-weight: 500; line-height: 1.5; margin: 0 0 0 8px; }
+.oo-about-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 18px 12px calc(30px + env(safe-area-inset-bottom,0px)); }
+.oo-about-brand { display: flex; flex-direction: column; align-items: center; padding: 8px 0 25px; }
+.oo-about-mark { display: grid; place-items: center; width: 76px; height: 76px; border-radius: 24px; color: var(--oo-primary-strong); background: var(--oo-primary-soft); margin-bottom: 12px; }
+.oo-about-brand h2 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.5px; line-height: 1.6; }
+.oo-about-brand p { margin: 5px 0 6px; color: var(--oo-secondary); font-size: 13px; }
+.oo-about-brand small { color: var(--oo-secondary); font-size: 10px; line-height: 1.7; overflow-wrap: anywhere; }
+.oo-about-card { padding: 16px; border-radius: 16px; background: var(--oo-surface); margin-bottom: 12px; min-width: 0; }
+.oo-about-card-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 12px; margin-bottom: 10px; }
+.oo-about-card-heading > span { display: inline-flex; align-items: center; gap: 9px; color: var(--oo-primary-strong); }
+.oo-about-card-heading h2 { margin: 0; font-size: 15px; color: var(--oo-text); font-weight: 500; line-height: 1.6; }
+.oo-about-inline { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 36px; border: 0; background: transparent; color: var(--oo-primary-strong); font-size: 12px; line-height: 1.5; padding: 5px 0; }
+.oo-about-description { margin: 6px 0; font-size: 13px; line-height: 1.9; color: var(--oo-secondary); }
+.oo-about-help { margin: 8px 0 0; font-size: 11px; line-height: 1.9; color: var(--oo-secondary); overflow-wrap: anywhere; }
+.oo-about-check-result { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0 1px; }
+.oo-about-check-result > svg { margin-top: 2px; color: var(--oo-primary-strong); flex-shrink: 0; }
+.oo-about-check-result > div { min-width: 0; }
+.oo-about-check-result strong { display: block; font-size: 14px; line-height: 1.7; font-weight: 500; }
+.oo-about-check-result p { color: var(--oo-secondary); font-size: 12px; line-height: 1.9; margin: 4px 0; overflow-wrap: anywhere; }
+.oo-about-primary, .oo-about-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 42px; padding: 8px 16px; border: 0; border-radius: 23px; font-size: 13px; line-height: 1.6; }
+.oo-about-primary { width: 100%; color: #fff; background: var(--oo-primary); margin-top: 14px; }
+.oo-about-secondary { color: var(--oo-primary-strong); background: var(--oo-primary-soft); }
+.oo-about-error { display: flex; align-items: flex-start; gap: 7px; padding: 10px 11px; border-radius: 8px; margin-top: 12px; color: var(--oo-danger); background: var(--oo-danger-surface); }
+.oo-about-error > svg { margin-top: 4px; flex-shrink: 0; }
+.oo-about-error p { margin: 0; font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
+.oo-about-native-state { padding: 12px; border: 1px solid var(--oo-outline); border-radius: 10px; margin-top: 14px; }
+.oo-about-native-state > strong { display: flex; align-items: center; gap: 6px; font-weight: 500; font-size: 13px; line-height: 1.8; }
+.oo-about-native-state > strong > svg { color: var(--oo-primary-strong); }
+.oo-about-native-state > p:not(.oo-about-help) { font-size: 12px; line-height: 1.9; color: var(--oo-secondary); margin: 8px 0; overflow-wrap: anywhere; }
+.oo-about-native-state progress { display: block; width: 100%; height: 8px; margin-top: 12px; accent-color: var(--oo-primary); }
+.oo-about-native-state > .oo-about-secondary { margin-top: 12px; }
+.oo-about-refresh-state { display: flex; margin: 7px 0 -4px; font-size: 11px; }
+.oo-about-release { border-top: 1px solid var(--oo-outline); margin-top: 15px; }
+.oo-about-release > summary, .oo-about-licenses summary { cursor: pointer; padding: 13px 0; font-size: 12px; line-height: 1.8; color: var(--oo-text); overflow-wrap: anywhere; }
+.oo-about-release > summary > span, .oo-about-licenses summary > span { color: var(--oo-secondary); margin-left: 9px; font-size: 10px; }
+.oo-about-release pre { font: 12px/1.9 var(--font-material,system-ui,sans-serif); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 4px; color: var(--oo-secondary); }
+.oo-about-repository { display: block; font-size: 14px; font-weight: 500; line-height: 1.8; overflow-wrap: anywhere; }
+.oo-about-repository-url { margin: 5px 0 13px; font-size: 11px; line-height: 1.9; color: var(--oo-secondary); overflow-wrap: anywhere; }
+.oo-about-repo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.oo-about-licenses > details { border-top: 1px solid var(--oo-outline); }
+.oo-about-licenses pre { max-height: 300px; overflow: auto; padding: 11px; border-radius: 8px; margin: 0 0 12px; background: var(--oo-surface-high); color: var(--oo-secondary); font: 10px/1.9 ui-monospace,Consolas,monospace; white-space: pre-wrap; overflow-wrap: anywhere; overscroll-behavior: contain; }
+.oo-about-dependency { border-top: 1px solid var(--oo-outline); }
+.oo-about-dependency > summary { padding-left: 4px; }
+.oo-about-app button:disabled { opacity: .5; cursor: default; }
+.oo-about-app button:focus-visible, .oo-about-app summary:focus-visible { outline: 2px solid var(--oo-primary); outline-offset: 3px; }
+@media (min-width: 700px) { .oo-about-scroll { padding-left: max(20px,calc((100% - 520px)/2)); padding-right: max(20px,calc((100% - 520px)/2)); } }
+@media (max-width: 359px) { .oo-about-scroll { padding-left: 9px; padding-right: 9px; } .oo-about-card { padding: 14px; } }

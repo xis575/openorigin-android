@@ -1,0 +1,185 @@
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type MouseEvent } from 'react';
+import { Button } from 'konsta/react';
+import { ArrowLeft, Bold, Code2, FileText, Heading2, ImagePlus, Italic, Link2, List, ListOrdered, LoaderCircle, Quote, Redo2, Save, Send, Strikethrough, Table2, Trash2, Undo2, Upload, X } from 'lucide-react';
+import type { HomeData } from '../lib/forum';
+import { FORUM_ORIGIN } from '../lib/native';
+import { EditorError, alignEditorAsset, cancelEditorUpload, canRetryEditorUpload, editorAssetToken, editorBumpDisabled, editorLength, editorValue, formatEditorText, importEditorText, initialEditorValues, loadEditorPage, previewEditor, publishEditor, removeEditorAsset, saveEditorDraft, uploadEditorFile, withoutEditorAsset, type EditorAsset, type EditorContext, type EditorControl, type EditorFormat, type EditorSelection, type EditorUploadProgress, type EditorValue, type EditorValues } from '../lib/editor';
+import './PostEditor.css';
+
+export interface PostEditorProps { path: string; user: HomeData['user']; active?: boolean; onBack: () => void; onLogin: () => void; onNavigate: (path: string) => void }
+interface Recovery { controls: EditorControl[]; values: EditorValues }
+const tools: { format: EditorFormat; label: string; Icon: typeof Bold }[] = [
+  { format: 'bold', label: '加粗', Icon: Bold }, { format: 'italic', label: '斜体', Icon: Italic }, { format: 'strike', label: '删除线', Icon: Strikethrough },
+  { format: 'heading', label: '小标题', Icon: Heading2 }, { format: 'list', label: '无序列表', Icon: List }, { format: 'olist', label: '有序列表', Icon: ListOrdered },
+  { format: 'quote', label: '引用', Icon: Quote }, { format: 'table', label: '表格', Icon: Table2 }, { format: 'link', label: '链接', Icon: Link2 }, { format: 'code', label: '代码块', Icon: Code2 },
+];
+
+export default function PostEditor({ path, user, active = true, onBack, onLogin, onNavigate }: PostEditorProps) {
+  const [context, setContext] = useState<EditorContext | null>(null);
+  const [values, setValues] = useState<EditorValues>({});
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [note, setNote] = useState('');
+  const [uncertain, setUncertain] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [mode, setMode] = useState<'write' | 'preview'>('write');
+  const [preview, setPreview] = useState('');
+  const [previewDirty, setPreviewDirty] = useState(false);
+  const [options, setOptions] = useState<'link' | 'code' | null>(null);
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkLabel, setLinkLabel] = useState('');
+  const [language, setLanguage] = useState('');
+  const [alignments, setAlignments] = useState<Record<string, 'center' | 'left' | 'right'>>({});
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
+  const [leave, setLeave] = useState(false);
+  const leaveDestination = useRef<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<EditorAsset | null>(null);
+  const [pendingUpload, setPendingUpload] = useState<{ file: File; kind: 'image' | 'txt' | 'zip' } | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<EditorUploadProgress | null>(null);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const selection = useRef({ start: 0, end: 0 });
+  const undo = useRef<EditorSelection[]>([]), redo = useRef<EditorSelection[]>([]);
+  const fileImage = useRef<HTMLInputElement>(null), fileText = useRef<HTMLInputElement>(null), fileImport = useRef<HTMLInputElement>(null), fileArchive = useRef<HTMLInputElement>(null);
+  const loadedUser = useRef(user?.profileUrl || '');
+  const request = useRef<AbortController | null>(null);
+  const live = useRef(true);
+  const valuesRef = useRef(values); valuesRef.current = values;
+  const contextRef = useRef(context); contextRef.current = context;
+  const dirtyRef = useRef(dirty); dirtyRef.current = dirty;
+  const callbacks = useRef({ onBack, onLogin, onNavigate }); callbacks.current = { onBack, onLogin, onNavigate };
+  const locked = loading || Boolean(busy);
+  const body = context ? editorValue(context, values, 'content') : '';
+
+  const load = useCallback(async (keepInput = false) => {
+    const previous = contextRef.current;
+    const retained = keepInput && previous ? { controls: previous.controls.map(control => ({ ...control })), values: { ...valuesRef.current } } : null;
+    request.current?.abort(); const current = new AbortController(); request.current = current;
+    setLoading(true); setError(''); setNote('');
+    try {
+      const next = await loadEditorPage(path, current.signal);
+      if (!live.current || current.signal.aborted) return;
+      setContext(next); setValues(initialEditorValues(next)); setUncertain(false); setDirty(false); setPreview(''); setMode('write'); setRecovery(retained); setPendingUpload(null); setUploadProgress(null); undo.current = []; redo.current = [];
+      setLanguage(next.codeLanguages[0]?.value || '');
+      setNote(retained ? '已读取服务器最新内容。核对后可选择恢复上次输入。' : '草稿需点击保存，发布前会再次校验。');
+    } catch (failure) { if (live.current && !current.signal.aborted) setError(failure instanceof Error ? failure.message : '读取编辑器失败。'); }
+    finally { if (live.current && !current.signal.aborted) setLoading(false); }
+  }, [path]);
+
+  useEffect(() => { live.current = true; void load(); return () => { live.current = false; request.current?.abort(); }; }, [load]);
+  useEffect(() => { const identity = user?.profileUrl || ''; if (loadedUser.current !== identity && !dirty && !busy && !loading) { loadedUser.current = identity; void load(); } }, [user?.profileUrl, dirty, busy, loading, load]);
+  useEffect(() => { const warn = (event: BeforeUnloadEvent) => { if (dirtyRef.current || request.current && busy) { event.preventDefault(); event.returnValue = ''; } }; window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn); }, [busy]);
+  useEffect(() => { const back = (event: Event) => { if (!active) return; (event as Event & { ooHandledByScreen?: boolean }).ooHandledByScreen = true; event.preventDefault(); event.stopImmediatePropagation(); if (busy || loading) return; if (leave) { leaveDestination.current = null; setLeave(false); return; } if (removeTarget) { setRemoveTarget(null); return; } if (options) { setOptions(null); return; } if (dirtyRef.current || pendingUpload) setLeave(true); else callbacks.current.onBack(); }; window.addEventListener('openorigin:back', back); return () => window.removeEventListener('openorigin:back', back); }, [active, busy, loading, leave, removeTarget, options, pendingUpload]);
+
+  const remember = () => { if (bodyRef.current) selection.current = { start: bodyRef.current.selectionStart, end: bodyRef.current.selectionEnd }; };
+  function fieldValue(control: EditorControl): EditorValue { return values[control.key] ?? control.value; }
+  function change(control: EditorControl, value: EditorValue) {
+    if (!context) return;
+    setValues(previous => {
+      const next = { ...previous, [control.key]: value };
+      if (control.type === 'radio' && value === true) for (const other of context.controls) if (other.key !== control.key && other.name === control.name && other.type === 'radio') next[other.key] = false;
+      if (control.key === context.visibilityKey && value === 'author_only') for (const other of context.controls) if (other.bump) next[other.key] = false;
+      return next;
+    });
+    setDirty(true); setPreviewDirty(true); setNote('输入尚未保存。');
+  }
+  function snapshot(): EditorSelection { return { value: bodyRef.current?.value ?? body, ...selection.current }; }
+  function commit(updated: EditorSelection, record = true) {
+    if (!context?.bodyKey) return;
+    if (record) { undo.current.push(snapshot()); if (undo.current.length > 100) undo.current.shift(); redo.current = []; }
+    setValues(previous => ({ ...previous, [context.bodyKey!]: updated.value })); setDirty(true); setPreviewDirty(true); setNote('输入尚未保存。');
+    selection.current = { start: updated.start, end: updated.end };
+    requestAnimationFrame(() => { bodyRef.current?.focus({ preventScroll: true }); bodyRef.current?.setSelectionRange(updated.start, updated.end); });
+  }
+  function format(kind: EditorFormat, text?: string) {
+    if (locked || mode !== 'write') return;
+    remember();
+    if (text === undefined && (kind === 'link' || kind === 'code')) { setOptions(kind); if (kind === 'link') { setLinkLabel(body.slice(selection.current.start, selection.current.end)); setLinkUrl(''); } return; }
+    try { commit(formatEditorText(body, selection.current.start, selection.current.end, kind, text === undefined ? {} : { text })); setError(''); } catch (failure) { setError((failure as Error).message); }
+  }
+  function history(direction: 'undo' | 'redo') { const from = direction === 'undo' ? undo.current : redo.current, to = direction === 'undo' ? redo.current : undo.current; const next = from.pop(); if (!next) return; to.push(snapshot()); commit(next, false); }
+
+  async function perform(label: string, action: (signal: AbortSignal) => Promise<void>) {
+    if (locked) return;
+    const current = new AbortController(); request.current = current; setBusy(label); setError('');
+    try { await action(current.signal); }
+    catch (failure) { if (live.current && !current.signal.aborted) { if (failure instanceof EditorError && failure.code === 'cancelled') { setPendingUpload(null); setUploadProgress(null); setNote(failure.message); setUncertain(false); } else { setError(failure instanceof Error ? failure.message : '操作未完成，请核对后重试。'); if (failure instanceof EditorError && failure.requiresReload) setUncertain(true); if (failure instanceof EditorError && failure.code === 'invalid') { setPendingUpload(null); setUploadProgress(null); } } } }
+    finally { if (live.current && !current.signal.aborted) setBusy(''); }
+  }
+  async function showPreview() {
+    if (!context) return;
+    await perform('正在生成预览…', async signal => { const html = await previewEditor(context, values, signal); if (live.current && !signal.aborted) { setPreview(html); setPreviewDirty(false); setMode('preview'); } });
+  }
+  async function save() { if (!context) return; await perform('正在保存草稿…', async signal => { const status = await saveEditorDraft(context, values, signal); if (live.current && !signal.aborted) { setNote(status); setDirty(false); } }); }
+  async function publish() { if (!context) return; await perform(context.mode === 'edit_post' ? '正在提交修改…' : '正在发布…', async signal => { const result = await publishEditor(context, values, signal); if (live.current && !signal.aborted) { setDirty(false); setNote(result.message); callbacks.current.onNavigate(result.location); } }); }
+  async function startUpload(file: File, kind: 'image' | 'txt' | 'zip') {
+    if (!context || locked) return;
+    setPendingUpload({ file, kind }); setUploading(true); setUploadProgress({ loaded: 0, total: file.size, phase: 'uploading' });
+    await perform('正在上传并等待服务器确认…', async signal => {
+      try { await uploadEditorFile(context, values, file, kind, signal, state => { if (live.current && !signal.aborted) setUploadProgress(state); });
+        if (live.current && !signal.aborted) { setValues(previous => ({ ...initialEditorValues(context), ...previous })); setDirty(true); setUncertain(false); setPendingUpload(null); setNote('附件已上传。可插入正文或勾选附在帖末。'); }
+      } catch (failure) { if (live.current) setUploadProgress(previous => previous ? { ...previous, phase: 'failed' } : null); throw failure; }
+      finally { if (live.current) setUploading(false); }
+    });
+  }
+  async function upload(event: ChangeEvent<HTMLInputElement>, kind: 'image' | 'txt' | 'zip' | 'import') {
+    const file = event.target.files?.[0]; event.target.value = ''; if (!file || !context) return;
+    if (kind !== 'import') { await startUpload(file, kind); return; }
+    await perform(kind === 'import' ? '正在导入文本…' : '正在上传并等待服务器确认…', async signal => {
+      if (kind === 'import') { const text = await importEditorText(file); if (live.current && !signal.aborted) { const result = formatEditorText(body, selection.current.start, selection.current.end, 'paragraph', { text }); commit(result); } return; }
+    });
+  }
+  async function removeAsset(asset: EditorAsset) {
+    setRemoveTarget(null); if (!context) return;
+    await perform('正在移除草稿附件…', async signal => { const status = await removeEditorAsset(context, values, asset, signal); if (live.current && !signal.aborted) { const cleaned = withoutEditorAsset(body, asset); setValues(previous => ({ ...previous, ...(context.bodyKey ? { [context.bodyKey]: cleaned } : {}) })); setDirty(true); setPreviewDirty(true); setNote(status); } });
+  }
+  function restore() {
+    if (!recovery || !context) return;
+    const restored = { ...values };
+    for (const control of context.controls) { if (control.asset || control.bump || control.disabled || control.readOnly) continue; const siblings = context.controls.filter(candidate => candidate.name === control.name && candidate.type === control.type && !candidate.asset); const previous = recovery.controls.filter(candidate => candidate.name === control.name && candidate.type === control.type && !candidate.asset)[siblings.indexOf(control)]; if (!previous) continue; const value = recovery.values[previous.key]; if (value === undefined) continue; if (control.options) { const list = Array.isArray(value) ? value : [String(value)]; if (list.some(entry => !control.options!.some(option => option.value === entry && !option.disabled))) continue; } restored[control.key] = value; }
+    setValues(restored); setRecovery(null); setDirty(true); setNote('已恢复输入。附件和版本以服务器最新状态为准，请核对后提交。');
+  }
+  function field(control: EditorControl) {
+    const value = fieldValue(control), bumpDisabled = control.bump && context ? editorBumpDisabled(context, values) : false;
+    const disabled = locked || control.disabled && !control.bump || Boolean(bumpDisabled);
+    const common = { id: `editor-${control.key}`, name: control.name, disabled, required: control.required, readOnly: control.readOnly, 'aria-label': control.label };
+    if (['checkbox', 'radio'].includes(control.type)) return <div className="oo-editor-check" key={control.key}><label><input {...common} type={control.type} checked={Boolean(value)} onChange={event => change(control, event.target.checked)} /><span>{control.label}</span></label>{control.bump && bumpDisabled && <small>{editorValue(context!, values, 'visibility') === 'author_only' ? '仅作者可见的帖子不支持重新顶帖。' : context?.bumpReason}</small>}</div>;
+    return <div className={`oo-editor-field${control.key === context?.titleKey ? ' oo-editor-title-field' : ''}`} key={control.key}><label htmlFor={common.id}>{control.label}{control.required ? ' *' : ''}</label>{control.type === 'select' ? <select {...common} multiple={control.multiple} value={Array.isArray(value) ? value : String(value)} onChange={event => change(control, control.multiple ? Array.from(event.target.selectedOptions).map(option => option.value) : event.target.value)}>{control.options?.map((option, index) => <option key={`${index}-${option.value}`} value={option.value} disabled={option.disabled}>{option.label}</option>)}</select> : control.type === 'textarea' ? <textarea {...common} value={String(value)} rows={3} maxLength={control.maxLength} placeholder={control.placeholder} onChange={event => change(control, event.target.value)} /> : <input {...common} type={control.type} value={String(value)} maxLength={control.maxLength} min={control.min} max={control.max} step={control.step} pattern={control.pattern} placeholder={control.placeholder} onChange={event => change(control, event.target.value)} />}</div>;
+  }
+  function finishLeave() { const destination = leaveDestination.current; leaveDestination.current = null; if (destination) callbacks.current.onNavigate(destination); else callbacks.current.onBack(); }
+  function previewLink(event: MouseEvent<HTMLDivElement>) { const link = (event.target as Element).closest('a[href]'); if (!link) return; event.preventDefault(); const url = new URL(link.getAttribute('href')!, FORUM_ORIGIN); const destination = url.origin === FORUM_ORIGIN ? url.pathname + url.search + url.hash : url.href; if (dirty) { leaveDestination.current = destination; setLeave(true); } else callbacks.current.onNavigate(destination); }
+  const metadata = context?.controls.filter(control => !control.asset && control.key !== context.bodyKey && control.key !== context.titleKey) || [];
+
+  return <section className="oo-post-editor" aria-label={context?.mode === 'edit_post' ? '编辑帖子' : '发布帖子'}>
+    <header className="oo-editor-header"><button type="button" aria-label="返回" disabled={locked} onClick={() => dirty || pendingUpload ? setLeave(true) : callbacks.current.onBack()}><ArrowLeft size={23} /></button><div><h1>{context?.mode === 'edit_post' ? '编辑帖子' : '发布帖子'}</h1><small>{user?.name || 'openorigin'}</small></div><button type="button" aria-label="重新读取并核对服务器内容" disabled={locked} onClick={() => void load(dirty || uncertain)}>重新读取</button></header>
+    <main className="oo-editor-scroll">
+      {loading && <div className="oo-editor-status" role="status"><LoaderCircle className="oo-spin" size={20} />正在读取编辑权限…</div>}
+      {error && <p className="oo-editor-error" role="alert">{error}</p>}
+      {busy && <p className="oo-editor-status" role="status"><LoaderCircle className="oo-spin" size={18} />{busy}</p>}
+      {uncertain && <div className="oo-editor-notice"><strong>先核对上次操作结果</strong><p>输入仍保留。重新读取会显示服务器最新内容，并提供恢复输入的选项。</p><Button type="button" rounded tonal disabled={locked} onClick={() => void load(true)}>重新读取并核对</Button></div>}
+      {recovery && <div className="oo-editor-notice"><strong>正在显示服务器最新内容</strong><p>上次输入仍暂存在本页面。核对草稿、附件和发布结果后，可恢复文字继续编辑。</p><div className="oo-editor-actions"><Button type="button" rounded tonal onClick={restore}>恢复我的输入</Button><Button type="button" rounded clear onClick={() => setRecovery(null)}>使用服务器内容</Button></div></div>}
+      {!loading && context?.status === 'login_required' && <div className="oo-editor-notice"><p>{context.reason}</p><Button type="button" rounded onClick={() => callbacks.current.onLogin()}>登录后继续</Button></div>}
+      {!loading && (!context || context.status === 'unavailable') && <div className="oo-editor-notice"><p>{context?.reason || '编辑器暂未能读取。'}</p><Button type="button" rounded tonal onClick={() => void load(dirty)}>重新读取</Button></div>}
+      {context?.status === 'ready' && <form onSubmit={event => { event.preventDefault(); void publish(); }}>
+        {context.reason && <p className="oo-editor-notice">{context.reason}</p>}
+        {context.controls.filter(control => control.key === context.titleKey).map(field)}
+        {metadata.length > 0 && <details className="oo-editor-metadata" open><summary>分类、可见性与帖子选项</summary>{metadata.map(field)}</details>}
+        <div className="oo-editor-body-bar"><span>正文 <small>{editorLength(body)} / 40000</small></span><div><button type="button" className={mode === 'write' ? 'active' : ''} disabled={locked} onClick={() => setMode('write')}>编辑</button><button type="button" className={mode === 'preview' ? 'active' : ''} disabled={locked || !context.canPreview} onClick={() => void showPreview()}>预览</button></div></div>
+        {mode === 'write' ? <>
+          <div className="oo-editor-tools" aria-label="Markdown 格式工具">{tools.map(({ format: kind, label, Icon }) => <button key={kind} type="button" aria-label={label} title={label} disabled={locked || !context.canPreview} onPointerDown={event => event.preventDefault()} onClick={() => format(kind)}><Icon size={19} /></button>)}<button type="button" aria-label="撤销" disabled={locked || !undo.current.length} onPointerDown={event => event.preventDefault()} onClick={() => history('undo')}><Undo2 size={19} /></button><button type="button" aria-label="重做" disabled={locked || !redo.current.length} onPointerDown={event => event.preventDefault()} onClick={() => history('redo')}><Redo2 size={19} /></button></div>
+          {options && <div className="oo-editor-format-options"><button type="button" className="oo-editor-close-options" aria-label="关闭格式设置" onClick={() => setOptions(null)}><X size={18} /></button>{options === 'link' ? <><label>链接地址<input type="url" value={linkUrl} onChange={event => setLinkUrl(event.target.value)} placeholder="https://" /></label><label>显示文字<input value={linkLabel} maxLength={200} onChange={event => setLinkLabel(event.target.value)} /></label></> : <label>代码语言{context.codeLanguages.length ? <select value={language} onChange={event => setLanguage(event.target.value)}>{context.codeLanguages.map(item => <option value={item.value} key={item.value}>{item.label}</option>)}</select> : <span>纯文本（服务器未提供语言列表）</span>}</label>}<Button type="button" rounded tonal onClick={() => { try { const result = formatEditorText(body, selection.current.start, selection.current.end, options, { url: linkUrl, label: linkLabel, language }); commit(result); setOptions(null); setError(''); } catch (failure) { setError((failure as Error).message); } }}>插入{options === 'link' ? '链接' : '代码'}</Button></div>}
+          <textarea ref={bodyRef} className="oo-editor-body" aria-label="正文" name="content" value={body} disabled={locked || !context.canPreview} placeholder="使用 Markdown 记录想法…" onSelect={remember} onClick={remember} onKeyUp={remember} onBlur={remember} onChange={event => { const next = event.target.value; if (editorLength(next) > 40000) { setError('正文最多 40000 字。'); return; } undo.current.push({ value: body, ...selection.current }); if (undo.current.length > 100) undo.current.shift(); redo.current = []; if (context.bodyKey) change(context.controls.find(control => control.key === context.bodyKey)!, next); selection.current = { start: event.target.selectionStart, end: event.target.selectionEnd }; }} onKeyDown={event => { if (event.key === 'Tab') { event.preventDefault(); remember(); format(event.shiftKey ? 'outdent' : 'indent'); } if ((event.ctrlKey || event.metaKey) && ['b', 'i', 'z', 'y'].includes(event.key.toLowerCase())) { event.preventDefault(); remember(); const key = event.key.toLowerCase(); if (key === 'z' || key === 'y') history(key === 'y' || event.shiftKey ? 'redo' : 'undo'); else format(key === 'b' ? 'bold' : 'italic'); } }} />
+        </> : <><div className="oo-editor-preview" onClick={previewLink} dangerouslySetInnerHTML={{ __html: preview || '<p>暂无预览正文。</p>' }} />{previewDirty && <p className="oo-editor-help">正文已变化，点击预览重新生成。</p>}</>}
+        <details className="oo-editor-media" open><summary>图片与附件 <small>{context.assets.length}</small></summary><div className="oo-editor-media-tools"><button type="button" disabled={locked || uncertain || !context.uploads.image} onClick={() => { remember(); fileImage.current?.click(); }}><ImagePlus size={18} />图片</button><button type="button" disabled={locked || uncertain || !context.uploads.txt} onClick={() => { remember(); fileText.current?.click(); }}><Upload size={18} />TXT / MD</button><button type="button" disabled={locked || !context.canPreview} onClick={() => { remember(); fileImport.current?.click(); }}><FileText size={18} />导入正文</button><button type="button" disabled={locked || uncertain || !context.uploads.zip} aria-describedby="oo-editor-zip-reason" onClick={() => { remember(); fileArchive.current?.click(); }}><Upload size={18} />大附件</button></div><p id="oo-editor-zip-reason" className="oo-editor-help">{context.uploads.reason || `单个大附件最多 ${(context.uploads.maxFileBytes / 1073741824).toFixed(2)} GiB，上传完成后才可发布。`}</p>{(!context.uploads.image || !context.uploads.txt) && <p className="oo-editor-help">当前账号未开放此类上传，或编辑信息尚未完整加载。</p>}
+          <input ref={fileArchive} type="file" hidden onChange={event => void upload(event, 'zip')} /><input ref={fileImage} type="file" hidden accept="image/jpeg,image/png,image/webp" onChange={event => void upload(event, 'image')} /><input ref={fileText} type="file" hidden accept=".txt,.md,text/plain,text/markdown" onChange={event => void upload(event, 'txt')} /><input ref={fileImport} type="file" hidden accept=".txt,.md,text/plain,text/markdown" onChange={event => void upload(event, 'import')} />
+          {uploadProgress && <div className="oo-editor-upload" role="status"><strong>{pendingUpload?.file.name || '附件'}</strong><progress max={100} value={uploadProgress.percent} /><span>{uploadProgress.phase === 'failed' ? '上传结果未确认，请核对或重试原文件。' : uploadProgress.phase === 'confirmed' ? '已确认上传' : uploadProgress.phase === 'finishing' ? '分片已传输，正在校验合并…' : uploadProgress.phase === 'cancelling' ? '正在取消并核对结果…' : uploadProgress.phase === 'retrying' ? '正在重试分片…' : uploadProgress.percent !== undefined ? `已确认 ${uploadProgress.percent}%` : '正在传输并等待确认…'}</span>{pendingUpload && uploading && <button type="button" disabled={uploadProgress.phase === 'cancelling'} onClick={() => void cancelEditorUpload(context)}>取消上传</button>}{pendingUpload && !uploading && canRetryEditorUpload(context, pendingUpload.file) && <button type="button" disabled={locked} onClick={() => void startUpload(pendingUpload.file, pendingUpload.kind)}>用原文件重试核对</button>}</div>}
+          <div className="oo-editor-assets">{context.assets.map(asset => { const removed = asset.removeControl && values[asset.removeControl] === true; return <article key={asset.key} className={removed ? 'oo-editor-asset removed' : 'oo-editor-asset'}>{asset.url && <img src={asset.url} alt={asset.label} loading="lazy" />}<div className="oo-editor-asset-content"><strong>{asset.label}</strong><div className="oo-editor-asset-actions"><button type="button" disabled={locked || !asset.canInsert || Boolean(removed) || mode !== 'write'} onClick={() => format('paragraph', '\n' + editorAssetToken(asset, alignments[asset.key] || 'center') + '\n')}>插入正文</button>{asset.kind === 'image' && <select aria-label={`${asset.label}对齐`} value={alignments[asset.key] || body.match(new RegExp(`oo-image:${asset.key}\\)\\{(left|center|right)\\}`))?.[1] || 'center'} disabled={locked || Boolean(removed)} onChange={event => { const alignment = event.target.value as 'center' | 'left' | 'right'; setAlignments(previous => ({ ...previous, [asset.key]: alignment })); const updated = alignEditorAsset(body, asset, alignment); if (updated !== body) commit({ value: updated, start: selection.current.start, end: selection.current.end }); }}><option value="center">居中</option><option value="left">左对齐</option><option value="right">右对齐</option></select>}{asset.canRemove && <button type="button" aria-label={`移除${asset.label}`} disabled={locked || uncertain} onClick={() => setRemoveTarget(asset)}><Trash2 size={15} />移除草稿</button>}</div>{[asset.footerControl, asset.removeControl].map(key => { const control = context.controls.find(item => item.key === key); return control ? field(control) : null; })}</div></article>; })}</div>
+        </details>
+        <p className="oo-editor-help" role="status">{note}</p><div className="oo-editor-submit"><Button type="button" rounded tonal disabled={locked || uncertain || !context.canDraft} onClick={() => void save()}><Save size={17} />保存草稿</Button><Button type="submit" rounded disabled={locked || uncertain || !context.canPublish}><Send size={17} />{context.mode === 'edit_post' ? '保存修改' : '发布帖子'}</Button></div>{!context.canDraft && <p className="oo-editor-help">{context.mode === 'edit_post' ? '编辑已发布帖子时不使用新帖草稿，修改需点击保存。' : '服务器未提供可用的草稿版本，暂不可保存草稿。'}</p>}
+      </form>}
+    </main>
+    {leave && <div className="oo-editor-dialog-backdrop"><div role="dialog" aria-modal="true" aria-labelledby="oo-editor-leave-title" className="oo-editor-dialog"><h2 id="oo-editor-leave-title">离开编辑器？</h2><p>尚未保存的文字只保留在本页面，离开后会丢失。已上传的附件以服务器草稿为准。</p><Button type="button" rounded tonal onClick={() => { leaveDestination.current = null; setLeave(false); }}>继续编辑</Button><Button type="button" rounded clear onClick={finishLeave}>放弃未保存输入并离开</Button></div></div>}
+    {removeTarget && <div className="oo-editor-dialog-backdrop"><div role="dialog" aria-modal="true" aria-labelledby="oo-editor-remove-title" className="oo-editor-dialog"><h2 id="oo-editor-remove-title">移除草稿附件？</h2><p>服务器中的此草稿附件将被删除，正文对应的附件引用也会移除。</p><Button type="button" rounded tonal onClick={() => setRemoveTarget(null)}>保留附件</Button><Button type="button" rounded clear onClick={() => void removeAsset(removeTarget)}>确认移除</Button></div></div>}
+  </section>;
+}

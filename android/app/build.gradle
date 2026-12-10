@@ -1,0 +1,118 @@
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
+
+plugins {
+    id 'com.android.application'
+}
+
+// apksig 8.7.3 calls an API-28 Type method while parsing ASN.1 collections.
+abstract class OpenOriginApksigAndroid26 implements AsmClassVisitorFactory<InstrumentationParameters.None> {
+    @Override boolean isInstrumentable(ClassData data) {
+        return data.className == 'com.android.apksig.internal.asn1.Asn1BerParser'
+    }
+    @Override ClassVisitor createClassVisitor(ClassContext context, ClassVisitor next) {
+        int[] replacements = [0] as int[]
+        return new ClassVisitor(Opcodes.ASM9, next) {
+            @Override MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
+                MethodVisitor delegate = super.visitMethod(access, name, descriptor, signature, exceptions)
+                return new MethodVisitor(Opcodes.ASM9, delegate) {
+                    @Override void visitMethodInsn(int opcode, String owner, String method, String desc, boolean isInterface) {
+                        if (opcode == Opcodes.INVOKEINTERFACE && owner == 'java/lang/reflect/Type' && method == 'getTypeName' && desc == '()Ljava/lang/String;') {
+                            replacements[0]++
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, 'link/openorigin/app/AppUpdater', 'typeNameForAndroid', '(Ljava/lang/reflect/Type;)Ljava/lang/String;', false)
+                        } else super.visitMethodInsn(opcode, owner, method, desc, isInterface)
+                    }
+                }
+            }
+            @Override void visitEnd() {
+                if (replacements[0] != 1) throw new IllegalStateException('Unexpected apksig ASN.1 compatibility target; review the pinned library before building')
+                super.visitEnd()
+            }
+        }
+    }
+}
+
+def updateConfiguration = new groovy.json.JsonSlurper().parse(rootProject.file('../release.config.json'))
+def updateRepository = updateConfiguration.repository
+if (!(updateRepository instanceof String) || !(updateRepository ==~ /[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*/)) {
+    throw new GradleException('release.config.json must specify a GitHub owner/repository')
+}
+
+def signingPropertiesPath = providers.environmentVariable('OPENORIGIN_SIGNING_PROPERTIES').orNull
+def releaseSigning = new Properties()
+if (signingPropertiesPath) {
+    def signingPropertiesFile = file(signingPropertiesPath)
+    if (!signingPropertiesFile.isFile()) throw new GradleException('OPENORIGIN_SIGNING_PROPERTIES must reference a local signing properties file')
+    signingPropertiesFile.withInputStream { releaseSigning.load(it) }
+    ['storeFile', 'storePassword', 'keyAlias', 'keyPassword'].each { key ->
+        if (!releaseSigning.getProperty(key)) throw new GradleException('The local signing properties file is incomplete: ' + key)
+    }
+}
+
+gradle.taskGraph.whenReady { graph ->
+    if (!signingPropertiesPath && graph.allTasks.any { it.name ==~ /(?:assemble|package|bundle|install)Release/ }) {
+        throw new GradleException('Set OPENORIGIN_SIGNING_PROPERTIES to a private release signing properties file before building a release')
+    }
+}
+
+android {
+    namespace 'link.openorigin.app'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    buildFeatures {
+        buildConfig true
+    }
+
+    defaultConfig {
+        applicationId 'link.openorigin.app'
+        minSdk 26
+        targetSdk 35
+        versionCode 5
+        versionName '1.3.0'
+        buildConfigField 'String', 'UPDATE_REPOSITORY', groovy.json.JsonOutput.toJson(updateRepository)
+    }
+
+    signingConfigs {
+        release {
+            if (signingPropertiesPath) {
+                storeFile file(releaseSigning.getProperty('storeFile'))
+                storePassword releaseSigning.getProperty('storePassword')
+                keyAlias releaseSigning.getProperty('keyAlias')
+                keyPassword releaseSigning.getProperty('keyPassword')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ''
+            debuggable true
+        }
+        release {
+            minifyEnabled false
+            debuggable false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.android.tools.build:apksig:8.7.3'
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.instrumentation.transformClassesWith(OpenOriginApksigAndroid26, InstrumentationScope.ALL) { }
+    }
+}

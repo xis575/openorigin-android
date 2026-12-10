@@ -1,0 +1,12 @@
+.oo-filter-screen { position:absolute;inset:0;z-index:65;background:var(--oo-bg);color:var(--oo-text);overflow:auto; }
+.oo-filter-screen>header { height:56px;display:flex;align-items:center;padding:0 8px;background:var(--oo-surface);position:sticky;top:0;z-index:1; }
+.oo-filter-screen>header h1 { flex:1;font-size:18px;font-weight:600;margin:0 12px; }
+.oo-filter-screen>header button { width:44px;height:44px;display:grid;place-items:center;background:none;border:0;color:inherit;border-radius:50%; }
+.oo-filter-screen form { margin:12px 8px;padding:18px 16px;border-radius:16px;background:var(--oo-surface); }
+.oo-filter-screen form>label { display:flex;flex-direction:column;gap:8px;margin-bottom:19px;font-size:13px;color:var(--oo-secondary); }
+.oo-filter-screen input:not([type=radio]),.oo-filter-screen select { width:100%;border:1px solid var(--oo-outline);border-radius:10px;min-height:46px;padding:10px 12px;background:var(--oo-surface-high);color:var(--oo-text);font:inherit;font-size:15px; }
+.oo-filter-screen fieldset { border:0;padding:0;margin:0 0 25px;display:flex;gap:24px; }
+.oo-filter-screen legend { margin-bottom:13px;color:var(--oo-secondary);font-size:13px; }
+.oo-filter-screen fieldset label { display:flex;gap:6px;align-items:center;font-size:14px; }
+.oo-filter-screen input[type=radio] { accent-color:var(--oo-primary); }
+.oo-filter-apply { min-height:46px;width:100%;display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:25px;background:var(--oo-primary);color:white;font-weight:600;font-size:16px; }

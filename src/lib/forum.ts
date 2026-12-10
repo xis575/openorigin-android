@@ -1,0 +1,227 @@
+import { FORUM_ORIGIN, forumUrl } from './native';
+
+export interface Section { id: number; name: string; description: string; postCount?: number; lastUpdated?: string }
+export interface Post {
+  id: string; title: string; href: string; section?: string; author?: string;
+  avatar?: string; time?: string; summary?: string; replies?: string; views?: string;
+  locked?: string; likes?: string; tags: string[];
+  authorLevel?: string; cover?: string;
+  authorUrl?: string; tagLinks?: Array<{ name: string; href: string }>;
+}
+export interface HomeData {
+  sections: Section[]; latest: Post[]; announcements: string[];
+  events: Array<{ title: string; href: string }>;
+  user: { name: string; avatar?: string; profileUrl: string; level?: string } | null;
+}
+export interface PostPage { posts: Post[]; hasNext: boolean; nextUrl?: string }
+export interface ForumSearch { author?: string; level?: string; attach?: '1' | '0'; scope?: 'topics' | 'all' }
+export type ForumOrder = 'replies' | 'day' | 'hot' | 'heat' | 'featured';
+
+export const forumRoutes = {
+  login: '/login', register: '/register', notice: '/notice', create: '/add',
+  events: '/events', ranks: '/?view=ranks', about: '/about', footprints: '/account',
+  account: '/account', wardrobe: '/wardrobe', appeal: '/appeal',
+  invites: '/account?view=invites', letters: '/notice?view=letters', staff: '/notice?view=staff',
+  feedback: '/#home-feedback', treasure: '/', fullSite: '/',
+};
+
+export const knownSections: Section[] = [
+  { id: 1, name: 'Agent', description: '智能体、AI 编程与工具链' },
+  { id: 11, name: '本地模型', description: '开源模型、本地推理与微调' },
+  { id: 3, name: '开源作品', description: '项目发布、工具与开源共建' },
+  { id: 7, name: 'AI写文', description: '写作、提示词与创作工作流' },
+  { id: 8, name: 'AI生视频', description: '视频生成、分镜与多模态创作' },
+  { id: 10, name: '破限', description: '模型能力与提示词研究' },
+  { id: 2, name: '逆向/安全', description: '逆向工程与安全技术交流' },
+  { id: 4, name: '服务器', description: '部署、网络与基础设施' },
+  { id: 12, name: '求助区', description: '提问与交流，一起解决问题' },
+  { id: 13, name: '新手指南', description: '从零开始的教程与入门资料' },
+  { id: 5, name: '账号/资源', description: '账号、订阅与资源交流' },
+  { id: 6, name: '闲聊区', description: '分享日常与新鲜事' },
+  { id: 9, name: '追杀令', description: '黑榜、避坑与失信行为警示' },
+];
+
+const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim() || '';
+const selectText = (node: ParentNode, selector: string) => text(node.querySelector(selector));
+
+function safeImage(value: string | null): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value, FORUM_ORIGIN);
+    if (url.protocol === 'https:' && ['openorigin.link', 'media.openorigin.link'].includes(url.hostname) && !url.username && !url.password) return url.href;
+  } catch { /* A malformed remote image must not break a post list. */ }
+  return undefined;
+}
+
+function localPath(value: string | null, basePath = '/'): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value, new URL(basePath, FORUM_ORIGIN));
+    forumUrl(url.href);
+    return url.pathname + url.search + url.hash;
+  } catch { return undefined; }
+}
+
+function parseDocument(html: string): Document {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  if (doc.querySelector('#challenge-running, #challenge-form') || /Just a moment/i.test(doc.title)) {
+    throw new Error('网站需要完成访问验证，请从“社区全部功能”打开后重试。');
+  }
+  return doc;
+}
+
+function boardPostCount(card: Element): number | undefined {
+  const sources: Array<[string, boolean]> = [
+    [selectText(card, '.o-board-count'), true],
+    [selectText(card, '.o-board-mid'), false],
+    [selectText(card, '.o-board-stats'), false],
+    [selectText(card, '.o-board-foot'), false],
+  ];
+  for (const [source, dedicated] of sources) {
+    const match = dedicated ? source.match(/^([\d,，]+)(?:\s*篇(?:帖子)?)?$/) : source.match(/(?:^|[^\d.,，])([\d,，]+)\s*篇(?:帖子)?/);
+    if (!match || !/^(?:\d+|\d{1,3}(?:[,，]\d{3})+)$/.test(match[1])) continue;
+    const count = Number(match[1].replaceAll(',', '').replaceAll('，', ''));
+    if (Number.isSafeInteger(count) && count >= 0) return count;
+  }
+  return undefined;
+}
+
+export function parseHome(html: string): HomeData {
+  const doc = parseDocument(html);
+  const sections = Array.from(doc.querySelectorAll<HTMLAnchorElement>('.o-board-card')).flatMap(el => {
+    const href = localPath(el.getAttribute('href'));
+    const id = href ? Number(new URL(href, FORUM_ORIGIN).searchParams.get('section')) : 0;
+    const name = selectText(el, '.o-board-name');
+    if (!id || !name) return [];
+    const count = boardPostCount(el);
+    const lastUpdated = selectText(el, '.o-board-updated');
+    return [{ id, name, description: el.getAttribute('title') || selectText(el, '.o-board-desc'),
+      ...(count !== undefined ? { postCount: count } : {}), ...(lastUpdated ? { lastUpdated } : {}) }];
+  });
+  if (!sections.length) throw new Error('暂时无法识别论坛首页，请重试或打开社区全部功能。');
+
+  const latest = Array.from(doc.querySelectorAll<HTMLAnchorElement>('#home-latest .o-latest-row')).flatMap(el => {
+    const href = localPath(el.getAttribute('href'));
+    if (!href) return [];
+    const titleNode = el.querySelector('.o-latest-title')?.cloneNode(true) as Element | undefined;
+    titleNode?.querySelectorAll('.o-event-badge, .o-level').forEach(x => x.remove());
+    const title = text(titleNode);
+    if (!title) return [];
+    const author = selectText(el, '.o-latest-author');
+    const meta = selectText(el, '.o-meta-copy');
+    return [{ id: new URL(href, FORUM_ORIGIN).searchParams.get('id') || href, href, title,
+      author, time: meta.replace(author, '').replace(/^[\s·]+/, ''),
+      avatar: safeImage(el.querySelector('img')?.getAttribute('src') || null), tags: [] }];
+  });
+  const account = doc.querySelector('details.o-account, .o-account');
+  const profile = account?.querySelector<HTMLAnchorElement>('a[href*="/user?identity="]');
+  const profileUrl = localPath(profile?.getAttribute('href') || null);
+  const name = selectText(account || doc.createElement('div'), '.o-account-name, .o-account-user-name, summary .o-user-name, summary span:last-child') || text(profile);
+  const loggedIn = doc.querySelector('[data-feedback-logged-in="1"]') || account;
+
+  return {
+    sections: Array.from(new Map(sections.map(x => [x.id, x])).values()), latest,
+    announcements: Array.from(doc.querySelectorAll('.o-home-notice-text')).map(text).filter(Boolean),
+    events: Array.from(doc.querySelectorAll<HTMLAnchorElement>('.o-home-event-banner')).flatMap(el => {
+      const href = localPath(el.getAttribute('href'));
+      const title = selectText(el, '.o-home-event-title') || text(el);
+      return href && title ? [{ title, href }] : [];
+    }),
+    user: loggedIn && profileUrl && name ? { name, profileUrl, avatar: safeImage(account?.querySelector('img')?.getAttribute('src') || null), level: selectText(account!, '.o-level, .o-account-level') || undefined } : null,
+  };
+}
+
+export function parsePosts(html: string, path = '/?view=list'): PostPage {
+  const doc = parseDocument(html);
+  if (!doc.querySelector('.o-topic-panel, .o-topic-list')) throw new Error('论坛暂时不可用，请稍后重试。');
+  const posts = Array.from(doc.querySelectorAll<HTMLElement>('article.o-topic-row[data-topic-id]')).flatMap(row => {
+    const link = row.querySelector<HTMLAnchorElement>('[data-topic-link], h2 a');
+    const href = localPath(link?.getAttribute('href') || null);
+    if (!link || !href) return [];
+    const titleNode = link.cloneNode(true) as HTMLElement;
+    titleNode.querySelectorAll('.o-event-badge, .o-level, .o-topic-pin').forEach(x => x.remove());
+    const title = text(titleNode);
+    if (!title) return [];
+    const sectionLink = row.querySelector<HTMLAnchorElement>('.o-topic-section, .o-topic-category, a[href*="section="]:not(.o-tag)');
+    const sectionId = new URL(path, FORUM_ORIGIN).searchParams.get('section') ||
+      Array.from(row.querySelectorAll<HTMLAnchorElement>('.o-post-tags a[href]')).map(el => {
+        const href = localPath(el.getAttribute('href'));
+        return href ? new URL(href, FORUM_ORIGIN).searchParams.get('section') : null;
+      }).find(Boolean);
+    const sectionName = sectionId ? selectText(doc, `select[name="section"] option[value="${Number(sectionId)}"]`) || knownSections.find(s => s.id === Number(sectionId))?.name : undefined;
+    const metrics = row.querySelectorAll('.o-metric-item strong');
+    return [{ id: row.dataset.topicId || new URL(href, FORUM_ORIGIN).searchParams.get('id') || href,
+      title, href, author: selectText(row, '.o-topic-byline-name'),
+      authorUrl: localPath(row.querySelector('.o-topic-byline-author')?.getAttribute('href') || null),
+      authorLevel: selectText(row, '.o-topic-byline .o-level') || undefined,
+      avatar: safeImage(row.querySelector('img.o-avatar-image')?.getAttribute('src') || null),
+      cover: safeImage(row.querySelector('.o-topic-cover img, img.o-topic-cover, .o-topic-preview img')?.getAttribute('src') || null),
+      time: selectText(row, '.o-topic-meta time'), section: text(sectionLink) || sectionName || undefined,
+      summary: link.getAttribute('title') || undefined,
+      views: selectText(row, '.o-metric-item[title="浏览量"] strong') || text(metrics[0]) || undefined,
+      replies: selectText(row, '.o-metric-item[title="回复数"] strong') || text(metrics[2]) || undefined,
+      likes: selectText(row, '.o-metric-item[title="点赞量"] strong') || (metrics.length > 2 ? text(metrics[1]) : undefined),
+      locked: selectText(row, '.o-restricted-requirement, .o-topic-lock, .o-access-badge, .o-level-lock, .o-topic-level') || (row.hasAttribute('data-restricted-topic') ? '等级受限' : undefined),
+      tags: Array.from(row.querySelectorAll('.o-post-tags .o-tag')).map(text).filter(Boolean),
+      tagLinks: Array.from(row.querySelectorAll<HTMLAnchorElement>('.o-post-tags a.o-tag[href]')).flatMap(tag => {
+        const href = localPath(tag.getAttribute('href'));
+        return href && text(tag) ? [{ name: text(tag), href }] : [];
+      }),
+    }];
+  });
+  if (!posts.length && !doc.querySelector('.o-forum-empty')) throw new Error('帖子页面结构已变化，请打开社区全部功能继续访问。');
+  let nextUrl = localPath(doc.querySelector('.o-pagination a[rel="next"]')?.getAttribute('href') || null, path);
+  if (nextUrl && (!['/', '/search'].includes(new URL(nextUrl, FORUM_ORIGIN).pathname) || nextUrl === path)) nextUrl = undefined;
+  return { posts, hasNext: Boolean(nextUrl), nextUrl };
+}
+
+async function fetchHtml(path: string, signal?: AbortSignal): Promise<string> {
+  const url = new URL(forumUrl(path));
+  const local = url.pathname + url.search;
+  const controller = new AbortController();
+  const forwardAbort = () => controller.abort();
+  if (signal?.aborted) controller.abort();
+  signal?.addEventListener('abort', forwardAbort, { once: true });
+  const timer = window.setTimeout(() => controller.abort(), 25000);
+  try {
+    const response = await fetch(import.meta.env.DEV ? '/forum' + local : local, {
+      signal: controller.signal, credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'text/html' },
+    });
+    if (!response.ok) throw new Error(`论坛返回 ${response.status}，请稍后重试。`);
+    if (!response.headers.get('content-type')?.includes('text/html')) throw new Error('论坛返回了无法识别的数据。');
+    return await response.text();
+  } catch (error) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (controller.signal.aborted) throw new Error('连接超时，请检查网络后重试。');
+    if (error instanceof TypeError) throw new Error('无法连接 openorigin，请检查网络后重试。');
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
+    signal?.removeEventListener('abort', forwardAbort);
+  }
+}
+
+export async function loadHome(signal?: AbortSignal): Promise<HomeData> {
+  return parseHome(await fetchHtml('/', signal));
+}
+
+export function postsPath(options: { section?: number; query?: string; page?: number; nextUrl?: string; order?: ForumOrder; filters?: ForumSearch } = {}): string {
+  let path = options.nextUrl;
+  if (!path) {
+    const search = Boolean(options.query?.trim() || Object.values(options.filters || {}).some(Boolean));
+    const params = new URLSearchParams(search ? { sosuo: options.query?.trim() || '' } : { view: 'list' });
+    if (options.section) params.set('section', String(options.section));
+    if (options.order && !search) params.set('order', options.order);
+    if (search) for (const [key, value] of Object.entries(options.filters || {})) if (value) params.set(key, value);
+    if (options.page && options.page > 1) params.set('url', String(options.page));
+    path = (search ? '/search?' : '/?') + params.toString();
+  }
+  const url = new URL(forumUrl(path));
+  if (!['/', '/search'].includes(url.pathname)) throw new Error('帖子列表地址无效。');
+  return url.pathname + url.search;
+}
+
+export async function loadPosts(options: Parameters<typeof postsPath>[0] = {}, signal?: AbortSignal): Promise<PostPage> {
+  const path = postsPath(options);
+  return parsePosts(await fetchHtml(path, signal), path);
+}
