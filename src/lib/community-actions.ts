@@ -249,6 +249,28 @@ function nextContext(context: TopicActionContext, secret: PrivateContext): [Topi
   return [next, hidden];
 }
 
+export function mergeTopicReplyTargets(current: TopicActionContext, page: TopicActionContext): TopicActionContext {
+  const original = privateContexts.get(current), incoming = privateContexts.get(page);
+  const descriptor = original?.descriptors.reply, pageDescriptor = incoming?.descriptors.reply;
+  const incompatible = () => new CommunityActionError('讨论权限或图片草稿已变化。未发表输入仍保留，请刷新核对后重新选择回复对象。', { code: 'context_expired', requiresReload: true });
+  if (!original || !incoming || !descriptor || !pageDescriptor || current.topicId !== page.topicId || current.status !== 'ready' || page.status !== 'ready' || !current.authenticated || !page.authenticated || !current.actions.reply.enabled || !page.actions.reply.enabled) throw incompatible();
+  if (original.shared.busy || incoming.shared.busy) throw new CommunityActionError('当前互动尚未确认，请等待完成后刷新核对讨论。未发表输入仍保留。', { code: 'busy', requiresReload: true });
+  if (original.stale.has('reply') || incoming.stale.has('reply') || original.shared.uncertain.has('reply') || incoming.shared.uncertain.has('reply')) throw incompatible();
+  const version = fieldValue(descriptor.fields, 'expected_visibility_version');
+  if (!csrfValid(original.csrf) || original.csrf !== incoming.csrf || descriptor.serverAction !== pageDescriptor.serverAction || !version || !/^\d+$/.test(version) || version !== fieldValue(pageDescriptor.fields, 'expected_visibility_version') || fieldValue(descriptor.fields, 'image_draft') !== fieldValue(pageDescriptor.fields, 'image_draft') || current.actions.reply.maxLength !== page.actions.reply.maxLength || current.actions.reply.supportsImages !== page.actions.reply.supportsImages || ['parent_id', 'quote_type', 'quote_id'].some(name => fieldValue(descriptor.fields, name) === undefined || fieldValue(pageDescriptor.fields, name) === undefined)) throw incompatible();
+  const targets = current.actions.reply.targets.map(target => ({ ...target }));
+  for (const target of page.actions.reply.targets) {
+    const previous = targets.find(candidate => candidate.key === target.key || Boolean(target.anchorId && candidate.anchorId === target.anchorId));
+    if (previous) {
+      if (previous.key !== target.key || previous.parentId !== target.parentId || previous.quoteType !== target.quoteType || previous.quoteId !== target.quoteId || previous.anchorId !== target.anchorId) throw incompatible();
+    } else targets.push({ ...target });
+  }
+  const merged: TopicActionContext = { ...current, actions: { ...current.actions, reply: { ...current.actions.reply, targets } } };
+  // Keep submission, image and stale state shared with the original authority.
+  privateContexts.set(merged, original);
+  return merged;
+}
+
 export async function performTopicAction(context: TopicActionContext, action: TopicAction, values: TopicActionFields = {}, signal?: AbortSignal): Promise<TopicActionResult> {
   const secret = privateContexts.get(context);
   if (!secret) throw new CommunityActionError('互动状态已失效，请刷新帖子后重试。', { code: 'context_expired', requiresReload: true });

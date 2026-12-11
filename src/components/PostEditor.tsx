@@ -43,13 +43,16 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
   const undo = useRef<EditorSelection[]>([]), redo = useRef<EditorSelection[]>([]);
   const fileImage = useRef<HTMLInputElement>(null), fileText = useRef<HTMLInputElement>(null), fileImport = useRef<HTMLInputElement>(null), fileArchive = useRef<HTMLInputElement>(null);
   const loadedUser = useRef(user?.profileUrl || '');
+  const draftOwner = useRef(user?.profileUrl || '');
   const request = useRef<AbortController | null>(null);
+  const operation = useRef<AbortController | null>(null);
   const live = useRef(true);
   const valuesRef = useRef(values); valuesRef.current = values;
   const contextRef = useRef(context); contextRef.current = context;
   const dirtyRef = useRef(dirty); dirtyRef.current = dirty;
   const callbacks = useRef({ onBack, onLogin, onNavigate }); callbacks.current = { onBack, onLogin, onNavigate };
-  const locked = loading || Boolean(busy);
+  const identityChanged = Boolean(user?.profileUrl && draftOwner.current && draftOwner.current !== user.profileUrl);
+  const locked = loading || Boolean(busy) || !user || identityChanged;
   const body = context ? editorValue(context, values, 'content') : '';
 
   const load = useCallback(async (keepInput = false) => {
@@ -68,7 +71,27 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
   }, [path]);
 
   useEffect(() => { live.current = true; void load(); return () => { live.current = false; request.current?.abort(); }; }, [load]);
-  useEffect(() => { const identity = user?.profileUrl || ''; if (loadedUser.current !== identity && !dirty && !busy && !loading) { loadedUser.current = identity; void load(); } }, [user?.profileUrl, dirty, busy, loading, load]);
+  useEffect(() => {
+    const identity = user?.profileUrl;
+    if (!identity) return;
+    if (draftOwner.current && draftOwner.current !== identity) {
+      request.current?.abort();
+      operation.current = null;
+      contextRef.current = null; valuesRef.current = {}; dirtyRef.current = false;
+      setContext(null); setValues({}); setDirty(false); setBusy(''); setUncertain(false);
+      setRecovery(null); setPreview(''); setPreviewDirty(false); setMode('write');
+      setOptions(null); setLinkUrl(''); setLinkLabel(''); setLanguage(''); setAlignments({});
+      setLeave(false); leaveDestination.current = null; setRemoveTarget(null);
+      setPendingUpload(null); setUploading(false); setUploadProgress(null);
+      selection.current = { start: 0, end: 0 }; undo.current = []; redo.current = [];
+      draftOwner.current = identity; loadedUser.current = identity;
+      void load();
+      return;
+    }
+    // Keep the last confirmed owner across a temporary expired-login state.
+    draftOwner.current = identity;
+    if (loadedUser.current !== identity && !dirty && !busy && !loading) { loadedUser.current = identity; void load(); }
+  }, [user?.profileUrl, dirty, busy, loading, load]);
   useEffect(() => { const warn = (event: BeforeUnloadEvent) => { if (dirtyRef.current || request.current && busy) { event.preventDefault(); event.returnValue = ''; } }; window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn); }, [busy]);
   useEffect(() => { const back = (event: Event) => { if (!active) return; (event as Event & { ooHandledByScreen?: boolean }).ooHandledByScreen = true; event.preventDefault(); event.stopImmediatePropagation(); if (busy) return; if (leave) { leaveDestination.current = null; setLeave(false); return; } if (removeTarget) { setRemoveTarget(null); return; } if (options) { setOptions(null); return; } if (dirtyRef.current || pendingUpload) setLeave(true); else exitEditor(); }; window.addEventListener('openorigin:back', back); return () => window.removeEventListener('openorigin:back', back); }, [active, busy, leave, removeTarget, options, pendingUpload]);
 
@@ -101,11 +124,11 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
   function history(direction: 'undo' | 'redo') { const from = direction === 'undo' ? undo.current : redo.current, to = direction === 'undo' ? redo.current : undo.current; const next = from.pop(); if (!next) return; to.push(snapshot()); commit(next, false); }
 
   async function perform(label: string, action: (signal: AbortSignal) => Promise<void>) {
-    if (locked) return;
-    const current = new AbortController(); request.current = current; setBusy(label); setError('');
+    if (locked || operation.current) return;
+    const current = new AbortController(); operation.current = current; request.current = current; setBusy(label); setError('');
     try { await action(current.signal); }
     catch (failure) { if (live.current && !current.signal.aborted) { if (failure instanceof EditorError && failure.code === 'cancelled') { setPendingUpload(null); setUploadProgress(null); setNote(failure.message); setUncertain(false); } else { setError(failure instanceof Error ? failure.message : '操作未完成，请核对后重试。'); if (failure instanceof EditorError && failure.requiresReload) setUncertain(true); if (failure instanceof EditorError && failure.code === 'invalid') { setPendingUpload(null); setUploadProgress(null); } } } }
-    finally { if (live.current && !current.signal.aborted) setBusy(''); }
+    finally { if (operation.current === current) { operation.current = null; if (live.current && !current.signal.aborted) setBusy(''); } }
   }
   async function showPreview() {
     if (!context) return;
@@ -119,8 +142,8 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
     await perform('正在上传并等待服务器确认…', async signal => {
       try { await uploadEditorFile(context, values, file, kind, signal, state => { if (live.current && !signal.aborted) setUploadProgress(state); });
         if (live.current && !signal.aborted) { setValues(previous => ({ ...initialEditorValues(context), ...previous })); setDirty(true); setUncertain(false); setPendingUpload(null); setNote('附件已上传。可插入正文或勾选附在帖末。'); }
-      } catch (failure) { if (live.current) setUploadProgress(previous => previous ? { ...previous, phase: 'failed' } : null); throw failure; }
-      finally { if (live.current) setUploading(false); }
+      } catch (failure) { if (live.current && !signal.aborted) setUploadProgress(previous => previous ? { ...previous, phase: 'failed' } : null); throw failure; }
+      finally { if (live.current && !signal.aborted) setUploading(false); }
     });
   }
   async function upload(event: ChangeEvent<HTMLInputElement>, kind: 'image' | 'txt' | 'zip' | 'import') {
@@ -160,9 +183,9 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
       {busy && <p className="oo-editor-status" role="status"><LoaderCircle className="oo-spin" size={18} />{busy}</p>}
       {uncertain && <div className="oo-editor-notice"><strong>先核对上次操作结果</strong><p>输入仍保留。重新读取会显示服务器最新内容，并提供恢复输入的选项。</p><Button type="button" rounded tonal disabled={locked} onClick={() => void load(true)}>重新读取并核对</Button></div>}
       {recovery && <div className="oo-editor-notice"><strong>正在显示服务器最新内容</strong><p>上次输入仍暂存在本页面。核对草稿、附件和发布结果后，可恢复文字继续编辑。</p><div className="oo-editor-actions"><Button type="button" rounded tonal onClick={restore}>恢复我的输入</Button><Button type="button" rounded clear onClick={() => setRecovery(null)}>使用服务器内容</Button></div></div>}
-      {!loading && context?.status === 'login_required' && <div className="oo-editor-notice"><p>{context.reason}</p><Button type="button" rounded onClick={() => callbacks.current.onLogin()}>登录后继续</Button></div>}
+      {!loading && (!user || context?.status === 'login_required') && <div className="oo-editor-notice"><p>{context?.reason || '登录后继续编辑。同一账号重新登录后会保留未保存的输入。'}</p><Button type="button" rounded onClick={() => callbacks.current.onLogin()}>登录后继续</Button></div>}
       {!loading && (!context || context.status === 'unavailable') && <div className="oo-editor-notice"><p>{context?.reason || '编辑器暂未能读取。'}</p><Button type="button" rounded tonal onClick={() => void load(dirty)}>重新读取</Button></div>}
-      {context?.status === 'ready' && <form onSubmit={event => { event.preventDefault(); void publish(); }}>
+      {user && !identityChanged && context?.status === 'ready' && <form onSubmit={event => { event.preventDefault(); void publish(); }}>
         {context.reason && <p className="oo-editor-notice">{context.reason}</p>}
         {context.controls.filter(control => control.key === context.titleKey).map(field)}
         {metadata.length > 0 && <details className="oo-editor-metadata" open><summary>分类、可见性与帖子选项</summary>{metadata.map(field)}</details>}

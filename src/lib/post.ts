@@ -14,6 +14,7 @@ export interface ReaderPost {
   author?: string; authorUrl?: string; avatar?: string; authorLevel?: string;
   published?: string; views?: string; category?: string; categoryUrl?: string;
   tags: ReaderTag[]; summary?: string; html: string;
+  bodyOmitted?: { notice: string; href: string };
   gate?: { title: string; detail: string; loginRequired: boolean };
   replies: ReaderReply[]; repliesKnown: boolean; repliesNotice?: string; commentsNeedLogin: boolean;
   nextRepliesUrl?: string; attachments: ReaderAttachment[]; likes?: string;
@@ -195,13 +196,27 @@ export function parsePost(html: string, path: string): ReaderPost {
   };
   const body = card.querySelector('.o-op-body > .o-content, .o-op-body .o-content, .o-guest-preview .o-content');
   if (body) result.html = sanitizePostHtml(body.innerHTML, sourcePath, `post-${id}`);
-  if (!body && !gate) return result;
+  const discussion = doc.querySelector('#post-comments, .o-discussion');
+  if (!body && !gate) {
+    const params = new URL(sourcePath, FORUM_ORIGIN).searchParams;
+    const replyPage = params.get('reply_page') || '';
+    const replyFocus = params.get('reply_focus') || '';
+    const paged = (/^[1-9]\d*$/.test(replyPage) && Number(replyPage) > 1) || /^[1-9]\d*$/.test(replyFocus);
+    const banner = card.querySelector('.o-op-page-banner');
+    const firstPage = Array.from(banner?.querySelectorAll('a[href]') || []).find(anchor => {
+      const href = localPath(anchor.getAttribute('href'), sourcePath);
+      if (!href) return false;
+      const url = new URL(href, FORUM_ORIGIN);
+      return url.pathname === '/msg' && url.searchParams.get('id') === id && !url.searchParams.has('reply_focus') && (!url.searchParams.has('reply_page') || url.searchParams.get('reply_page') === '1');
+    });
+    if (!paged || !discussion || !banner || !firstPage) return result;
+    result.bodyOmitted = { notice: text(banner).replace(text(firstPage), '').trim() || '当前页仅展示讨论。', href: localPath(firstPage.getAttribute('href'), sourcePath)! };
+  }
   result.status = 'ready';
   result.attachments = parseAttachments(doc, sourcePath);
   const likeCount = card.querySelector('[data-like-total]')?.getAttribute('data-like-total') || text(card.querySelector('.o-like-count'));
   if (likeCount && /^\d+$/.test(likeCount)) result.likes = likeCount;
 
-  const discussion = doc.querySelector('#post-comments, .o-discussion');
   const replies = Array.from(discussion?.querySelectorAll('.o-reply, .o-reply-child') || []);
   result.replies = replies.flatMap((row, index) => {
     const bodyColumn = row.querySelector(':scope > .o-reply-body-col');

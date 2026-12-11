@@ -129,4 +129,23 @@ describe('应用内帖子阅读与内容边界', () => {
     }
     expect(readerPath('https://openorigin.link/msg?id=42#post-comments')).toBe('/msg?id=42#post-comments');
   });
+
+  it('留言后续页省略主楼正文仍可读取评论，并保留真实首楼入口', () => {
+    const html = `<article class="o-op-card"><header class="o-post-header"><h1>分页测试</h1></header>
+      <div class="o-op-page-banner">当前正在查看留言第 2 / 3 页（已隐藏楼主正文）<a href="?id=42">← 返回第 1 页查看楼主正文</a></div></article>
+      <section class="o-discussion" id="post-comments"><article class="o-reply" id="reply-20"><div class="o-reply-body-col"><header class="o-reply-head"><span class="o-reply-author-name">成员</span></header><div class="o-content">第二页评论</div></div></article>
+      <nav class="o-pagination"><a rel="next" href="?id=42&amp;reply_page=3#post-comments">下一页 ›</a></nav></section>`;
+    for (const path of ['/msg?id=42&reply_page=2#post-comments', '/msg?id=42&reply_focus=20#reply-20']) {
+      const post = parsePost(html, path);
+      expect(post.status).toBe('ready');
+      expect(post.html).toBe('');
+      expect(post.bodyOmitted).toEqual({ notice: '当前正在查看留言第 2 / 3 页（已隐藏楼主正文）', href: '/msg?id=42' });
+      expect(post.replies.map(reply => reply.id)).toEqual(['reply-20']);
+      expect(post.nextRepliesUrl).toBe('/msg?id=42&reply_page=3#post-comments');
+    }
+    expect(parsePost(html, '/msg?id=42').status).toBe('unsupported');
+    expect(parsePost(html.replace('?id=42', '?id=99'), '/msg?id=42&reply_page=2').status).toBe('unsupported');
+    expect(parsePost(html.replace('o-op-page-banner', 'unrecognized-banner'), '/msg?id=42&reply_page=2').status).toBe('unsupported');
+    expect(parsePost(html.replace('id="post-comments"', '').replace('class="o-discussion"', ''), '/msg?id=42&reply_page=2').status).toBe('unsupported');
+  });
 });

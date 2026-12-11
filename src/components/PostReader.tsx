@@ -4,7 +4,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, Bookmark, Check, ChevronRight, Circle
 import type { HomeData } from '../lib/forum';
 import { FORUM_ORIGIN, openForumPage, openAppPage, shareForumPage, showContentLink, downloadForumFile } from '../lib/native';
 import { loadPost, type ReaderPost, type ReaderReply } from '../lib/post';
-import { CommunityActionError, loadTopicActionContext, performTopicAction, addTopicReplyImages, uploadTopicReplyImage, removeTopicReplyImage, retainTopicReplyImages, replyImagesUseDifferentDraft, type TopicReplyImage, type TopicAction, type TopicActionContext, type TopicActionFields } from '../lib/community-actions';
+import { CommunityActionError, loadTopicActionContext, mergeTopicReplyTargets, performTopicAction, addTopicReplyImages, uploadTopicReplyImage, removeTopicReplyImage, retainTopicReplyImages, replyImagesUseDifferentDraft, type TopicReplyImage, type TopicAction, type TopicActionContext, type TopicActionFields } from '../lib/community-actions';
 import './PostReader.css';
 import CoinPanel from './CoinPanel';
 import ZipUnlockDialog from './ZipUnlockDialog';
@@ -32,6 +32,8 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
   const [revision, setRevision] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [repliesError, setRepliesError] = useState('');
+  const [repliesNeedLogin, setRepliesNeedLogin] = useState(false);
   const [toast, setToast] = useState('');
   const [actionContext, setActionContext] = useState<TopicActionContext | null>(null);
   const [contextLoading, setContextLoading] = useState(true);
@@ -66,11 +68,16 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
   const moreController = useRef<AbortController | null>(null);
   const actionController = useRef<AbortController | null>(null);
   const actionInFlight = useRef(false);
+  const actionContextRef = useRef<TopicActionContext | null>(null);
   const generation = useRef(0);
   const pendingReplyAnchor = useRef('');
+  const appliedReplyAnchor = useRef('');
+  const draftOwner = useRef(user?.profileUrl || '');
   const hasDraft = Boolean(replyText.trim() || replyImages.length);
   const draftRef = useRef(false); draftRef.current = hasDraft;
   const busyRef = useRef(false); busyRef.current = Boolean(actionBusy) || imageBusy || coinBusy || zipBusy;
+
+  function applyActionContext(context: TopicActionContext | null) { actionContextRef.current = context; setActionContext(context); }
 
   function requestBack() {
     if (busyRef.current) return;
@@ -114,12 +121,30 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
   }, [path]);
 
   useEffect(() => {
+    const identity = user?.profileUrl;
+    if (!identity) return;
+    if (draftOwner.current && draftOwner.current !== identity) {
+      actionController.current?.abort(); actionController.current = null; actionInFlight.current = false;
+      setActionBusy(null); setImageBusy(false); setCoinBusy(false); setZipBusy(false);
+      setReplyText(''); setReplyTarget(''); setSelectedScore(0); setPanel(null); setToast('');
+      setCoinModal(false); setLeave(false); setDiscardImages(false); setImagesDetached(false); setCanDiscardImages(false);
+      leaveDestination.current = null; pendingReplyAnchor.current = ''; draftRef.current = false; busyRef.current = false;
+      imagePreviews.current.forEach(url => URL.revokeObjectURL(url)); imagePreviews.current.clear(); imageContext.current = null; setReplyImages([]);
+    }
+    draftOwner.current = identity;
+  }, [user?.profileUrl]);
+
+  useEffect(() => {
     const controller = new AbortController();
     const currentGeneration = ++generation.current;
+    actionController.current?.abort(); actionController.current = null; actionInFlight.current = false;
+    setActionBusy(null); setImageBusy(false);
     moreController.current?.abort();
+    moreController.current = null;
+    setRepliesError(''); setRepliesNeedLogin(false);
     setLoading(true); setLoadingMore(false); setError(''); setPost(null); setMenuOpen(false);
     setZipDialog(null); setCoinContext(null);
-    setActionContext(null); setContextLoading(true); setActionError(''); setNeedsReload(false); setRetryAfter(0);
+    applyActionContext(null); setContextLoading(true); setActionError(''); setNeedsReload(false); setRetryAfter(0);
     contentRef.current?.scrollTo({ top: 0 });
     const applyActions = (result: TopicActionContext) => {
       if (!controller.signal.aborted && generation.current === currentGeneration) {
@@ -128,7 +153,7 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
           setImagesDetached(true);
           setCanDiscardImages(replyImagesUseDifferentDraft(imageContext.current, result));
         } else { imageContext.current = result; setImagesDetached(false); setCanDiscardImages(false); }
-        setActionContext(result);
+        applyActionContext(result);
       }
     };
     loadPost(path, controller.signal).then(async (result) => {
@@ -171,11 +196,13 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
     if (!hash) return;
     let name = hash;
     try { name = decodeURIComponent(hash); } catch { /* Preserve malformed fragments as literal text. */ }
+    const anchorKey = `${generation.current}:${name}`;
+    if (appliedReplyAnchor.current === anchorKey) return;
     const frame = requestAnimationFrame(() => {
-      if (name === 'post-comments') { repliesRef.current?.scrollIntoView({ block: 'start' }); return; }
+      if (name === 'post-comments' && repliesRef.current) { repliesRef.current.scrollIntoView({ block: 'start' }); appliedReplyAnchor.current = anchorKey; pendingReplyAnchor.current = ''; return; }
       const anchor = Array.from(contentRef.current?.querySelectorAll('[data-reply-anchor], [data-reader-anchor]') || []).find((node) => node.getAttribute('data-reply-anchor') === name || node.getAttribute('data-reader-anchor') === name);
       anchor?.scrollIntoView({ block: 'start' });
-      if (anchor) pendingReplyAnchor.current = '';
+      if (anchor) { appliedReplyAnchor.current = anchorKey; pendingReplyAnchor.current = ''; }
     });
     return () => cancelAnimationFrame(frame);
   }, [post, loading, path]);
@@ -242,22 +269,36 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
   }
 
   async function moreReplies() {
-    if (!post?.nextRepliesUrl || loadingMore) return;
+    if (!post?.nextRepliesUrl || moreController.current) return;
     const controller = new AbortController();
+    const currentGeneration = generation.current;
     moreController.current = controller;
-    setLoadingMore(true); setError('');
+    setLoadingMore(true); setRepliesError(''); setRepliesNeedLogin(false);
     try {
       const next = await loadPost(post.nextRepliesUrl, controller.signal);
-      if (controller.signal.aborted) return;
-      if (next.status !== 'ready') { setError('更多讨论暂未能读取，请刷新后重试。'); return; }
+      if (controller.signal.aborted || generation.current !== currentGeneration) return;
+      if (next.status === 'guest' || next.commentsNeedLogin) { setRepliesError('登录状态已失效，请登录后继续加载讨论。'); setRepliesNeedLogin(true); return; }
+      if (next.status !== 'ready') { setRepliesError('更多讨论暂未能读取，请重试。'); return; }
+      const currentActions = actionContextRef.current;
+      if (user && currentActions?.actions.reply.enabled) {
+        try {
+          if (!next.actionContext) throw new CommunityActionError('讨论权限暂未能核对。未发表输入仍保留，请刷新后重新选择回复对象。', { code: 'context_expired', requiresReload: true });
+          applyActionContext(mergeTopicReplyTargets(currentActions, next.actionContext));
+        } catch (reason) {
+          setNeedsReload(true); setActionError(reason instanceof Error ? reason.message : '讨论权限已变化，请刷新核对。未发表输入仍保留。');
+        }
+      }
       setPost((previous) => {
         if (!previous) return previous;
         const keys = new Set(previous.replies.map((reply) => reply.id));
-        return { ...previous, replies: [...previous.replies, ...next.replies.filter((reply) => !keys.has(reply.id))], nextRepliesUrl: next.nextRepliesUrl };
+        const additions = next.replies.filter((reply) => { if (keys.has(reply.id)) return false; keys.add(reply.id); return true; });
+        return { ...previous, replies: [...previous.replies, ...additions], nextRepliesUrl: next.nextRepliesUrl };
       });
     } catch (reason) {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '讨论加载失败，请稍后重试。');
-    } finally { if (!controller.signal.aborted) setLoadingMore(false); }
+      if (!controller.signal.aborted && generation.current === currentGeneration) setRepliesError(reason instanceof Error ? reason.message : '讨论加载失败，请稍后重试。');
+    } finally {
+      if (moreController.current === controller) { moreController.current = null; if (!controller.signal.aborted) setLoadingMore(false); }
+    }
   }
 
   function canAct(action: TopicAction) {
@@ -288,7 +329,7 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
     try {
       const result = await performTopicAction(actionContext, action, fields, controller.signal);
       if (controller.signal.aborted || generation.current !== currentGeneration) return;
-      setActionContext(result.context);
+      applyActionContext(result.context);
       if (action === 'like' && result.count !== undefined) setPost((previous) => previous ? { ...previous, likes: String(result.count) } : previous);
       setToast(result.message);
       if (action === 'reply') {
@@ -306,9 +347,9 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
         if (reason.code === 'login_required') onLogin();
       }
     } finally {
-      actionInFlight.current = false;
-      if (actionController.current === controller) actionController.current = null;
-      setActionBusy(null);
+      if (actionController.current === controller && generation.current === currentGeneration) {
+        actionInFlight.current = false; actionController.current = null; setActionBusy(null);
+      }
     }
   }
 
@@ -319,32 +360,43 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
 
   async function addImages(files: File[]) {
     if (!files.length || !actionContext || imageBusy || !canAct('reply')) return;
+    const currentGeneration = generation.current;
+    let controller: AbortController | null = null;
     try {
       const items = addTopicReplyImages(actionContext, files);
       imageContext.current = actionContext;
       for (let index = 0; index < items.length; index++) imagePreviews.current.set(items[index].key, URL.createObjectURL(files[index]));
       setReplyImages(previous => [...previous, ...items]);
       setImageBusy(true); actionInFlight.current = true;
-      const controller = new AbortController(); actionController.current = controller;
+      controller = new AbortController(); actionController.current = controller;
       for (const item of items) {
         try { await uploadTopicReplyImage(actionContext, item, controller.signal); }
         catch (failure) { if (!controller.signal.aborted) setActionError(failure instanceof Error ? failure.message : '图片上传尚未确认。'); }
         if (controller.signal.aborted) break;
         setReplyImages(previous => [...previous]);
       }
-    } catch (failure) { setActionError(failure instanceof Error ? failure.message : '无法添加图片。'); }
-    finally { actionInFlight.current = false; setImageBusy(false); actionController.current = null; }
+    } catch (failure) { if (generation.current === currentGeneration && !controller?.signal.aborted) setActionError(failure instanceof Error ? failure.message : '无法添加图片。'); }
+    finally {
+      if (controller && actionController.current === controller && generation.current === currentGeneration) {
+        actionInFlight.current = false; setImageBusy(false); actionController.current = null;
+      }
+    }
   }
   async function imageAction(item: TopicReplyImage, remove: boolean) {
     const imageState = imageContext.current || actionContext;
     if (!imageState || imageBusy || actionInFlight.current) return;
     setImageBusy(true); actionInFlight.current = true; setActionError('');
     const controller = new AbortController(); actionController.current = controller;
+    const currentGeneration = generation.current;
     try {
       await (remove ? removeTopicReplyImage(imageState, item, controller.signal) : uploadTopicReplyImage(imageState, item, controller.signal));
       if (!controller.signal.aborted && remove) { const url = imagePreviews.current.get(item.key); if (url) URL.revokeObjectURL(url); imagePreviews.current.delete(item.key); setReplyImages(previous => previous.filter(image => image !== item)); if (replyImages.length === 1 && needsReload) { imageContext.current = null; setRevision(value => value + 1); } }
     } catch (failure) { if (!controller.signal.aborted) setActionError(failure instanceof Error ? failure.message : '图片操作尚未确认。'); }
-    finally { actionInFlight.current = false; setImageBusy(false); actionController.current = null; setReplyImages(previous => [...previous]); }
+    finally {
+      if (actionController.current === controller && generation.current === currentGeneration) {
+        actionInFlight.current = false; setImageBusy(false); actionController.current = null; setReplyImages(previous => [...previous]);
+      }
+    }
   }
   function selectImages(event: ChangeEvent<HTMLInputElement>) { const files = Array.from(event.target.files || []); event.target.value = ''; void addImages(files); }
 
@@ -364,12 +416,13 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
           {(post.category || post.tags.length > 0) && <div className="oo-reader-tags">{post.category && <button type="button" onClick={post.categoryUrl ? () => openForumPage(post.categoryUrl!) : undefined}>{post.category}<ChevronRight size={12} /></button>}{post.tags.map((tag) => <button type="button" key={tag.href} onClick={() => openForumPage(tag.href)}>#{tag.name}</button>)}</div>}
           {post.summary && <p className="oo-reader-summary">{post.summary}</p>}
           {post.html && <div ref={readingRef} className="oo-reader-body" onClick={richClick} dangerouslySetInnerHTML={{ __html: post.html }} />}
+          {post.bodyOmitted && <div className="oo-reader-discussion-notice"><p>{post.bodyOmitted.notice}</p><button type="button" onClick={() => openForumPage(post.bodyOmitted!.href)}>查看主楼正文<ArrowRight size={15} /></button></div>}
           {coinContext && <CoinPanel key={path} context={coinContext} active={active && !zipDialog} onLogin={onLogin} onRefresh={reloadReader} onUpdate={setCoinContext} onWallet={() => openForumPage('/account?view=wallet')} onModalChange={setCoinModal} onBusyChange={setCoinBusy} />}
           {post.gate && <div className="oo-reader-gate"><LockKeyhole size={30} strokeWidth={1.5} /><h2>{post.gate.title}</h2><p>{post.gate.detail}</p>{post.gate.loginRequired && !user ? <Button rounded inline onClick={onLogin}>登录账号</Button> : <Button rounded inline tonal onClick={() => openAppPage(path)}>查看权限说明</Button>}</div>}
           {post.attachments.length > 0 && <section className="oo-reader-attachments" aria-label="帖子附件"><h2>附件</h2>{post.attachments.map((attachment) => <button className="oo-reader-attachment" key={attachment.id} type="button" onClick={() => { const url = new URL(attachment.href, FORUM_ORIGIN); if (url.pathname === '/login') onLogin(); else if (!openZip(attachment.href)) { if (url.pathname === '/attachment' && url.searchParams.get('dl') === '1') downloadForumFile(attachment.href, attachment.name); else openAppPage(attachment.href); } }}><span className="oo-reader-file-icon"><FileText size={25} /></span><span><strong>{attachment.name}</strong>{attachment.detail && <small>{attachment.detail}</small>}{attachment.requiredLevel && !attachment.detail && <small>{attachment.requiredLevel}</small>}</span><Download size={20} /></button>)}</section>}
         </article>
 
-        <section className="oo-reader-replies" ref={repliesRef} aria-label="帖子讨论"><header><h2>讨论</h2></header>{post.replies.map((reply) => <ReplyRow key={reply.id} reply={reply} onRichClick={richClick} onReply={() => beginReply(reply)} />)}{post.repliesNotice && <div className="oo-reader-discussion-notice"><p>{post.repliesNotice}</p>{post.commentsNeedLogin && !user && <Button rounded tonal inline onClick={onLogin}>登录后参与讨论</Button>}</div>}{post.replies.length === 0 && !post.repliesNotice && <div className="oo-reader-discussion-notice"><p>{post.gate ? '讨论与正文使用相同的访问权限。' : '还没有讨论，写下第一条回复吧。'}</p>{!post.gate && <button type="button" onClick={() => beginReply()}>参与讨论<ArrowRight size={15} /></button>}</div>}{post.nextRepliesUrl && <Button rounded tonal onClick={moreReplies} disabled={loadingMore} className="oo-reader-more-replies">{loadingMore ? <LoaderCircle size={16} className="oo-spin" /> : <ArrowDown size={16} />}{loadingMore ? '正在加载' : '更多讨论'}</Button>}</section>
+        <section className="oo-reader-replies" ref={repliesRef} aria-label="帖子讨论"><header><h2>讨论</h2></header>{post.replies.map((reply) => <ReplyRow key={reply.id} reply={reply} onRichClick={richClick} onReply={() => beginReply(reply)} />)}{post.repliesNotice && <div className="oo-reader-discussion-notice"><p>{post.repliesNotice}</p>{post.commentsNeedLogin && !user && <Button rounded tonal inline onClick={onLogin}>登录后参与讨论</Button>}</div>}{post.replies.length === 0 && !post.repliesNotice && <div className="oo-reader-discussion-notice"><p>{post.gate ? '讨论与正文使用相同的访问权限。' : '还没有讨论，写下第一条回复吧。'}</p>{!post.gate && <button type="button" onClick={() => beginReply()}>参与讨论<ArrowRight size={15} /></button>}</div>}{repliesError && <div className="oo-reader-error" role="alert"><CircleAlert size={18} /><span>{repliesError}</span>{repliesNeedLogin && <button type="button" onClick={onLogin}>登录后继续加载</button>}</div>}{post.nextRepliesUrl && <Button rounded tonal onClick={moreReplies} disabled={loadingMore} className="oo-reader-more-replies">{loadingMore ? <LoaderCircle size={16} className="oo-spin" /> : <ArrowDown size={16} />}{loadingMore ? '正在加载' : repliesError ? '重试加载讨论' : '更多讨论'}</Button>}</section>
       </> : !loading && <div className="oo-reader-state"><FileText size={35} strokeWidth={1.5} /><h1>{error ? '帖子暂未加载' : '在应用内继续阅读'}</h1><p>可以重新读取帖子内容与当前账号可用的操作。</p><Button rounded tonal onClick={() => openAppPage(path)}>更多帖子操作<ArrowRight size={17} /></Button></div>}
     </div>
 

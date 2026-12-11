@@ -32,6 +32,7 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
   const uidEdited = useRef(false);
   const initialUid = useRef('');
   const scrollToLatest = useRef(true);
+  const draftOwner = useRef(user?.profileUrl || '');
   const hasDraft = body.length > 0 || (uidEdited.current && uid !== initialUid.current);
 
   function requestBack() {
@@ -57,6 +58,17 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
     setCurrentPath(path); setBody(''); setUid(''); setConfirmation(null); setNotice(''); setLeave(false);
     uidEdited.current = false; initialUid.current = ''; scrollToLatest.current = true;
   }, [path]);
+
+  useEffect(() => {
+    const identity = user?.profileUrl;
+    if (!identity) return;
+    if (draftOwner.current && draftOwner.current !== identity) {
+      setBody(''); setUid(''); setConfirmation(null); setNotice(''); setLeave(false);
+      uidEdited.current = false; initialUid.current = ''; scrollToLatest.current = true;
+    }
+    // A temporary login overlay must not discard the same account's draft.
+    draftOwner.current = identity;
+  }, [user?.profileUrl]);
 
   useEffect(() => {
     const controller = new AbortController();

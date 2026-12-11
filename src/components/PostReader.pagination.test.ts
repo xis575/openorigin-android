@@ -1,0 +1,147 @@
+import { act, createElement, type ComponentProps } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import PostReader from './PostReader';
+
+vi.mock('konsta/react', async () => {
+  const React = await import('react');
+  return { Button: ({ children, rounded: _rounded, tonal: _tonal, inline: _inline, ...props }: ComponentProps<'button'> & { rounded?: boolean; tonal?: boolean; inline?: boolean }) => React.createElement('button', { type: 'button', ...props }, children) };
+});
+
+const page = (ids: number[], next?: number, omitted = false) => `<article class="o-op-card"><header class="o-post-header"><h1>分页测试</h1></header>${omitted ? '<div class="o-op-page-banner">当前正在查看留言第 2 / 3 页（已隐藏楼主正文）<a href="?id=42">← 返回第 1 页查看楼主正文</a></div>' : '<div class="o-op-body"><div class="o-content">正文</div></div>'}</article>
+  <section id="post-comments">${ids.map(id => `<article class="o-reply" id="reply-${id}"><div class="o-reply-body-col"><header class="o-reply-head"><span class="o-reply-author-name">成员${id}</span></header><div class="o-content">讨论${id}</div><button data-reply-to="${id}" data-parent="10" data-quote-type="reply" data-reply-label="回复成员${id}">回复</button></div></article>`).join('')}
+  ${next ? `<nav class="o-pagination" aria-label="留言分页"><a href="?id=42&amp;reply_page=${next}#post-comments" rel="next">下一页 ›</a></nav>` : ''}</section>`;
+const memberPage = (ids: number[], next?: number, omitted = false, version = '7', draft = 'fixture-paged-image-draft', operation = 'fixture-original-operation') => `<meta name="csrf-token" content="fixture-pagination-csrf"><details class="o-account"></details>${page(ids, next, omitted)}
+  <form data-reply-compose data-v2-form action="/actions/community"><input name="action" value="site_reply"><input name="id" value="42"><input name="parent_id" value="0"><input name="quote_type" value=""><input name="quote_id" value="0"><input name="expected_visibility_version" value="${version}"><input name="image_draft" value="${draft}"><input name="operation_id" value="${operation}"><textarea name="reply" maxlength="500"></textarea><button type="submit">发表</button></form>`;
+const response = (html: string) => new Response(html, { headers: { 'Content-Type': 'text/html' } });
+const fetchMock = vi.fn<typeof fetch>();
+const onLogin = vi.fn();
+let host: HTMLDivElement, root: Root;
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1; });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() });
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
+  fetchMock.mockReset(); onLogin.mockReset();
+  fetchMock.mockResolvedValueOnce(response(page([1], 2)));
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+});
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
+async function render(path = '/msg?id=42#post-comments', member = false) {
+  await act(async () => root.render(createElement(PostReader, { path, user: member ? { name: '合成账号', profileUrl: '/user?identity=fixture' } : null, onBack: vi.fn(), onLogin })));
+}
+function more() { return host.querySelector<HTMLButtonElement>('.oo-reader-more-replies')!; }
+const rows = () => Array.from(host.querySelectorAll('[data-reply-anchor]')).map(row => row.getAttribute('data-reply-anchor'));
+
+describe('评论分页的实际解析与交互', () => {
+  it('连续点击只加载一次，追加去重且不再跳回讨论顶部', async () => {
+    await render();
+    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    let finish!: (value: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const firstRequests = fetchMock.mock.calls.length;
+    await act(async () => { more().click(); more().click(); });
+    expect(fetchMock.mock.calls.length - firstRequests).toBe(1);
+    expect(fetchMock.mock.lastCall?.[0]).toBe('/forum/msg?id=42&reply_page=2');
+    await act(async () => finish(response(page([1, 2], undefined, true))));
+    expect(rows()).toEqual(['reply-1', 'reply-2']);
+    expect(more()).toBeNull();
+    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it('加载失败在讨论区就地重试，保留已有讨论且不重读正文', async () => {
+    await render();
+    fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+    await act(async () => more().click());
+    const discussion = host.querySelector<HTMLElement>('.oo-reader-replies')!;
+    expect(discussion.querySelector('[role="alert"]')?.textContent).toContain('网络');
+    expect(rows()).toEqual(['reply-1']);
+    fetchMock.mockResolvedValueOnce(response(page([2], undefined, true)));
+    await act(async () => more().click());
+    expect(fetchMock.mock.lastCall?.[0]).toBe('/forum/msg?id=42&reply_page=2');
+    expect(rows()).toEqual(['reply-1', 'reply-2']);
+    expect(discussion.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('分页时登录过期有明确登录入口，保留已经加载的正文和讨论', async () => {
+    await render();
+    fetchMock.mockResolvedValueOnce(response('<body data-page="login"><form action="/actions/login"></form></body>'));
+    await act(async () => more().click());
+    const discussion = host.querySelector<HTMLElement>('.oo-reader-replies')!;
+    expect(discussion.querySelector('[role="alert"]')?.textContent).toContain('登录');
+    const login = Array.from(discussion.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent?.includes('登录后继续加载'));
+    expect(login).toBeDefined();
+    await act(async () => login!.click());
+    expect(onLogin).toHaveBeenCalledOnce();
+    expect(rows()).toEqual(['reply-1']);
+    expect(host.querySelector('.oo-reader-post')?.textContent).toContain('正文');
+  });
+
+  it('换帖后旧的分页响应不会追加到新帖', async () => {
+    await render();
+    let finish!: (value: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await act(async () => more().click());
+    fetchMock.mockResolvedValueOnce(response(page([9])));
+    await render('/msg?id=43');
+    await act(async () => finish(response(page([2]))));
+    expect(rows()).toEqual(['reply-9']);
+  });
+
+  it('省略主楼的后续页加载后能直接引用回复，保留已有输入和原操作字段', async () => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(response(memberPage([1], 2)))
+      .mockResolvedValueOnce(response(memberPage([2], undefined, true, '7', 'fixture-paged-image-draft', 'fixture-page-operation')));
+    await render(undefined, true);
+    await act(async () => host.querySelector<HTMLButtonElement>('.oo-reader-reply-entry')!.click());
+    const textarea = host.querySelector<HTMLTextAreaElement>('[aria-label="回复内容"]')!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '已有未发表输入'); textarea.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => more().click());
+    expect(rows()).toEqual(['reply-1', 'reply-2']);
+    expect(host.querySelector('.oo-reader-post')?.textContent).toContain('正文');
+    expect(host.querySelector('.oo-reader-post')?.textContent).not.toContain('查看主楼正文');
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-reply-anchor="reply-2"] footer button')!.click());
+    expect(host.querySelector('.oo-reader-quote-target')?.textContent).toContain('回复成员2');
+    expect(textarea.value).toBe('已有未发表输入');
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, location: '/msg?id=42#reply-3' }), { headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(response(memberPage([1, 2, 3])));
+    await act(async () => host.querySelector<HTMLFormElement>('.oo-reader-action-panel form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const writes = fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST');
+    expect(writes).toHaveLength(1);
+    const fields = writes[0][1]!.body as FormData;
+    expect(fields.get('parent_id')).toBe('10'); expect(fields.get('quote_type')).toBe('reply'); expect(fields.get('quote_id')).toBe('2');
+    expect(fields.get('reply')).toBe('已有未发表输入'); expect(fields.get('operation_id')).toBe('fixture-original-operation');
+  });
+
+  it.each(['version', 'draft'])('后续页的%s变化时保留输入并明确要求刷新核对', async changed => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(response(memberPage([1], 2)))
+      .mockResolvedValueOnce(response(memberPage([2], undefined, true, changed === 'version' ? '8' : '7', changed === 'draft' ? 'changed-draft' : 'fixture-paged-image-draft')));
+    await render(undefined, true);
+    await act(async () => host.querySelector<HTMLButtonElement>('.oo-reader-reply-entry')!.click());
+    const textarea = host.querySelector<HTMLTextAreaElement>('[aria-label="回复内容"]')!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '必须保留'); textarea.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => more().click());
+    expect(host.querySelector('.oo-reader-action-error')?.textContent).toContain('刷新核对');
+    expect(textarea.value).toBe('必须保留');
+    expect(host.querySelector<HTMLButtonElement>('.oo-reader-compose-actions button[type="submit"]')!.disabled).toBe(true);
+    expect(fetchMock.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true);
+  });
+
+  it('直接进入省略主楼的分页显示说明与真实首楼入口', async () => {
+    fetchMock.mockReset(); fetchMock.mockResolvedValueOnce(response(page([2], undefined, true)));
+    await render('/msg?id=42&reply_page=2#post-comments');
+    expect(rows()).toEqual(['reply-2']);
+    expect(host.querySelector('.oo-reader-post')?.textContent).toContain('已隐藏楼主正文');
+    const button = Array.from(host.querySelectorAll<HTMLButtonElement>('.oo-reader-post button')).find(item => item.textContent?.includes('查看主楼正文'))!;
+    const listener = vi.fn((event: Event) => event.preventDefault()); window.addEventListener('openorigin:navigate', listener);
+    try {
+      await act(async () => button.click());
+      expect(listener).toHaveBeenCalledOnce();
+      expect((listener.mock.calls[0][0] as CustomEvent).detail).toMatchObject({ path: 'https://openorigin.link/msg?id=42' });
+    } finally { window.removeEventListener('openorigin:navigate', listener); }
+  });
+});

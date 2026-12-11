@@ -223,12 +223,14 @@ describe('应用内编辑器交互', () => {
     const event = new Event('openorigin:back', { cancelable: true }); await act(async () => window.dispatchEvent(event));
     expect(event.defaultPrevented).toBe(false); expect((event as Event & { ooHandledByScreen?: boolean }).ooHandledByScreen).not.toBe(true); expect(callbacks.onBack).not.toHaveBeenCalled();
   });
-  it('用户会话改变后重读权限，已有未保存输入时保留内容', async () => {
+  it('登录后重读权限，同一账号临时掉线再登录保留未保存输入', async () => {
     const callbacks = await mount('<body data-page="login"></body>'); callbacks.fetchMock.mockResolvedValue(response(fixture(), 200, 'text/html'));
     await act(async () => root!.render(React.createElement(PostEditor, { path: '/add', user: { name: '新会话', profileUrl: '/user?id=2' }, onBack: callbacks.onBack, onLogin: callbacks.onLogin, onNavigate: callbacks.onNavigate })));
     expect(callbacks.fetchMock).toHaveBeenCalledTimes(2); expect(container!.querySelector('textarea[name="content"]')).not.toBeNull();
     await act(async () => container!.querySelector<HTMLButtonElement>('button[aria-label="加粗"]')!.click()); const before = container!.querySelector<HTMLTextAreaElement>('textarea[name="content"]')!.value;
-    await act(async () => root!.render(React.createElement(PostEditor, { path: '/add', user: { name: '再变会话', profileUrl: '/user?id=3' }, onBack: callbacks.onBack, onLogin: callbacks.onLogin, onNavigate: callbacks.onNavigate })));
+    await act(async () => root!.render(React.createElement(PostEditor, { path: '/add', user: null, onBack: callbacks.onBack, onLogin: callbacks.onLogin, onNavigate: callbacks.onNavigate })));
+    expect(container!.querySelector('textarea[name="content"]')).toBeNull();
+    await act(async () => root!.render(React.createElement(PostEditor, { path: '/add', user: { name: '新会话', profileUrl: '/user?id=2' }, onBack: callbacks.onBack, onLogin: callbacks.onLogin, onNavigate: callbacks.onNavigate })));
     expect(callbacks.fetchMock).toHaveBeenCalledTimes(2); expect(container!.querySelector<HTMLTextAreaElement>('textarea[name="content"]')!.value).toBe(before);
   });
   it('格式按钮、撤销和安卓返回实际生效，未保存稿件需要确认', async () => {

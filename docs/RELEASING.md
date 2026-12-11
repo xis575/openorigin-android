@@ -2,7 +2,17 @@
 
 应用从 `release.config.json` 指定仓库的最新正式 GitHub Release 检查更新。仓库源码更新不会直接触发客户端下载；需要发布带 APK 的正式 Release。
 
-## 1.3.1 返回修复发布说明
+## 1.4.1 维护修复发布说明
+
+本轮发布目标为 `1.4.1` / versionCode `8`，tag 为 `v1.4.1`，APK 资产名为 `openorigin-1.4.1-release.apk`。修复评论后续页省略主楼时无法加载、跨页引用回复绕路、高级搜索条件与返回状态、账号草稿隔离和重复提交/迟到响应，并精简消息页重复刷新入口。
+
+维护源码已通过 34 个文件、518 项测试，TypeScript 与生产构建、资源同步通过；Android 9 / API28、WebView138 的维护候选已完成保留数据覆盖安装和核心流程烟测。该候选仍使用 `1.4.0 / code7`，正式版本号的签名包、GitHub 资产摘要及 1.4.0 → 1.4.1 在线升级需单独记录，不能沿用候选包的大小或摘要。当前状态见 [更新验收记录](VERIFICATION.md)。
+
+正式发布时使用既有发布证书，核对 `versionCode` 递增、通用 APK 大小及 SHA-256、Release 非草稿且非预发布，以及 GitHub latest 返回本版。随后从旧正式 App 完整实测检查更新、下载校验及 Android 系统覆盖安装，更新验收记录后再同步论坛说明。
+
+发布说明保留适用边界：消息没有后台推送，较新 Android 系统和真实账号写入操作未在本轮实测。现有钱包、投币、附件解锁、主题和应用内更新能力继续保留。
+
+## 1.3.1 返回修复发布说明（历史）
 
 本修复版为 `1.3.1` / versionCode `6`。主要修复多数功能页面返回时需要重复操作、通知和私信不能恢复来源目录，以及取消登录和消息类型的返回状态问题；保留现有页面过渡动画。Android API 33+ 增加 `OnBackInvokedCallback`，传统返回键与新回调共用同一处理入口。
 
@@ -11,7 +21,7 @@
 ## 版本与签名
 
 - 同时更新 `package.json`、`package-lock.json` 和 Android `versionName`，并递增 `android/app/build.gradle` 中的 `versionCode`。
-- GitHub tag 使用 `v主版本.次版本.修订号`，例如 `v1.4.0`。
+- GitHub tag 使用 `v主版本.次版本.修订号`，例如 `v1.4.1`。
 - 后续 APK 必须与已安装版本采用相同签名。使用固定的发布密钥，并独立备份；不要把密钥、密码或本机调试签名提交到仓库。
 - `release.config.json` 中的 `repository` 必须是实际发布 APK 的 `owner/repo`。
 

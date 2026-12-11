@@ -312,10 +312,21 @@ export default function App() {
         const sectionId = url.searchParams.get('section');
         const board = sectionId && /^\d+$/.test(sectionId) ? Number(sectionId) : undefined;
         const keyword = url.searchParams.get('sosuo') || '';
+        const filters: ForumSearch = {};
+        if (url.pathname === '/search') {
+          const author = url.searchParams.get('author');
+          const level = url.searchParams.get('level');
+          const attach = url.searchParams.get('attach');
+          const scope = url.searchParams.get('scope');
+          if (author) filters.author = author;
+          if (level) filters.level = level;
+          if (attach === '1' || attach === '0') filters.attach = attach;
+          if (scope === 'topics' || scope === 'all') filters.scope = scope;
+        }
         const requestedOrder = url.searchParams.get('order');
         const order: FeedMode = requestedOrder && ['replies', 'day', 'hot', 'heat', 'featured'].includes(requestedOrder) ? requestedOrder as FeedMode : 'all';
-        pushScreen({ ...next, ooTab: 'home', ooSection: board, ooQuery: keyword, ooSearchInput: keyword, ooFilters: {}, ooFeed: order, ooFirstPage: destination.path }, '#home');
-        clearPanels(); setTab('home'); setSelectedSection(board); setQuery(keyword); setSearchInput(keyword); setSearchFilters({}); setFeedMode(order); setFirstPagePath(destination.path);
+        pushScreen({ ...next, ooTab: 'home', ooSection: board, ooQuery: keyword, ooSearchInput: keyword, ooFilters: filters, ooFeed: order, ooFirstPage: destination.path }, '#home');
+        clearPanels(); setTab('home'); setSelectedSection(board); setQuery(keyword); setSearchInput(keyword); setSearchFilters(filters); setFeedMode(order); setFirstPagePath(destination.path);
         contentRef.current?.scrollTo({ top: 0 });
         return;
       }
@@ -334,7 +345,7 @@ export default function App() {
       }
     };
     const onBack = (event: Event) => {
-      if (!overlayOpen && selectedSection === undefined && !query && !firstPagePath && tab === 'home' && appHistoryDepth() === 0) return;
+      if (!overlayOpen && selectedSection === undefined && !isSearching && !firstPagePath && tab === 'home' && appHistoryDepth() === 0) return;
       // Android needs a synchronous acknowledgement; the active screen may then protect a draft.
       event.preventDefault();
       queueMicrotask(() => {
@@ -403,7 +414,7 @@ export default function App() {
 
   function navigate(next: Tab, nextSection?: number, options: { replace?: boolean; inbox?: MessageKind } = {}) {
     tabScroll.current.set(`${tab}/${selectedSection || 0}`, contentRef.current?.scrollTop || 0);
-    if (tab !== next || selectedSection !== nextSection || overlayOpen || firstPagePath || query || options.inbox && options.inbox !== messageKind) {
+    if (tab !== next || selectedSection !== nextSection || overlayOpen || firstPagePath || isSearching || options.inbox && options.inbox !== messageKind) {
       const state = { ...screenState(), ...clearedScreens, ooTab: next, ooSection: nextSection, ooQuery: '', ooSearchInput: '', ooFilters: {}, ooFeed: 'all', ooFirstPage: undefined, ooMessageKind: options.inbox ?? messageKind };
       const hash = `#${next}${nextSection === undefined ? '' : `/${nextSection}`}`;
       if (options.replace) history.replaceState(state, '', hash);
@@ -495,6 +506,23 @@ export default function App() {
     input?.blur();
   }
 
+  function applySearch(keyword: string, filters: ForumSearch, board?: number) {
+    const state = { ...screenState(), ...clearedScreens, ooTab: 'home', ooSection: board, ooQuery: keyword, ooSearchInput: keyword, ooFilters: filters, ooFeed: 'all', ooFirstPage: undefined };
+    const filtersChanged = (['author', 'level', 'attach', 'scope'] as const).some(key => (searchFilters[key] || '') !== (filters[key] || ''));
+    if (tab !== 'home' || selectedSection !== board || query !== keyword || feedMode !== 'all' || firstPagePath || filtersChanged) pushScreen(state, '#home');
+    else history.replaceState(state, '', '#home');
+    clearPanels();
+    setFiltersOpen(false);
+    setFirstPagePath(undefined);
+    setSearchFilters(filters);
+    setSearchInput(keyword);
+    setQuery(keyword);
+    setSelectedSection(board);
+    setFeedMode('all');
+    setTab('home');
+    contentRef.current?.scrollTo({ top: 0 });
+  }
+
   async function morePosts() {
     if (loadingMore || !postPage?.hasNext) return;
     const controller = new AbortController();
@@ -523,7 +551,7 @@ export default function App() {
     <KonstaApp theme="material" dark safeAreas={false} className="oo-app">
       <Page className="oo-page">
         <header hidden={tab === 'profile'} inert={overlayOpen} aria-hidden={overlayOpen} className="oo-topbar">
-          {tab === 'home' ? <CommunityHeader value={searchInput} onValue={setSearchInput} onClear={() => {setSearchInput('');setQuery('');setFirstPagePath(undefined);}} onSubmit={search} formRef={searchRef} feed={feedMode} onFeed={changeFeed} onProfile={() => navigate('profile')} onCreate={() => requestLogin(forumRoutes.create)} onMessages={() => navigate('messages')} onCategories={() => navigate('categories')} avatar={user?.avatar} userName={user?.name} /> : <Navbar className="oo-navbar" title={title} titleClassName="oo-nav-title" left={showingCategoryPosts ? <Button clear inline className="oo-icon-button" aria-label="返回全部板块" onClick={() => navigate('categories')}><ArrowLeft size={23} /></Button> : undefined} right={<div className="oo-top-actions"><Button clear inline className="oo-icon-button" aria-label="刷新社区内容" onClick={refresh}><RefreshCw size={19} /></Button><Button clear inline className="oo-icon-button" aria-label={user ? `个人中心：${user.name}` : '个人中心'} onClick={() => navigate('profile')}><Avatar name={user?.name || ''} src={user?.avatar} /></Button></div>} />}
+          {tab === 'home' ? <CommunityHeader value={searchInput} onValue={setSearchInput} onClear={() => {setSearchInput('');setQuery('');setFirstPagePath(undefined);}} onSubmit={search} formRef={searchRef} feed={feedMode} onFeed={changeFeed} onProfile={() => navigate('profile')} onCreate={() => requestLogin(forumRoutes.create)} onMessages={() => navigate('messages')} onCategories={() => navigate('categories')} avatar={user?.avatar} userName={user?.name} /> : <Navbar className="oo-navbar" title={title} titleClassName="oo-nav-title" left={showingCategoryPosts ? <Button clear inline className="oo-icon-button" aria-label="返回全部板块" onClick={() => navigate('categories')}><ArrowLeft size={23} /></Button> : undefined} right={<div className="oo-top-actions">{tab !== 'messages' && <Button clear inline className="oo-icon-button" aria-label="刷新社区内容" onClick={refresh}><RefreshCw size={19} /></Button>}<Button clear inline className="oo-icon-button" aria-label={user ? `个人中心：${user.name}` : '个人中心'} onClick={() => navigate('profile')}><Avatar name={user?.name || ''} src={user?.avatar} /></Button></div>} />}
           {!online && <div className="oo-network" role="status"><WifiOff size={15} />网络已断开，连接后会自动刷新</div>}
         </header>
 
@@ -574,7 +602,7 @@ export default function App() {
         {registrationPath && <div className={`oo-screen-enter oo-registration-screen${closingScreen === 'registration' ? ' is-closing' : ''}`}><RegistrationPanel key={registrationPath} path={registrationPath} onBack={() => closeScreen('registration')} onLogin={registrationLogin} onSuccess={registrationSuccess} onOpen={openAppPage} /></div>}
         {authOpen && <div className={`oo-screen-enter oo-auth-screen${closingScreen === 'auth' ? ' is-closing' : ''}`}><AuthPanel onSuccess={finishLogin} onClose={() => closeScreen('auth')} /></div>}
 
-        {filtersOpen && <SearchFilters sections={sections} value={searchFilters} query={query || searchInput} section={selectedSection} onClose={() => setFiltersOpen(false)} onApply={(keyword, filters, board) => { setFirstPagePath(undefined); setFiltersOpen(false); setSearchFilters(filters); setSearchInput(keyword); setQuery(keyword); setSelectedSection(board); setFeedMode('all'); setTab('home'); history.replaceState({}, '', '#home'); contentRef.current?.scrollTo({top: 0}); }} />}
+        {filtersOpen && <SearchFilters sections={sections} value={searchFilters} query={query || searchInput} section={selectedSection} onClose={() => setFiltersOpen(false)} onApply={applySearch} />}
         {contentLink && <ContentLinkSheet url={contentLink} onClose={() => setContentLink(null)} />}
         {notification && <div className="oo-app-notification" role="status">{notification}</div>}
         {!overlayOpen && <ForumNavigation active={tab} hidden={navHidden} onNavigate={navigate} onCreate={() => requestLogin(forumRoutes.create)} />}
