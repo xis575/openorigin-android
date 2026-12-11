@@ -1,0 +1,22 @@
+.oo-language-page { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; color: var(--oo-text); background: var(--oo-bg); }
+.oo-language-page > header { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 4px 10px; flex-shrink: 0; background: var(--oo-surface); }
+.oo-language-page > header > button { display: grid; place-items: center; width: 44px; min-height: 44px; border: 0; border-radius: 50%; color: inherit; background: transparent; flex-shrink: 0; }
+.oo-language-page:dir(rtl) > header > button svg { transform: rotate(180deg); }
+.oo-language-page h1 { margin: 0; font-size: 19px; line-height: 1.4; overflow-wrap: anywhere; }
+.oo-language-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 16px calc(24px + env(safe-area-inset-bottom,0px)); }
+.oo-language-description, .oo-language-help { margin: 0 0 16px; color: var(--oo-secondary); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.oo-language-state { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; padding: 12px; border-radius: 14px; background: var(--oo-surface); font-size: 13px; line-height: 1.6; }
+.oo-language-state > svg { flex-shrink: 0; }
+.oo-language-state > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.oo-language-state > button, .oo-language-reset { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; border: 1px solid var(--oo-outline); border-radius: 22px; padding: 8px 14px; font: inherit; color: var(--oo-text); background: var(--oo-surface); overflow-wrap: anywhere; }
+.oo-language-options { min-width: 0; margin: 0 0 16px; border: 0; padding: 0; }
+.oo-language-options legend { margin-bottom: 10px; padding: 0; color: var(--oo-secondary); font-size: 13px; }
+.oo-language-options label { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 10px 14px; border: 1px solid var(--oo-outline); background: var(--oo-surface); cursor: pointer; }
+.oo-language-options label + label { border-top: 0; }
+.oo-language-options label:first-of-type { border-radius: 16px 16px 0 0; }
+.oo-language-options label:last-child { border-radius: 0 0 16px 16px; }
+.oo-language-options label.is-selected { background: var(--oo-surface-high); }
+.oo-language-options input { width: 19px; height: 19px; margin: 0; accent-color: var(--oo-primary); flex-shrink: 0; }
+.oo-language-options label > span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.oo-language-options small { color: var(--oo-secondary); font-size: 11px; }
+.oo-language-reset { width: 100%; margin-bottom: 12px; }

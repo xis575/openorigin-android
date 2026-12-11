@@ -168,13 +168,13 @@ describe('App内页面路由与返回状态', () => {
     popup.mockRestore();
   });
 
-  it('四个快捷入口只在板块总览显示，板块介绍、数量和更新时间完整展示', async () => {
+  it('五个快捷入口只在板块总览显示，板块介绍、数量和更新时间完整展示', async () => {
     const description = '完整的板块介绍应全部展示，包含工具链、部署说明与交流范围，不因两行卡片而遗漏。';
     vi.mocked(loadHome).mockResolvedValue({ ...home, sections: [{ id: 1, name: 'Agent', description, postCount: 73, lastUpdated: '最近更新于 1小时前' }] });
     await render();
     expect(host.querySelector('[aria-label=板块快捷入口]')).toBeNull();
     await act(async () => { history.replaceState({}, '', '#categories'); window.dispatchEvent(new PopStateEvent('popstate')); });
-    expect(Array.from(host.querySelectorAll('.oo-board-shortcuts button')).map(button => button.textContent)).toEqual(['精选', '热议', '活动', '意见箱']);
+    expect(Array.from(host.querySelectorAll('.oo-board-shortcuts button')).map(button => button.textContent)).toEqual(['精选', '热议', '活动', '意见箱', 'AI新闻']);
     const card = host.querySelector('.oo-category-card')!;
     expect(card.textContent).toContain(description);
     expect(card.textContent).toContain('73 篇帖子');

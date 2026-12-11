@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useUiText } from '../lib/ui-language';
 import OriginIcon from './OriginIcon';
 
 export type ForumTab = 'home' | 'categories' | 'messages' | 'profile';
@@ -33,6 +34,7 @@ export function advanceNavigationSpring(value: Spring, seconds: number): void {
 }
 
 export default function ForumNavigation({ active, onNavigate, onCreate, hidden = false }: ForumNavigationProps) {
+  const { t } = useUiText();
   const navRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
   const activeIndex = destinations.findIndex((item) => item.id === active);
@@ -168,8 +170,8 @@ export default function ForumNavigation({ active, onNavigate, onCreate, hidden =
 
   function destination(index: number) {
     const { id, label, icon } = destinations[index];
-    return <button type="button" key={id} data-destination={id} className={active === id ? 'is-active' : ''} aria-current={active === id ? 'page' : undefined} onClick={() => onNavigate(id)}><OriginIcon name={icon} size={22} /><span>{label}</span></button>;
+    return <button type="button" key={id} data-destination={id} className={active === id ? 'is-active' : ''} aria-current={active === id ? 'page' : undefined} onClick={() => onNavigate(id)}><OriginIcon name={icon} size={22} /><span>{t(label)}</span></button>;
   }
 
-  return <nav ref={navRef} className={`oo-forum-nav${hidden ? ' is-hidden' : ''}`} inert={hidden} aria-hidden={hidden || undefined} aria-label="主导航" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={(event) => pointerEnd(event)} onPointerCancel={(event) => pointerEnd(event, true)} onClickCapture={(event) => { if (suppressClick.current) { suppressClick.current = false; event.preventDefault(); event.stopPropagation(); } }}><span className="oo-forum-indicator" ref={indicatorRef} aria-hidden="true" />{destination(0)}{destination(1)}<button type="button" className="oo-forum-create" aria-label="发布新帖子" onClick={onCreate}><OriginIcon name="compose" size={23} /></button>{destination(2)}{destination(3)}</nav>;
+  return <nav ref={navRef} className={`oo-forum-nav${hidden ? ' is-hidden' : ''}`} inert={hidden} aria-hidden={hidden || undefined} aria-label={t('主导航')} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={(event) => pointerEnd(event)} onPointerCancel={(event) => pointerEnd(event, true)} onClickCapture={(event) => { if (suppressClick.current) { suppressClick.current = false; event.preventDefault(); event.stopPropagation(); } }}><span className="oo-forum-indicator" ref={indicatorRef} aria-hidden="true" />{destination(0)}{destination(1)}<button type="button" className="oo-forum-create" aria-label={t('发布新帖子')} onClick={onCreate}><OriginIcon name="compose" size={23} /></button>{destination(2)}{destination(3)}</nav>;
 }

@@ -42,6 +42,20 @@ describe('关于App、仓库与离线许可', () => {
     expect(host!.textContent).toContain('xis575/openorigin-android'); expect(host!.textContent).toContain('Copyright (c) 2026 xis575'); expect(host!.textContent).toContain('Konsta UI'); expect(host!.textContent).toContain('Vladimir Kharlampidi'); expect(host!.textContent).toContain('Meta Platforms'); expect(host!.textContent).toContain('Lucide'); expect(host!.textContent).toContain('Mozilla Public License');
     expect(host!.querySelector('a[href],iframe')).toBeNull(); expect(checkForAppUpdate).not.toHaveBeenCalled(); expect(bridge.downloadAppUpdate).not.toHaveBeenCalled(); expect(bridge.installAppUpdate).not.toHaveBeenCalled();
   });
+  it('显示原生构建号，复制安装和界面版本供核对不同安装包', async () => {
+    const { bridge } = native({ state: 'idle', currentVersion: APP_INFO.version, currentVersionCode: 10 }); await mount();
+    expect(host!.querySelector('.oo-about-brand')!.textContent).toContain(`版本 ${APP_INFO.version} · 构建 10`);
+    await click('复制版本信息');
+    const copied = vi.mocked(copyText).mock.calls[0][0];
+    expect(copied).toContain(`安装版本：${APP_INFO.version}（构建 10）`); expect(copied).toContain(`界面版本：${APP_INFO.version}`); expect(copied).toContain(APP_INFO.packageId);
+    expect(bridge.downloadAppUpdate).not.toHaveBeenCalled(); expect(bridge.installAppUpdate).not.toHaveBeenCalled();
+  });
+  it('安装版本和界面版本不一致时明确提示，复制信息同时保留二者', async () => {
+    native({ state: 'idle', currentVersion: '0.0.1', currentVersionCode: 1 }); await mount();
+    expect(host!.querySelector('[role="alert"]')!.textContent).toContain(`安装版本与界面版本不一致：界面为 ${APP_INFO.version}`);
+    await click('复制版本信息');
+    const copied = vi.mocked(copyText).mock.calls[0][0]; expect(copied).toContain('安装版本：0.0.1（构建 1）'); expect(copied).toContain(`界面版本：${APP_INFO.version}`);
+  });
   it('复制和系统分享使用开源仓库地址，不调用打开网页接口', async () => {
     const { bridge } = native(); await mount(); await click('复制地址'); await click('系统分享');
     expect(copyText).toHaveBeenCalledWith(APP_INFO.repositoryUrl); expect(bridge.share).toHaveBeenCalledWith(`${APP_INFO.name} 开源仓库`, APP_INFO.repositoryUrl); expect(bridge.openPage).not.toHaveBeenCalled();

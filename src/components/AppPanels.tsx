@@ -1,12 +1,15 @@
-import { ArrowLeft, Bell, BookOpen, CalendarCheck, Check, ChevronRight, CircleHelp, Gift, Info, Mail, MessageCircle, Monitor, Moon, PencilLine, Settings2, Shirt, Sun, Trophy, UsersRound, WalletCards, X } from 'lucide-react';
+import { ArrowLeft, Bell, BookOpen, CalendarCheck, Check, ChevronRight, CircleHelp, FileArchive, Gift, Info, Languages, Mail, MessageCircle, Monitor, Moon, Newspaper, PencilLine, Settings2, Shirt, Sun, Trophy, UsersRound, WalletCards, X } from 'lucide-react';
 import { copyText } from '../lib/native';
 import type { HomeData } from '../lib/forum';
+import { UI_LANGUAGES, useUiText } from '../lib/ui-language';
 import './AppPanels.css';
 
 type Appearance = 'light' | 'dark' | 'system';
 interface Props { screen: 'settings' | 'tools'; user: HomeData['user']; appearance: Appearance; onAppearance: (mode: Appearance) => void; onBack: () => void; onNavigate: (path: string) => void }
 
 const tools = [
+  { title: 'AI新闻', detail: '新闻归档、分类、搜索与讨论', Icon: Newspaper, path: '/ai-news' },
+  { title: '秘籍', detail: '近7天热门附件与本地筛选', Icon: FileArchive, path: '/__openorigin_app__/treasure' },
   { title: 'O币钱包', detail: '余额、收支明细与获取规则', Icon: WalletCards, path: '/account?view=wallet' },
   { title: '发布帖子', detail: '编辑内容、选择板块与附件', Icon: PencilLine, path: '/add' },
   { title: '通知', detail: '论坛回复和互动通知', Icon: Bell, path: '/notice' },
@@ -22,16 +25,19 @@ const tools = [
 ];
 
 export default function AppPanels({ screen, user, appearance, onAppearance, onBack, onNavigate }: Props) {
-  return <section className="oo-app-panel" aria-label={screen === 'settings' ? 'App设置' : '社区功能'}>
-    <header><button type="button" aria-label="返回" onClick={onBack}><ArrowLeft size={23} /></button><h1>{screen === 'settings' ? '设置' : '社区功能'}</h1></header>
+  const { t, language } = useUiText();
+  return <section className="oo-app-panel" aria-label={t(screen === 'settings' ? 'App设置' : '社区功能')}>
+    <header><button type="button" aria-label={t("返回")} onClick={onBack}><ArrowLeft size={23} /></button><h1>{t(screen === 'settings' ? '设置' : '社区功能')}</h1></header>
     <div className="oo-app-panel-scroll">{screen === 'settings' ? <>
-      <section className="oo-app-setting-card"><h2>外观</h2><div className="oo-app-theme-options">{([{ mode: 'light', label: '浅色', Icon: Sun }, { mode: 'dark', label: '深色', Icon: Moon }, { mode: 'system', label: '跟随系统', Icon: Monitor }] as const).map(({ mode, label, Icon }) => <button key={mode} type="button" aria-pressed={appearance === mode} onClick={() => onAppearance(mode)}><Icon size={20} /><span>{label}</span>{appearance === mode && <Check size={16} />}</button>)}</div></section>
-      <section className="oo-app-setting-card"><h2>账号</h2><button type="button" className="oo-app-panel-row" onClick={() => onNavigate(user ? '/account' : '/login')}><Settings2 size={22} /><span><strong>{user ? '账号设置' : '登录账号'}</strong><small>{user ? user.name : '使用论坛原有账号或 GitHub'}</small></span><ChevronRight size={18} /></button></section>
-      <section className="oo-app-setting-card"><button type="button" className="oo-app-panel-row" onClick={() => onNavigate('/__openorigin_app__/about')}><Info size={22} /><span><strong>关于 App</strong><small>应用版本、检查更新与开源仓库</small></span><ChevronRight size={18} /></button><button type="button" className="oo-app-panel-row" onClick={() => onNavigate('/about')}><BookOpen size={22} /><span><strong>关于社区</strong><small>社区说明与使用规则</small></span><ChevronRight size={18} /></button></section>
-    </> : <div className="oo-app-tools">{tools.map(({ title, detail, Icon, path }) => <button key={path} type="button" className="oo-app-panel-row" onClick={() => onNavigate(path)}><Icon size={23} /><span><strong>{title}</strong><small>{detail}</small></span><ChevronRight size={18} /></button>)}</div>}</div>
+      <section className="oo-app-setting-card"><h2>{t("外观")}</h2><div className="oo-app-theme-options">{([{ mode: 'light', label: '浅色', Icon: Sun }, { mode: 'dark', label: '深色', Icon: Moon }, { mode: 'system', label: '跟随系统', Icon: Monitor }] as const).map(({ mode, label, Icon }) => <button key={mode} type="button" aria-pressed={appearance === mode} onClick={() => onAppearance(mode)}><Icon size={20} /><span>{t(label)}</span>{appearance === mode && <Check size={16} />}</button>)}</div></section>
+      <section className="oo-app-setting-card"><button type="button" className="oo-app-panel-row" onClick={() => onNavigate('/__openorigin_app__/language')}><Languages size={22} /><span><strong>{t("界面语言")}</strong><small>{UI_LANGUAGES.find(item => item.id === language)?.label || '简体中文'}</small></span><ChevronRight size={18} /></button></section>
+      <section className="oo-app-setting-card"><h2>{t("账号")}</h2><button type="button" className="oo-app-panel-row" onClick={() => onNavigate(user ? '/account' : '/login')}><Settings2 size={22} /><span><strong>{t(user ? '账号设置' : '登录账号')}</strong><small>{user ? user.name : t('使用论坛原有账号或 GitHub')}</small></span><ChevronRight size={18} /></button></section>
+      <section className="oo-app-setting-card"><button type="button" className="oo-app-panel-row" onClick={() => onNavigate('/__openorigin_app__/about')}><Info size={22} /><span><strong>{t("关于 App")}</strong><small>{t("应用版本、检查更新与开源仓库")}</small></span><ChevronRight size={18} /></button><button type="button" className="oo-app-panel-row" onClick={() => onNavigate('/about')}><BookOpen size={22} /><span><strong>{t("关于社区")}</strong><small>{t("社区说明与使用规则")}</small></span><ChevronRight size={18} /></button></section>
+    </> : <div className="oo-app-tools">{tools.map(({ title, detail, Icon, path }) => <button key={path} type="button" className="oo-app-panel-row" onClick={() => onNavigate(path)}><Icon size={23} /><span><strong>{t(title)}</strong><small>{t(detail)}</small></span><ChevronRight size={18} /></button>)}</div>}</div>
   </section>;
 }
 
 export function ContentLinkSheet({ url, onClose }: { url: string; onClose: () => void }) {
-  return <div className="oo-link-sheet" role="dialog" aria-modal="true" aria-label="内容链接"><button type="button" className="oo-link-shade" aria-label="关闭链接" onClick={onClose} /><section><header><h2>内容链接</h2><button type="button" aria-label="关闭" onClick={onClose}><X size={21} /></button></header><p>帖子中引用的站外内容</p><textarea aria-label="链接地址" readOnly value={url} onFocus={event => event.currentTarget.select()} /><button type="button" className="oo-link-copy" onClick={() => void copyText(url)}>复制链接</button></section></div>;
+  const { t } = useUiText();
+  return <div className="oo-link-sheet" role="dialog" aria-modal="true" aria-label={t("内容链接")}><button type="button" className="oo-link-shade" aria-label={t("关闭链接")} onClick={onClose} /><section><header><h2>{t("内容链接")}</h2><button type="button" aria-label={t("关闭")} onClick={onClose}><X size={21} /></button></header><p>{t("帖子中引用的站外内容")}</p><textarea aria-label={t("链接地址")} readOnly value={url} onFocus={event => event.currentTarget.select()} /><button type="button" className="oo-link-copy" onClick={() => void copyText(url)}>{t("复制链接")}</button></section></div>;
 }

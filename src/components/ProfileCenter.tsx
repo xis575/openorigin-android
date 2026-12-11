@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useUiText } from '../lib/ui-language';
 import { forumRoutes, type HomeData } from '../lib/forum';
 import OriginIcon, { type OriginIconName } from './OriginIcon';
 import { ChevronRight, WalletCards } from 'lucide-react';
@@ -6,6 +7,7 @@ import { ChevronRight, WalletCards } from 'lucide-react';
 export interface ProfileCenterProps { user: HomeData['user']; onLogin: () => void; onOpen: (path: string) => void; appearance: 'light' | 'dark' | 'system'; onAppearance: (mode: 'light' | 'dark' | 'system') => void }
 
 export default function ProfileCenter({ user, onLogin, onOpen, appearance, onAppearance }: ProfileCenterProps) {
+  const { t } = useUiText();
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   useEffect(() => setAvatarFailed(false), [user?.avatar]);
@@ -23,11 +25,11 @@ export default function ProfileCenter({ user, onLogin, onOpen, appearance, onApp
     { label: '我的衣橱', icon: 'wardrobe', action: () => protectedOpen(forumRoutes.wardrobe) },
     { label: '更多', icon: 'tools', action: () => onOpen('/__openorigin_app__/tools') },
   ];
-  return <section className="oo-cool-profile" aria-label="个人中心">
-    <nav className="oo-cool-profile-toolbar" aria-label="个人中心工具"><button type="button" aria-label="设置" onClick={() => onOpen('/__openorigin_app__/settings')}><OriginIcon name="settings" size={23} /></button></nav>
-    <div className={`oo-cool-login-card${user ? ' is-member' : ''}`}>{user ? <button type="button" className="oo-cool-profile-identity" onClick={() => onOpen(user.profileUrl)}><span>{user.avatar && !avatarFailed ? <img src={user.avatar} alt="" onError={() => setAvatarFailed(true)} /> : <OriginIcon name="profile" size={32} />}</span><strong>{user.name}{user.level && <small>{user.level}</small>}</strong><OriginIcon name="chevron" size={21} /></button> : <><button type="button" className="oo-cool-login-button" onClick={onLogin}>点击登录</button><p>登录注册解锁更多精彩内容</p></>}</div>
-    <button type="button" className="oo-profile-wallet" onClick={() => onOpen('/account?view=wallet')}><span className="oo-profile-wallet-icon"><WalletCards size={24} /></span><span><strong>O币钱包</strong><small>余额、收支明细与获取规则</small></span><ChevronRight size={19} /></button>
-    <div className="oo-cool-profile-grid">{actions.map(({ label, icon, action }, index) => <button key={index} type="button" onClick={action} aria-pressed={index === 3 ? dark : undefined}><span className="oo-profile-feature-icon" aria-hidden="true"><OriginIcon name={icon} size={24} /></span><span>{label}</span></button>)}</div>
+  return <section className="oo-cool-profile" aria-label={t('个人中心')}>
+    <nav className="oo-cool-profile-toolbar" aria-label={t('个人中心工具')}><h1>{t('我的')}</h1><button type="button" aria-label={t('设置')} onClick={() => onOpen('/__openorigin_app__/settings')}><OriginIcon name="settings" size={20} /><span>{t('设置')}</span></button></nav>
+    <div className={`oo-cool-login-card${user ? ' is-member' : ''}`}>{user ? <button type="button" className="oo-cool-profile-identity" aria-label={`${user.name}，${t('查看主页')}`} onClick={() => onOpen(user.profileUrl)}><span className="oo-profile-avatar">{user.avatar && !avatarFailed ? <img src={user.avatar} alt="" onError={() => setAvatarFailed(true)} /> : <OriginIcon name="profile" size={32} />}</span><strong><span className="oo-profile-name" title={user.name}>{user.name}</span>{user.level && <small>{t('等级')} {user.level}</small>}</strong><span className="oo-profile-identity-action">{t('查看主页')}<OriginIcon name="chevron" size={18} /></span></button> : <><button type="button" className="oo-cool-login-button" onClick={onLogin}>{t('点击登录')}</button><p>{t('登录注册解锁更多精彩内容')}</p></>}</div>
+    <button type="button" className="oo-profile-wallet" onClick={() => onOpen('/account?view=wallet')}><span className="oo-profile-wallet-icon"><WalletCards size={24} /></span><span><strong>{t('O币钱包')}</strong><small>{t('余额、收支明细与获取规则')}</small></span><ChevronRight size={19} /></button>
+    <div className="oo-cool-profile-grid">{actions.map(({ label, icon, action }, index) => <button key={index} type="button" onClick={action} aria-pressed={index === 3 ? dark : undefined}><span className="oo-profile-feature-icon" aria-hidden="true"><OriginIcon name={icon} size={24} /></span><span>{t(label)}</span></button>)}</div>
   </section>;
 }
 

@@ -8,6 +8,7 @@
 .oo-about-brand h2 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.5px; line-height: 1.6; }
 .oo-about-brand p { margin: 5px 0 6px; color: var(--oo-secondary); font-size: 13px; }
 .oo-about-brand small { color: var(--oo-secondary); font-size: 10px; line-height: 1.7; overflow-wrap: anywhere; }
+.oo-about-brand > button { min-height: 44px; margin-top: 4px; }
 .oo-about-card { padding: 16px; border-radius: 16px; background: var(--oo-surface); margin-bottom: 12px; min-width: 0; }
 .oo-about-card-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 12px; margin-bottom: 10px; }
 .oo-about-card-heading > span { display: inline-flex; align-items: center; gap: 9px; color: var(--oo-primary-strong); }

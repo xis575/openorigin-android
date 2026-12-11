@@ -9,8 +9,10 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -86,7 +88,7 @@ public final class MainActivity extends Activity {
             + "img-src https: data: blob:; connect-src 'self' https:; font-src 'self' data:; media-src https:; "
             + "frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'";
 
-    private FrameLayout root;
+    private InsetSurfaceLayout root;
     private WebView mainWebView;
     private WebView detailWebView;
     private LinearLayout detailPanel;
@@ -128,6 +130,26 @@ public final class MainActivity extends Activity {
     private static final long MAX_BLOB_BYTES = 256L * 1024 * 1024;
     private AppUpdater appUpdater;
     private final AppUpdater.Listener updateListener = this::publishUpdateState;
+
+    private static final class InsetSurfaceLayout extends FrameLayout {
+        private final Paint statusBarPaint = new Paint();
+
+        InsetSurfaceLayout(Activity activity) {
+            super(activity);
+            setWillNotDraw(false);
+        }
+
+        void setStatusBarSurfaceColor(int color) {
+            statusBarPaint.setColor(color);
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            // Android 15 draws the transparent status bar over this inset.
+            canvas.drawRect(0, 0, getWidth(), getPaddingTop(), statusBarPaint);
+        }
+    }
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -216,7 +238,7 @@ public final class MainActivity extends Activity {
     }
 
     private void createLayout() {
-        root = new FrameLayout(this);
+        root = new InsetSurfaceLayout(this);
         setContentView(root);
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
@@ -1055,6 +1077,7 @@ public final class MainActivity extends Activity {
         int secondary = Color.parseColor(dark ? "#B3FFFFFF" : "#8A000000");
         int accent = Color.parseColor(dark ? "#2A67B5" : "#005DD1");
         root.setBackgroundColor(background);
+        root.setStatusBarSurfaceColor(surface);
         mainWebView.setBackgroundColor(background);
         detailWebView.setBackgroundColor(surface);
         toolbar.setBackgroundColor(surface);
@@ -1082,6 +1105,13 @@ public final class MainActivity extends Activity {
         flags &= ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         if (!dark) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         getWindow().getDecorView().setSystemUiVisibility(flags);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                int appearance = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(dark ? 0 : appearance, appearance);
+            }
+        }
         if (detailWebView != null && isForum(detailWebView.getUrl())) installForumCompatibility(detailWebView);
     }
     private void styleActionButton(Button button, boolean dark, int textColor) {

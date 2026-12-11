@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, CircleAlert, Coins, LoaderCircle, LogIn, RefreshCw, Wallet, X } from 'lucide-react';
 import { CoinError, submitCoins, type CoinContext } from '../lib/coins';
+import { useUiText } from '../lib/ui-language';
 import './CoinPanel.css';
 
 export interface CoinPanelProps {
@@ -17,6 +18,7 @@ export interface CoinPanelProps {
 }
 
 export default function CoinPanel({ context, loading = false, error = '', active = true, onLogin, onRefresh, onUpdate, onWallet, onModalChange, onBusyChange }: CoinPanelProps) {
+  const { t } = useUiText();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [target, setTarget] = useState(1);
   const [busy, setBusy] = useState(false);
@@ -125,29 +127,29 @@ export default function CoinPanel({ context, loading = false, error = '', active
   function refresh() { if (!inFlight.current) { setDialogOpen(false); onRefresh(); } }
   const distribution = Object.entries(context?.distribution || {}).filter(([, count]) => count > 0).sort(([a], [b]) => Number(a) - Number(b));
 
-  return <section ref={panel} className="oo-coin-panel" aria-label="帖子投币" aria-busy={busy || loading}>
-    <header className="oo-coin-heading"><span><Coins size={20} /><strong>投币支持</strong></span>{context && <span className="oo-coin-total">{context.totalCoins.toLocaleString('zh-CN')} 枚 O币<span> · {context.tipperCount.toLocaleString('zh-CN')} 人</span></span>}</header>
-    {context && <div className="oo-coin-summary"><p>{context.myCoins ? `你已为这篇帖子投了 ${context.myCoins} 枚 O币` : '让有用的分享得到更多支持'}</p>{balance !== undefined && !guest && <button type="button" disabled={restricted} onClick={wallet}><Wallet size={14} />余额 {balance.toLocaleString('zh-CN')}</button>}</div>}
-    {loading && <p className="oo-coin-status" role="status"><LoaderCircle size={16} className="oo-spin" />正在读取投币信息…</p>}
+  return <section ref={panel} className="oo-coin-panel" aria-label={t("帖子投币")} aria-busy={busy || loading}>
+    <header className="oo-coin-heading"><span><Coins size={20} /><strong>{t("投币支持")}</strong></span>{context && <span className="oo-coin-total">{context.totalCoins.toLocaleString('zh-CN')} 枚 O币<span> · {context.tipperCount.toLocaleString('zh-CN')} 人</span></span>}</header>
+    {context && <div className="oo-coin-summary"><p>{context.myCoins ? `你已为这篇帖子投了 ${context.myCoins} 枚 O币` : t("让有用的分享得到更多支持")}</p>{balance !== undefined && !guest && <button type="button" disabled={restricted} onClick={wallet}><Wallet size={14} />余额 {balance.toLocaleString('zh-CN')}</button>}</div>}
+    {loading && <p className="oo-coin-status" role="status"><LoaderCircle size={16} className="oo-spin" />{t("正在读取投币信息…")}</p>}
     {error && <p className="oo-coin-error" role="alert"><CircleAlert size={16} />{error}</p>}
     {message && <p className="oo-coin-success" role="status"><Check size={16} />{message}</p>}
     {actionError && !dialogOpen && <p className="oo-coin-error" role="alert"><CircleAlert size={16} />{actionError}</p>}
-    {distribution.length > 0 && <details className="oo-coin-distribution"><summary>投币分布<ChevronDown size={15} /></summary><div>{distribution.map(([amount, count]) => <p key={amount}><span>投 {amount} 枚</span><strong>{count.toLocaleString('zh-CN')} 人</strong></p>)}</div></details>}
-    <div className="oo-coin-actions">{guest ? <button type="button" className="oo-coin-primary" disabled={restricted} onClick={onLogin}><LogIn size={17} />登录后投币</button> : canTip && !needsReload ? <button ref={trigger} type="button" className="oo-coin-primary" disabled={restricted} onClick={openDialog}><Coins size={17} />{context!.myCoins === 1 ? '再投 1 枚' : '投币支持'}</button> : context && !loading && <p className="oo-coin-reason">{context.myCoins >= 2 ? '你已投满 2 枚，感谢支持' : context.reason || '当前帖子暂不可投币'}</p>}
-      {(needsReload || error || (!context || missingContext) && !loading) && <button type="button" className="oo-coin-text" disabled={restricted} onClick={refresh}><RefreshCw size={16} />重新核对投币信息</button>}
+    {distribution.length > 0 && <details className="oo-coin-distribution"><summary>{t("投币分布")}<ChevronDown size={15} /></summary><div>{distribution.map(([amount, count]) => <p key={amount}><span>投 {amount} 枚</span><strong>{count.toLocaleString('zh-CN')} 人</strong></p>)}</div></details>}
+    <div className="oo-coin-actions">{guest ? <button type="button" className="oo-coin-primary" disabled={restricted} onClick={onLogin}><LogIn size={17} />{t("登录后投币")}</button> : canTip && !needsReload ? <button ref={trigger} type="button" className="oo-coin-primary" disabled={restricted} onClick={openDialog}><Coins size={17} />{context!.myCoins === 1 ? t("再投 1 枚") : t("投币支持")}</button> : context && !loading && <p className="oo-coin-reason">{context.myCoins >= 2 ? t("你已投满 2 枚，感谢支持") : context.reason || t("当前帖子暂不可投币")}</p>}
+      {(needsReload || error || (!context || missingContext) && !loading) && <button type="button" className="oo-coin-text" disabled={restricted} onClick={refresh}><RefreshCw size={16} />{t("重新核对投币信息")}</button>}
     </div>
     {dialogOpen && context && <div className="oo-coin-shade"><section ref={dialog} className="oo-coin-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={helpId} aria-busy={busy} onKeyDown={keyboard}>
-      <header><h2 id={titleId}><Coins size={22} />确认投币</h2><button type="button" aria-label="关闭投币确认" disabled={busy} onClick={closeDialog}><X size={21} /></button></header>
-      <p id={helpId}>每篇帖子最多投 2 枚 O币。投币后不能撤回，请确认本次扣币。</p>
-      <div className="oo-coin-choices" aria-label="选择累计投币数量">{[1, 2].filter(amount => amount > context.myCoins).map(amount => <button type="button" key={amount} aria-pressed={target === amount} disabled={busy || needsReload} onClick={() => { setTarget(amount); setActionError(''); }}><strong>累计 {amount} 枚</strong><span>本次投 {amount - context.myCoins} 枚</span>{target === amount && <Check size={16} />}</button>)}</div>
-      <dl className="oo-coin-balance"><div><dt>当前余额</dt><dd>{balance === undefined ? '待核对' : `${balance.toLocaleString('zh-CN')} O币`}</dd></div><div><dt>本次扣除</dt><dd className="oo-coin-cost">{cost} O币</dd></div>{balance !== undefined && balance >= cost && <div><dt>投币后余额</dt><dd>{(balance - cost).toLocaleString('zh-CN')} O币</dd></div>}</dl>
-      {insufficient && <p className="oo-coin-error" role="alert">O币余额不足，请到钱包查看余额与明细。</p>}
+      <header><h2 id={titleId}><Coins size={22} />{t("确认投币")}</h2><button type="button" aria-label={t("关闭投币确认")} disabled={busy} onClick={closeDialog}><X size={21} /></button></header>
+      <p id={helpId}>{t("每篇帖子最多投 2 枚 O币。投币后不能撤回，请确认本次扣币。")}</p>
+      <div className="oo-coin-choices" aria-label={t("选择累计投币数量")}>{[1, 2].filter(amount => amount > context.myCoins).map(amount => <button type="button" key={amount} aria-pressed={target === amount} disabled={busy || needsReload} onClick={() => { setTarget(amount); setActionError(''); }}><strong>累计 {amount} 枚</strong><span>本次投 {amount - context.myCoins} 枚</span>{target === amount && <Check size={16} />}</button>)}</div>
+      <dl className="oo-coin-balance"><div><dt>{t("当前余额")}</dt><dd>{balance === undefined ? t("待核对") : `${balance.toLocaleString('zh-CN')} O币`}</dd></div><div><dt>{t("本次扣除")}</dt><dd className="oo-coin-cost">{cost} O币</dd></div>{balance !== undefined && balance >= cost && <div><dt>{t("投币后余额")}</dt><dd>{(balance - cost).toLocaleString('zh-CN')} O币</dd></div>}</dl>
+      {insufficient && <p className="oo-coin-error" role="alert">{t("O币余额不足，请到钱包查看余额与明细。")}</p>}
       {actionError && <p className="oo-coin-error" role="alert"><CircleAlert size={16} />{actionError}</p>}
-      {needsReload && <p className="oo-coin-status">请先核对最新投币记录和余额，避免重复扣币。</p>}
-      <footer>{busy ? <p className="oo-coin-status" role="status"><LoaderCircle className="oo-spin" size={17} />正在等待投币结果，请稍候…</p> : <>
-        <button type="button" className="oo-coin-text" onClick={closeDialog}>取消</button>
-        {needsReload && insufficient && <button type="button" className="oo-coin-text" disabled={loading} onClick={refresh}>刷新核对</button>}
-        {guest ? <button type="button" className="oo-coin-primary" onClick={() => { setDialogOpen(false); onLogin(); }}>重新登录</button> : insufficient ? <button type="button" className="oo-coin-primary" onClick={wallet}><Wallet size={17} />查看钱包</button> : needsReload || balance === undefined ? <button type="button" className="oo-coin-primary" disabled={loading} onClick={refresh}><RefreshCw size={16} />刷新核对</button> : <button type="button" className="oo-coin-primary" disabled={restricted} onClick={() => void confirm()}>确认投币，扣除 {cost} O币</button>}
+      {needsReload && <p className="oo-coin-status">{t("请先核对最新投币记录和余额，避免重复扣币。")}</p>}
+      <footer>{busy ? <p className="oo-coin-status" role="status"><LoaderCircle className="oo-spin" size={17} />{t("正在等待投币结果，请稍候…")}</p> : <>
+        <button type="button" className="oo-coin-text" onClick={closeDialog}>{t("取消")}</button>
+        {needsReload && insufficient && <button type="button" className="oo-coin-text" disabled={loading} onClick={refresh}>{t("刷新核对")}</button>}
+        {guest ? <button type="button" className="oo-coin-primary" onClick={() => { setDialogOpen(false); onLogin(); }}>{t("重新登录")}</button> : insufficient ? <button type="button" className="oo-coin-primary" onClick={wallet}><Wallet size={17} />{t("查看钱包")}</button> : needsReload || balance === undefined ? <button type="button" className="oo-coin-primary" disabled={loading} onClick={refresh}><RefreshCw size={16} />{t("刷新核对")}</button> : <button type="button" className="oo-coin-primary" disabled={restricted} onClick={() => void confirm()}>确认投币，扣除 {cost} O币</button>}
       </>}</footer>
     </section></div>}
   </section>;

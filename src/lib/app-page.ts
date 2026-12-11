@@ -3,6 +3,15 @@ import { FORUM_ORIGIN, forumUrl } from './native';
 import { parseZipUnlockContexts, type ZipUnlockContext } from './coins';
 
 export interface AppRun { text: string; href?: string; external?: boolean; strong?: boolean; code?: boolean }
+export interface AppNavigationItem { label: string; value?: string; href?: string; current?: boolean; disabled?: boolean; direction?: 'previous' | 'next' }
+export interface AppTopicCard {
+  title: string; href: string; summary?: string; author?: string; authorHref?: string; avatar?: string; level?: string;
+  time?: string; timeDetail?: string; cover?: string;
+  tags: Array<{ label: string; href?: string }>;
+  badges: Array<{ label: string; detail?: string }>;
+  metrics: Array<{ label: string; value: string; detail: string; kind: 'coins' | 'views' | 'likes' | 'replies' | 'other' }>;
+  latestReply?: { text: string; detail?: string };
+}
 export type AppPageNode =
   | { key: string; kind: 'text' | 'heading'; runs: AppRun[]; level?: number; anchor?: string }
   | { key: string; kind: 'image'; src: string; alt: string; small?: boolean }
@@ -14,6 +23,11 @@ export type AppPageNode =
   | { key: string; kind: 'discussion'; label: string; discussionKey: string }
   | { key: string; kind: 'calendar'; label: string; calendarKey: string }
   | { key: string; kind: 'zip'; label: string; context: ZipUnlockContext }
+  | { key: string; kind: 'profile'; name: string; level?: string; avatar?: string; meta: AppRun[][]; bio: AppRun[]; children: AppPageNode[] }
+  | { key: string; kind: 'topic-card'; topic: AppTopicCard; children: AppPageNode[] }
+  | { key: string; kind: 'metric-list'; entries: Array<{ metric: AppTopicCard['metrics'][number]; children: AppPageNode[] }>; children: AppPageNode[] }
+  | { key: string; kind: 'reply-card'; title: string; href: string; excerpt: string; excerptHref?: string; badge?: string; time?: string; timeDetail?: string; children: AppPageNode[] }
+  | { key: string; kind: 'navigation'; variant: 'statistics' | 'profile-tabs' | 'pagination'; label: string; items: AppNavigationItem[]; children: AppPageNode[] }
   | { key: string; kind: 'unavailable'; label: string; reason: string };
 export interface AppPageField {
   name: string; label: string; type: string; initial: string | boolean | string[];
@@ -46,7 +60,7 @@ export function appPagePath(path: string): string {
   if (!['/', '/events', '/about', '/account', '/user', '/wardrobe', '/appeal', '/attachment', '/governance', '/github', '/setup', '/msg', '/register', '/notice'].includes(url.pathname)) throw new AppPageError('此入口尚未提供可识别的 App 页面数据。');
   return url.pathname + url.search + url.hash;
 }
-function href(value: string | null, base: string): { href: string; external: boolean } | undefined {
+function href(value: string | null | undefined, base: string): { href: string; external: boolean } | undefined {
   if (!value) return undefined;
   try { const url = new URL(value, new URL(base, FORUM_ORIGIN)); if (url.protocol !== 'https:' || url.username || url.password) return undefined; if (url.origin === FORUM_ORIGIN && url.pathname.startsWith('/actions/')) return undefined; return { href: url.origin === FORUM_ORIGIN ? url.pathname + url.search + url.hash : url.href, external: url.origin !== FORUM_ORIGIN }; } catch { return undefined; }
 }
@@ -131,7 +145,8 @@ function register(page: AppPageData, secret: PageSecret, form: HTMLFormElement, 
   const buttonSecrets: Descriptor['buttons'] = {};
   const buttons = (buttonElements.length ? buttonElements : [null]).map((button, index) => {
     const buttonKey = `${key}-submit-${index}`;
-    const buttonLabel = button ? button instanceof HTMLInputElement ? button.value : text(button) : forced?.title || '提交';
+    const visibleLabel = button instanceof HTMLInputElement ? button.value.trim() : button ? Array.from(button.childNodes).flatMap(child => runs(child, page.sourcePath)).map(run => run.text).join('').replace(/\s+/g, ' ').trim() : '';
+    const buttonLabel = button ? visibleLabel || button.getAttribute('aria-label')?.trim() || button.getAttribute('title')?.trim() || '提交' : forced?.title || '提交';
     const confirmation = button?.getAttribute('data-confirm') || form.getAttribute('data-confirm') || (/删除|撤销|解除|注销|支付|兑换|购买/.test(buttonLabel) || protocol === 'checkout' ? `确认执行“${buttonLabel || '此操作'}”？` : undefined);
     const override = button?.hasAttribute('formaction') || button?.hasAttribute('formmethod');
     buttonSecrets[buttonKey] = { ...(button?.name ? { name: button.name, value: button.value } : {}), confirmation };
@@ -195,6 +210,29 @@ export function parseAppPage(html: string, path: string): AppPageData {
   let sequence = 0;
   const ignored = new WeakSet<Element>();
   const key = () => `node-${sequence++}`;
+  const containsControls = (element: Element | null) => Boolean(element && (element.matches('form,button,input,select,textarea') || element.querySelector('form,button,input,select,textarea')));
+  const metricModel = (element: Element) => {
+    const detail = element.getAttribute('title')?.trim() || element.getAttribute('aria-label')?.trim() || '';
+    if (!detail) return undefined;
+    const numeric = (value: string) => /^\d[\d,.，]*(?:\s*[万亿kKmM])?\+?$/.test(value);
+    const counts = Array.from(element.querySelectorAll('strong')).filter(count => !count.closest('form,button,a') && !containsControls(count) && !count.querySelector('a[href],img,video,audio'));
+    let count: Element | undefined = counts.length === 1 && numeric(text(counts[0])) ? counts[0] : undefined;
+    if (!counts.length && !containsControls(element) && !element.querySelector('a[href],img:not([aria-hidden="true"]),video,audio')) {
+      const pieces = runs(element, sourcePath).map(run => run.text.trim()).filter(Boolean);
+      if (pieces.length === 1 && numeric(pieces[0])) count = element;
+    }
+    const kind: AppTopicCard['metrics'][number]['kind'] = detail === '浏览量' ? 'views' : detail === '点赞量' ? 'likes' : detail === '回复数' ? 'replies' : /^获投\s*\d[\d,]*\s*O币/.test(detail) ? 'coins' : 'other';
+    const label = kind === 'views' ? '浏览' : kind === 'likes' ? '点赞' : kind === 'replies' ? '回复' : kind === 'coins' ? '获投O币' : detail;
+    let hasRemainder = false;
+    if (count && count !== element) {
+      const remainder = element.cloneNode(true) as Element;
+      remainder.querySelectorAll('strong')[Array.from(element.querySelectorAll<Element>('strong')).indexOf(count)]?.remove();
+      remainder.querySelectorAll('script,style,noscript,svg,[hidden],[aria-hidden="true"]').forEach(child => child.remove());
+      hasRemainder = Boolean(text(remainder) || remainder.querySelector('a[href],img,form,button,input,select,textarea,video,audio'));
+    }
+    return { metric: { label, value: count ? text(count) : '', detail, kind }, count, hasRemainder };
+  };
+  let profilePagination: Extract<AppPageNode, { kind: 'navigation' }> | undefined;
   function actionForm(element: Element, protocol: Protocol, entries: Entry[], fields: AppPageField[], title: string): AppPageNode {
     const form = doc.createElement('form'); form.method = 'post';
     const model = register(page, secret, form, { protocol, entries, title });
@@ -211,6 +249,112 @@ export function parseAppPage(html: string, path: string): AppPageData {
     if (node.getAttribute('aria-hidden') === 'true' && !node.matches('.w-avatar-art,.w-title-art')) return [];
     if (node.hasAttribute('hidden') && !reveal && !node.matches('[data-rank-panel],[data-event-rules-box]')) return [];
     const anchor = node.id || undefined;
+    if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/user' && node.matches('.o-pf-hero')) {
+      const name = node.querySelector('.o-pf-name-row h1'), level = node.querySelector('.o-pf-name-row .o-level');
+      const avatar = node.querySelector('.o-pf-avatar'), meta = node.querySelector('.o-pf-meta-row'), bio = node.querySelector('.o-pf-bio');
+      if (text(name) && ![name, level, avatar, meta, bio].some(containsControls)) {
+        [name, level, avatar, meta, bio].forEach(element => { if (element) ignored.add(element); });
+        const image = href(avatar?.querySelector('img')?.getAttribute('src'), sourcePath);
+        return [{ key: key(), kind: 'profile', name: text(name), level: text(level) || undefined, avatar: image ? new URL(image.href, FORUM_ORIGIN).href : undefined, meta: meta ? Array.from(meta.childNodes).map(child => runs(child, sourcePath)).filter(field => field.some(run => run.text.trim())) : [], bio: bio ? runs(bio, sourcePath) : [], children: Array.from(node.childNodes).flatMap(child => walk(child, reveal)) }];
+      }
+    }
+    if (node.matches('.o-pf-stats,.o-pf-tabs') && !containsControls(node)) {
+      const statistics = node.matches('.o-pf-stats');
+      const entries = Array.from(node.children);
+      const items = entries.flatMap(element => {
+        const label = statistics ? text(element.querySelector('span')) : text(element);
+        const value = statistics ? text(element.querySelector('strong')) : undefined;
+        if (!label || statistics && !value) return [];
+        const target = href(element.getAttribute('href'), sourcePath);
+        return [{ label, ...(statistics ? { value } : {}), href: target?.href, current: element.getAttribute('aria-current') === 'page' || element.classList.contains('is-active'), disabled: element.getAttribute('aria-disabled') === 'true' }];
+      });
+      if (items.length && items.length === entries.length) return [{ key: key(), kind: 'navigation', variant: statistics ? 'statistics' : 'profile-tabs', label: node.getAttribute('aria-label') || (statistics ? '成员统计' : '成员内容'), items, children: [] }];
+    }
+    if (!managementOnly && node.matches('.o-topic-row')) {
+      const validTitle = (link: Element) => {
+        const target = href(link.getAttribute('href'), sourcePath), url = target && !target.external ? new URL(target.href, FORUM_ORIGIN) : null;
+        return Boolean(url?.pathname === '/msg' && url.searchParams.getAll('id').length === 1 && positiveId(url.searchParams.get('id') || undefined) && (!node.hasAttribute('data-topic-id') || node.getAttribute('data-topic-id') === url.searchParams.get('id')));
+      };
+      const candidates = Array.from(node.querySelectorAll('h2 a[href]')).filter(validTitle);
+      const marked = node.querySelectorAll('h2 a[data-topic-link]');
+      const titleLink = marked.length === 1 ? marked[0] : !marked.length && candidates.length === 1 ? candidates[0] : null, target = href(titleLink?.getAttribute('href'), sourcePath);
+      const url = target && !target.external ? new URL(target.href, FORUM_ORIGIN) : null;
+      if (text(titleLink) && url && titleLink && validTitle(titleLink)) {
+        const consumed: Element[] = [titleLink!.closest('h2')!];
+        const author = node.querySelector('.o-topic-byline-author'), name = node.querySelector('.o-topic-byline-name'), level = node.querySelector('.o-topic-byline .o-level');
+        const time = node.querySelector('.o-topic-meta time'), avatar = node.querySelector('.o-topic-byline img.o-avatar-image'), cover = node.querySelector('.o-topic-cover img,.o-topic-preview img');
+        const latest = node.querySelector('.o-metric-time');
+        const topic: AppTopicCard = { title: text(titleLink), href: target!.href, summary: titleLink!.getAttribute('title') || undefined, author: text(name) || undefined, authorHref: href(author?.getAttribute('href'), sourcePath)?.href, level: text(level) || undefined, time: text(time) || undefined, timeDetail: time?.getAttribute('title') || time?.getAttribute('datetime') || undefined, avatar: undefined, cover: undefined, tags: [], badges: [], metrics: [] };
+        const image = href(avatar?.getAttribute('src'), sourcePath), coverImage = href(cover?.getAttribute('src'), sourcePath);
+        if (image) topic.avatar = new URL(image.href, FORUM_ORIGIN).href;
+        if (coverImage) topic.cover = new URL(coverImage.href, FORUM_ORIGIN).href;
+        [author || name, level, time, avatar, cover].forEach(element => { if (element) consumed.push(element); });
+        node.querySelectorAll('.o-post-tags .o-tag').forEach(tag => { topic.tags.push({ label: text(tag), href: href(tag.getAttribute('href'), sourcePath)?.href }); consumed.push(tag); });
+        node.querySelectorAll('.o-hot-mark,.o-event-badge,.o-restricted-requirement,.o-topic-lock,.o-access-badge').forEach(badge => { const label = text(badge) || badge.getAttribute('aria-label') || ''; if (label) { topic.badges.push({ label, detail: badge.getAttribute('aria-label') || badge.getAttribute('title') || undefined }); consumed.push(badge); } });
+        node.querySelectorAll('.o-topic-metrics .o-metric-item').forEach(metric => {
+          const model = metricModel(metric);
+          if (model?.count && !model.hasRemainder) { topic.metrics.push(model.metric); consumed.push(metric); }
+        });
+        if (latest) { topic.latestReply = { text: text(latest), detail: latest.getAttribute('title') || undefined }; consumed.push(latest); }
+        if (!consumed.some(containsControls) && !Array.from(node.querySelectorAll('.o-topic-metrics .o-metric-item')).some(containsControls)) {
+          consumed.forEach(element => ignored.add(element));
+          return [{ key: key(), kind: 'topic-card', topic, children: Array.from(node.childNodes).flatMap(child => walk(child, reveal)) }];
+        }
+      }
+    }
+    if (node.matches('.o-topic-metrics')) {
+      const entries: Extract<AppPageNode, { kind: 'metric-list' }>['entries'] = [];
+      for (const element of node.querySelectorAll('.o-metric-item')) {
+        if (ignored.has(element) || element.closest('.o-topic-metrics') !== node) continue;
+        const model = metricModel(element);
+        if (!model) continue;
+        if (model.count) ignored.add(model.count);
+        const children = model.count === element ? [] : Array.from(element.childNodes).flatMap(child => walk(child, reveal));
+        ignored.add(element);
+        entries.push({ metric: model.metric, children });
+      }
+      if (entries.length) return [{ key: key(), kind: 'metric-list', entries, children: Array.from(node.childNodes).flatMap(child => walk(child, reveal)) }];
+    }
+    if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/user' && node.matches('.o-profile-reply-card')) {
+      const title = node.querySelector('.o-profile-reply-topic'), excerpt = node.querySelector('.o-profile-reply-excerpt'), target = href(title?.getAttribute('href'), sourcePath);
+      if (text(title) && target && !target.external && new URL(target.href, FORUM_ORIGIN).pathname === '/msg' && ![title, excerpt, node.querySelector('.o-profile-reply-badge'), node.querySelector('.o-profile-reply-time')].some(containsControls)) {
+        const badge = node.querySelector('.o-profile-reply-badge'), time = node.querySelector('.o-profile-reply-time');
+        [title, excerpt, badge, time].forEach(element => { if (element) ignored.add(element); });
+        return [{ key: key(), kind: 'reply-card', title: text(title), href: target.href, excerpt: text(excerpt), excerptHref: href(excerpt?.getAttribute('href'), sourcePath)?.href, badge: text(badge) || undefined, time: text(time) || undefined, timeDetail: time?.getAttribute('title') || time?.getAttribute('datetime') || undefined, children: Array.from(node.childNodes).flatMap(child => walk(child, reveal)) }];
+      }
+    }
+    if (node.matches('.o-pagination')) {
+      const candidates = Array.from(node.querySelectorAll('a[href],[aria-current],[aria-disabled],.o-pager-m-btn,.o-pager-m-num,.o-pager-m-ellipsis'));
+      const controls = candidates.filter(element => !candidates.some(parent => parent !== element && parent.contains(element)));
+      const items: AppNavigationItem[] = controls.flatMap(element => {
+        const link = element.matches('a[href]') ? element : element.querySelector('a[href]');
+        const visibleLabel = runs(element, sourcePath).map(run => run.text).join('').replace(/\s+/g, ' ').trim();
+        const sourceLabel = [visibleLabel, element.getAttribute('aria-label'), link?.getAttribute('aria-label'), element.getAttribute('title'), link?.getAttribute('title')].map(value => value?.trim() || '').find(value => /[^‹«←›»→<>\s]/.test(value)) || '';
+        const rel = link?.getAttribute('rel')?.split(/\s+/) || [];
+        const direction = rel.includes('prev') || /上一页|上页/.test(sourceLabel) ? 'previous' : rel.includes('next') || /下一页|下页/.test(sourceLabel) ? 'next' : undefined;
+        const label = sourceLabel || (direction === 'previous' ? '上一页' : direction === 'next' ? '下一页' : visibleLabel);
+        if (!label) return [];
+        const disabled = Boolean(element.closest('[aria-disabled="true"],.is-disabled,.disabled'));
+        const current = element.getAttribute('aria-current') === 'page' || element.classList.contains('is-current') || element.classList.contains('active');
+        const target = href(link?.getAttribute('href'), sourcePath);
+        return [{ label, href: target?.href, current, disabled, direction }];
+      });
+      if (items.length && !controls.some(containsControls)) {
+        controls.forEach(element => ignored.add(element));
+        const children = Array.from(node.childNodes).flatMap(child => walk(child, reveal));
+        const label = node.getAttribute('aria-label') || '分页';
+        if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/user' && profilePagination?.label === label) {
+          const signature = (item: AppNavigationItem) => JSON.stringify([item.direction || item.label.replace(/[‹«←›»→\s]/g, ''), item.current ? 'current' : item.disabled ? 'disabled' : item.href || 'display']);
+          const existing = new Set(profilePagination.items.map(signature));
+          for (const item of items) if (!existing.has(signature(item))) { profilePagination.items.push(item); existing.add(signature(item)); }
+          profilePagination.children.push(...children);
+          return [];
+        }
+        const result: Extract<AppPageNode, { kind: 'navigation' }> = { key: key(), kind: 'navigation', variant: 'pagination', label, items, children };
+        if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/user') profilePagination = result;
+        return [result];
+      }
+    }
     if (node.matches('[data-calendar-month],[data-checkin-calendar][data-calendar-lazy]')) {
       const month = node.getAttribute('data-calendar-month') || node.getAttribute('data-calendar-lazy') || '';
       if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month) || !csrfValid(secret.csrf)) return [{ key: key(), kind: 'unavailable', label: '签到日历', reason: '日历月份或校验上下文缺失，请刷新签到数据。' }];
@@ -280,6 +424,7 @@ export function parseAppPage(html: string, path: string): AppPageData {
       const clean = DOMPurify.sanitize(node.outerHTML, { USE_PROFILES: { svg: true }, FORBID_TAGS: ['script', 'foreignObject', 'animate', 'set'], FORBID_ATTR: ['style'] });
       return clean ? [{ key: key(), kind: 'image', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(clean), alt: node.getAttribute('aria-label') || '装扮预览', small: true }] : [];
     }
+    if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/user' && node.matches('.o-flw-summary-bar') && !containsControls(node) && Array.from(node.querySelectorAll('*')).every(child => child.matches('span,strong,b,em,i,small,a,br,code,time,mark,s,del,u,sub,sup,abbr'))) return [{ key: key(), kind: 'text', runs: runs(node, sourcePath), anchor }];
     if (/^H[1-6]$/.test(node.tagName)) return [{ key: key(), kind: 'heading', runs: runs(node, sourcePath), level: Number(node.tagName[1]), anchor }];
     if (node.matches('p,pre,blockquote,dt,dd')) return [{ key: key(), kind: 'text', runs: runs(node, sourcePath, node.tagName === 'PRE' ? { code: true } : {}), anchor }, ...Array.from(node.querySelectorAll('img,button,select[data-feedback-status-select]')).flatMap((child) => walk(child, reveal))];
     if (node.tagName === 'TABLE') return [{ key: key(), kind: 'table', rows: Array.from(node.querySelectorAll('tr')).map((row) => Array.from(row.querySelectorAll('th,td')).map((cell) => runs(cell, sourcePath))) }];
@@ -287,11 +432,37 @@ export function parseAppPage(html: string, path: string): AppPageData {
     if (node.matches('input,select,textarea,summary')) return [];
     const children = Array.from(node.childNodes).flatMap((child) => walk(child, reveal));
     if (!children.length) return [];
+    if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/user' && node.matches('section.o-pf-content') && !anchor && node.getAttributeNames().every(name => name === 'class') && Array.from(node.classList).every(name => ['panel', 'o-pf-content'].includes(name))) return children;
     if (node.matches('ul,ol')) return [{ key: key(), kind: 'list', children, anchor }];
     if (node.matches('li,article,section,.panel,.w-card,.o-ranks-card,.o-event-hero,.o-pf-hero')) return [{ key: key(), kind: 'group', children, anchor }];
     return children;
   }
   page.nodes = Array.from(main.childNodes).flatMap((node) => walk(node));
+  if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/user') {
+    const targetKey = (target: string) => { const url = new URL(target, FORUM_ORIGIN); url.searchParams.sort(); return url.href; };
+    const statistics = new Map<string, AppNavigationItem[]>();
+    const collect = (nodes: AppPageNode[]) => {
+      for (const node of nodes) {
+        if (node.kind === 'navigation' && node.variant === 'statistics') for (const item of node.items) if (item.href) { const target = targetKey(item.href); statistics.set(target, [...(statistics.get(target) || []), item]); }
+        if ('children' in node) collect(node.children);
+        else if (node.kind === 'tabs') node.tabs.forEach(tab => collect(tab.children));
+        if (node.kind === 'metric-list') node.entries.forEach(entry => collect(entry.children));
+      }
+    };
+    collect(page.nodes);
+    const compact = (nodes: AppPageNode[]): AppPageNode[] => nodes.flatMap(node => {
+      const current = node.kind === 'metric-list' ? { ...node, entries: node.entries.map(entry => ({ ...entry, children: compact(entry.children) })), children: compact(node.children) } : 'children' in node ? { ...node, children: compact(node.children) } : node.kind === 'tabs' ? { ...node, tabs: node.tabs.map(tab => ({ ...tab, children: compact(tab.children) })) } : node;
+      if (current.kind !== 'navigation' || current.variant !== 'profile-tabs') return [current];
+      const items = current.items.filter(item => {
+        const represented = item.href ? statistics.get(targetKey(item.href))?.find(stat => Boolean(stat.disabled) === Boolean(item.disabled)) : undefined;
+        if (!represented) return true;
+        if (item.current) represented.current = true;
+        return false;
+      });
+      return items.length ? [{ ...current, items }] : current.children;
+    });
+    page.nodes = compact(page.nodes);
+  }
   if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/register' && page.forms.some((form) => form.reason?.includes('专用确认流程'))) page.nodes.unshift({ key: 'app-registration-entry', kind: 'link', label: '进入 App 注册与申请查询', href: sourcePath });
   if (page.nodes.length) page.status = 'ready';
   else page.issues.push('正文格式暂未识别，刷新后仍无内容时请反馈当前入口。');
@@ -442,7 +613,7 @@ export async function loadAppPageCalendar(page: AppPageData, calendarKey: string
       secret.forms.set(key, { ...descriptor, buttons }); return model;
     });
     childSecret.calendars.forEach((value, key) => secret.calendars.set(key, value));
-    const remap = (node: AppPageNode): AppPageNode => node.kind === 'form' ? { ...node, formKey: formMap.get(node.formKey)! } : node.kind === 'group' || node.kind === 'list' || node.kind === 'details' ? { ...node, children: node.children.map(remap) } : node.kind === 'tabs' ? { ...node, tabs: node.tabs.map((tab) => ({ ...tab, children: tab.children.map(remap) })) } : node;
+    const remap = (node: AppPageNode): AppPageNode => node.kind === 'form' ? { ...node, formKey: formMap.get(node.formKey)! } : node.kind === 'metric-list' ? { ...node, entries: node.entries.map(entry => ({ ...entry, children: entry.children.map(remap) })), children: node.children.map(remap) } : 'children' in node ? { ...node, children: node.children.map(remap) } : node.kind === 'tabs' ? { ...node, tabs: node.tabs.map((tab) => ({ ...tab, children: tab.children.map(remap) })) } : node;
     return { nodes: parsed.nodes.map(remap), forms };
   }, 15000);
 }

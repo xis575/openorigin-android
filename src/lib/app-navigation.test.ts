@@ -11,11 +11,15 @@ describe('论坛真实按钮 href 映射到 App 目的地', () => {
     account: { kind: 'page', path: '/account' }, wardrobe: { kind: 'page', path: '/wardrobe' },
     appeal: { kind: 'page', path: '/appeal' }, invites: { kind: 'page', path: '/account?view=invites' },
     letters: { kind: 'inbox', inbox: 'letters' }, staff: { kind: 'inbox', inbox: 'staff' },
-    feedback: { kind: 'page', path: '/#home-feedback' }, treasure: { kind: 'home' }, fullSite: { kind: 'home' },
+    feedback: { kind: 'page', path: '/#home-feedback' }, treasure: { kind: 'page', path: '/__openorigin_app__/treasure' }, fullSite: { kind: 'home' },
   };
 
   it.each(Object.entries(forumRoutes))('静态入口 %s 保持内部映射', (key, href) => {
     expect(resolveAppDestination(href)).toEqual(routes[key as keyof typeof forumRoutes]);
+  });
+
+  it.each(['/ai-news', '/ai-news?cat=model&q=OpenAI&page=2', '/__openorigin_app__/treasure', '/__openorigin_app__/language'])('新增社区功能复用内容页历史：%s', path => {
+    expect(resolveAppDestination(path)).toEqual({ kind: 'page', path });
   });
 
   it.each(knownSections)('板块 $name / $id 使用 App 帖子列表', section => {

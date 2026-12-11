@@ -8,10 +8,16 @@ export interface Post {
   authorLevel?: string; cover?: string;
   authorUrl?: string; tagLinks?: Array<{ name: string; href: string }>;
 }
+export interface TreasureItem {
+  rank?: number; name: string; extension?: string; topicTitle?: string; topicPath: string;
+  downloads?: number; downloadLabel?: string; accessNotice?: string;
+}
+export interface TreasureData { title?: string; periodLabel?: string; items: TreasureItem[] }
 export interface HomeData {
   sections: Section[]; latest: Post[]; announcements: string[];
   events: Array<{ title: string; href: string }>;
   user: { name: string; avatar?: string; profileUrl: string; level?: string } | null;
+  treasure?: TreasureData;
 }
 export interface PostPage { posts: Post[]; hasNext: boolean; nextUrl?: string }
 export interface ForumSearch { author?: string; level?: string; attach?: '1' | '0'; scope?: 'topics' | 'all' }
@@ -22,7 +28,7 @@ export const forumRoutes = {
   events: '/events', ranks: '/?view=ranks', about: '/about', footprints: '/account',
   account: '/account', wardrobe: '/wardrobe', appeal: '/appeal',
   invites: '/account?view=invites', letters: '/notice?view=letters', staff: '/notice?view=staff',
-  feedback: '/#home-feedback', treasure: '/', fullSite: '/',
+  feedback: '/#home-feedback', treasure: '/__openorigin_app__/treasure', fullSite: '/',
 };
 
 export const knownSections: Section[] = [
@@ -86,6 +92,42 @@ function boardPostCount(card: Element): number | undefined {
   return undefined;
 }
 
+function parseTreasure(doc: Document): TreasureData | undefined {
+  const root = doc.querySelector('[data-treasure]');
+  const list = root?.querySelector('.o-treasure-list');
+  if (!root || !list) return undefined;
+  const rows = Array.from(list.querySelectorAll(':scope > li'));
+  const items = rows.flatMap((row): TreasureItem[] => {
+    const link = row.querySelector<HTMLAnchorElement>('a.o-treasure-item[href]');
+    const topicPath = localPath(link?.getAttribute('href') || null);
+    const name = selectText(row, '.o-treasure-name');
+    if (!topicPath || !name) return [];
+    const url = new URL(topicPath, FORUM_ORIGIN);
+    if (url.pathname !== '/msg' || !/^[1-9]\d*$/.test(url.searchParams.get('id') || '')) return [];
+    const rankText = selectText(row, '.o-treasure-no');
+    const rank = /^\d+$/.test(rankText) ? Number(rankText) : undefined;
+    const detail = selectText(row, '.o-treasure-dl');
+    const count = detail.match(/^([\d,，]+)\s*次(?=$|\s|[·•|｜])/);
+    const downloads = count && /^(?:\d+|\d{1,3}(?:[,，]\d{3})+)$/.test(count[1]) ? Number(count[1].replaceAll(',', '').replaceAll('，', '')) : undefined;
+    const hasCount = downloads !== undefined && Number.isSafeInteger(downloads) && downloads >= 0;
+    const accessNotice = hasCount ? detail.slice(count![0].length).replace(/^[\s·•|｜]+/, '') : detail;
+    return [{
+      name, topicPath,
+      ...(rank !== undefined && Number.isSafeInteger(rank) && rank > 0 ? { rank } : {}),
+      ...(selectText(row, '.o-treasure-ext') ? { extension: selectText(row, '.o-treasure-ext') } : {}),
+      ...(selectText(row, '.o-treasure-topic') ? { topicTitle: selectText(row, '.o-treasure-topic') } : {}),
+      ...(hasCount ? { downloads, downloadLabel: count![0].trim() } : {}),
+      ...(accessNotice ? { accessNotice } : {}),
+    }];
+  });
+  if (rows.length && !items.length) return undefined;
+  return {
+    ...(selectText(root, '.o-treasure-head strong') ? { title: selectText(root, '.o-treasure-head strong') } : {}),
+    ...(selectText(root, '.o-treasure-head span') ? { periodLabel: selectText(root, '.o-treasure-head span') } : {}),
+    items,
+  };
+}
+
 export function parseHome(html: string): HomeData {
   const doc = parseDocument(html);
   const sections = Array.from(doc.querySelectorAll<HTMLAnchorElement>('.o-board-card')).flatMap(el => {
@@ -128,6 +170,7 @@ export function parseHome(html: string): HomeData {
       return href && title ? [{ title, href }] : [];
     }),
     user: loggedIn && profileUrl && name ? { name, profileUrl, avatar: safeImage(account?.querySelector('img')?.getAttribute('src') || null), level: selectText(account!, '.o-level, .o-account-level') || undefined } : null,
+    treasure: parseTreasure(doc),
   };
 }
 

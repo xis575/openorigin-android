@@ -22,7 +22,22 @@ openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 A
 
 论坛功能使用 App 界面承接。系统文件选择、分享和 APK 安装使用 Android 自带界面；帖子中的站外引用提供复制链接操作。
 
-## 1.4.1 维护更新
+## 1.4.3 界面与功能更新
+
+个人主页统计明确标注获投 O币、浏览、点赞、回复；阅读、标签、回复与分页提供清楚的控件。新增页面更多菜单、AI 新闻分类/搜索/分页/跳页/详情、秘籍热门附件排行与本地筛选、12 种固定界面语言。关于页显示安装构建号，便于核对版本。
+
+本版为 **1.4.3 / versionCode 10**，同正式签名。619 项回归、320 项主要离线界面检查及签名包资源校验通过；最终设备安装、真实账号写入和现代 Android 真机尚未实测，完整边界见[验收记录](docs/VERIFICATION.md)。
+
+<table><tr>
+  <td align="center"><img src="docs/screenshots/v1.4.3/01-profile-labeled-statistics.png" width="210" alt="获投O币、浏览、点赞、回复均有名称"><br>有名统计卡</td>
+  <td align="center"><img src="docs/screenshots/v1.4.3/02-profile-dark-buttons.png" width="210" alt="深色个人主页与明确入口"><br>深色个人主页</td>
+  <td align="center"><img src="docs/screenshots/v1.4.3/03-ai-news-categories-search.png" width="210" alt="AI新闻分类与搜索"><br>AI 新闻</td>
+  <td align="center"><img src="docs/screenshots/v1.4.3/04-ai-news-reader-dark.png" width="210" alt="新闻深色阅读与原文切换"><br>新闻阅读</td>
+</tr></table>
+
+以上为 1.4.3 界面预览，使用论坛公开内容快照在本地浏览器生成，并非手机实拍；内容与计数以论坛实时数据为准。
+
+## 1.4.1 维护更新（历史）
 
 本轮修复“更多讨论”加载、跨页引用回复、高级搜索条件及系统返回，并完善换账号后的草稿隔离、重复提交与迟到响应处理。消息页保留有效刷新入口，减少重复按钮。同账号临时重新登录仍保留未发表输入。
 
