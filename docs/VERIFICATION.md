@@ -1,5 +1,13 @@
 # 更新验收记录
 
+## 1.4.3 正式发布结果与实际验证边界
+
+- [正式Release](https://github.com/xis575/openorigin-android/releases/tag/v1.4.3)已发布，目标源码`6f1df5cde443c89c79649345e5d3b285a5b5adec`；[源码CI](https://github.com/xis575/openorigin-android/actions/runs/48809274579)和[发布工作流](https://github.com/xis575/openorigin-android/actions/runs/48810161960)均成功。源码含619项回归的既定业务改动；本次发布仅补说明与公开截图。
+- 实际GET核对GitHub latest返回v1.4.3、draft=false、prerelease=false，唯一APK`openorigin-1.4.3-release.apk`为520773字节，digest为`sha256:8820a25ec6a59adeb450ec93a08863a5936e1ddcf5b263d4ecc97c11f03b4af4`；实际下载APK重算及校验文件一致。
+- 现有`checkForAppUpdate`使用该实际响应进行本地回放，桥接版本1.4.1/code8、1.4.2/code9得到update，1.4.3/code10得到current；APK名称/大小/SHA均匹配，3/3通过，临时Vite服务关闭。桥接与HTTP回放属于模拟，独立真实下载属于网络验证，两者没有替代原生下载和安装实测。
+- [原帖1067](https://openorigin.link/msg?id=1067)已经保存，简介和本次说明可见、下载链接正确，4张新图在预览及实际帖子中均完成加载，6张旧图及历史说明保留。新图托管在GitHub固定源码提交，正文注明本地浏览器生成的公开内容快照。没有新发帖子、留言或执行其它账号互动。
+- 最终1.4.3仍未进行设备安装、原生系统覆盖升级、现代Android/品牌真机和真实账号业务写入。发布是已完成状态，设备测试仍是未完成状态。
+
 ## 1.4.3 正式发布准备与线上核验范围
 
 本轮公开目标为1.4.3/code10，正式APK与前轮本地候选同一二进制：520773字节，SHA-256 `8820a25ec6a59adeb450ec93a08863a5936e1ddcf5b263d4ecc97c11f03b4af4`。签名、包名、版本递增、114源快照和5资源已再次只读复核，具体证据沿用下节。

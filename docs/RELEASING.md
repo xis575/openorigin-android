@@ -2,6 +2,12 @@
 
 应用从 `release.config.json` 指定仓库的最新正式 GitHub Release 检查更新。仓库源码更新不会直接触发客户端下载；需要发布带 APK 的正式 Release。
 
+## 1.4.3 已正式发布
+
+[v1.4.3](https://github.com/xis575/openorigin-android/releases/tag/v1.4.3)为当前稳定正式版，`versionCode=10`。正式资产`openorigin-1.4.3-release.apk`与已验证本地候选完全相同：520773字节，SHA-256 `8820a25ec6a59adeb450ec93a08863a5936e1ddcf5b263d4ecc97c11f03b4af4`。GitHub latest和实际下载摘要已核对，App原有“设置 → 关于App → 检查更新”可获取本版。
+
+源码CI和发布工作流成功；实际latest元数据回放检查器确认1.4.1/1.4.2发现更新，1.4.3为current。论坛原帖已补本次说明和4张GitHub原图，6张旧图保留。设备覆盖安装未在本轮实测，详见[验收记录](VERIFICATION.md)。下方发布准备与暂停记录均为历史过程。
+
 ## 1.4.3 正式发布准备
 
 当前发布目标为1.4.3/code10：正式资产`openorigin-1.4.3-release.apk`与本地候选完全相同，520773字节，SHA-256 `8820a25ec6a59adeb450ec93a08863a5936e1ddcf5b263d4ecc97c11f03b4af4`。本轮已获得公开GitHub、应用内更新及论坛原帖更新指令；下方暂停记录为历史阶段。

@@ -1,5 +1,14 @@
 # 维护迭代记录
 
+## 2026-12-11：1.4.3 正式发布与原帖更新完成
+
+- `1.4.3/code10` 已作为[最新正式Release](https://github.com/xis575/openorigin-android/releases/tag/v1.4.3)发布。源码提交`6f1df5cde443c89c79649345e5d3b285a5b5adec`的[Source checks](https://github.com/xis575/openorigin-android/actions/runs/48809274579)通过；隔离发布分支`publish/v1.4.3`的[上传工作流](https://github.com/xis575/openorigin-android/actions/runs/48810161960)成功，tag指向上述源码提交，主分支不存放APK。
+- 正式资产`openorigin-1.4.3-release.apk`为520773字节，与本地候选相同。GitHub latest非草稿、非预发布且仅一个通用APK；资产digest、实际下载重算SHA及独立校验文件一致：`8820a25ec6a59adeb450ec93a08863a5936e1ddcf5b263d4ecc97c11f03b4af4`。
+- 使用真实latest响应的本地回放调用现有更新检查器，模拟安装1.4.1/1.4.2均发现1.4.3，安装1.4.3为current，3/3通过。此验证没有真实设备或原生安装器，不能视为覆盖安装实测。
+- [论坛原帖](https://openorigin.link/msg?id=1067)已一次保存修订：简介、1.4.3更新内容、正式下载地址、构建10说明及4张新图均可见；保留历史说明和6张旧图。新图引用GitHub固定提交原图，浏览器预览与保存后均核对4图naturalWidth/naturalHeight为正，未重新发帖/留言/点赞。
+- 图片直传因Chrome扩展文件访问权限失败，系统窗口保持最小化；最终通过GitHub原图链接完整展示，未更改扩展权限或系统设置。新图明确注明本地浏览器/公开内容快照预览，并非手机实拍。
+- 本轮未启动模拟器、清除数据或安装APK。此前状态栏/账号/资料语义及新闻/秘籍/语言改动均纳入本次正式版；设备安装、现代Android真机与真实账号写入仍为后续验证事项。当前发布暂停已解除，历史候选及可逆补丁继续保留。
+
 ## 2026-12-11：1.4.3 正式发布准备
 
 - 本轮改为公开发布1.4.3/code10，包含Github正式Release及应用内更新，并在原帖1067追加更新说明和4张新界面图，保留原文与6张旧图。此前暂停发布的记录属于历史阶段。
