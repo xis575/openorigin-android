@@ -167,10 +167,10 @@ export default function AboutApp({ onBack }: { onBack: () => void }) {
           {downloading && <><strong>正在下载更新</strong><progress aria-label="下载进度" max={100} value={percent} /><p>{total ? `${bytes(loaded)} / ${bytes(total)}` : loaded ? `已下载 ${bytes(loaded)}` : '等待下载进度…'}{percent !== undefined ? ` · ${percent}%` : ''}</p><p className="oo-about-help">可以离开此页，下载会继续。下载完成后需要手动安装。</p><button type="button" className="oo-about-secondary" disabled={Boolean(command) || !bridge?.cancelAppUpdate} onClick={() => nativeCommand('cancel')}><X size={17} />取消下载</button></>}
           {nativeState.state === 'ready' && <><strong><FileCheck2 size={19} />安装包已准备好</strong><p>点击安装后，由安卓系统显示确认界面。</p></>}
           {nativeState.state === 'permission_required' && <><strong><ShieldCheck size={19} />需要允许安装更新</strong><p>安卓需要你允许此 App 安装应用。此权限只用于安装你手动下载的更新；设置完成返回后，再次点击安装。</p></>}
-          {nativeState.state === 'installing' && <><strong>请在系统界面确认安装</strong><p>安卓安装界面已打开。可以离开此页，按系统提示完成操作。</p></>}
+          {nativeState.state === 'installing' && <><strong>正在处理安装请求</strong><p>请按下方状态提示继续。安卓显示安装界面后，需要你确认安装。</p></>}
           {nativeState.state === 'cancelled' && <><strong>下载已取消</strong><p>可以重新检查版本，或再次手动下载。</p></>}
           {nativeState.state === 'error' && <><strong>更新操作未完成</strong><p>{nativeState.message || '请重新读取状态，或检查网络后重试。'}</p></>}
-          {nativeState.message && !['error', 'permission_required'].includes(nativeState.state) && <p className="oo-about-help">{nativeState.message}</p>}
+          {nativeState.message && nativeState.state !== 'error' && <p className="oo-about-help">{nativeState.message}</p>}
           {prepared && <><button type="button" className="oo-about-primary" disabled={Boolean(command) || !bridge?.installAppUpdate} onClick={() => nativeCommand('install')}><PackageCheck size={18} />{nativeState.state === 'permission_required' ? '打开安装权限设置' : '安装更新'}</button>{!bridge?.installAppUpdate && <p className="oo-about-help">安装更新需要在支持在线更新的安卓 App 中运行。</p>}</>}
           <button type="button" className="oo-about-inline oo-about-refresh-state" onClick={readNative}><RefreshCw size={15} />重新读取状态</button>
         </div>}

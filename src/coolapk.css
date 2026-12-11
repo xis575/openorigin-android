@@ -112,3 +112,7 @@
 .oo-cool-quick-direct { grid-template-columns: repeat(4,minmax(0,1fr)); height:74px; padding-bottom:8px; }
 .oo-feed-metric { display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:1;min-height:36px;color:var(--oo-secondary);font-size:12px; }
 
+.oo-profile-wallet { display:flex;align-items:center;gap:12px;width:100%;margin:0 0 14px;padding:16px;border:1px solid var(--oo-outline);border-radius:18px;background:var(--oo-surface);color:var(--oo-text);text-align:left; }
+.oo-profile-wallet-icon { width:44px;height:44px;border-radius:14px;background:var(--oo-primary-soft);color:var(--oo-primary-strong);display:grid;place-items:center;flex-shrink:0; }
+.oo-profile-wallet>span:nth-child(2) { display:flex;flex:1;min-width:0;flex-direction:column;gap:4px; }
+.oo-profile-wallet strong { font-size:15px;font-weight:600; }.oo-profile-wallet small { font-size:12px;color:var(--oo-secondary); }.oo-profile-wallet>svg { color:var(--oo-secondary); }

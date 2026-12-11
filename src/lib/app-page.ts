@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify';
 import { FORUM_ORIGIN, forumUrl } from './native';
+import { parseZipUnlockContexts, type ZipUnlockContext } from './coins';
 
 export interface AppRun { text: string; href?: string; external?: boolean; strong?: boolean; code?: boolean }
 export type AppPageNode =
@@ -12,6 +13,7 @@ export type AppPageNode =
   | { key: string; kind: 'form'; formKey: string }
   | { key: string; kind: 'discussion'; label: string; discussionKey: string }
   | { key: string; kind: 'calendar'; label: string; calendarKey: string }
+  | { key: string; kind: 'zip'; label: string; context: ZipUnlockContext }
   | { key: string; kind: 'unavailable'; label: string; reason: string };
 export interface AppPageField {
   name: string; label: string; type: string; initial: string | boolean | string[];
@@ -154,6 +156,7 @@ export function parseAppPage(html: string, path: string): AppPageData {
   const page: AppPageData = { status: 'unsupported', sourcePath, title: text(doc.querySelector('h1')) || doc.title.split('·')[0].trim() || '社区', nodes: [], forms: [], issues: [] };
   const secret: PageSecret = { csrf: doc.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content || '', forms: new Map(), discussions: new Map(), calendars: new Map(), busy: false, stale: new Set(), retryAt: 0, sequence: 0 };
   secrets.set(page, secret);
+  const zipUnlocks = parseZipUnlockContexts(html, sourcePath);
   const registrationQuery = new URL(sourcePath, FORUM_ORIGIN).pathname === '/register' && doc.querySelector('form.o-application-query[data-auth-form][action="/actions/login"]');
   if (!registrationQuery && (doc.body.dataset.page === 'login' || doc.querySelector('form[data-auth-form][action="/actions/login"]'))) return { ...page, status: 'login_required' };
   if (doc.querySelector('#challenge-form,#challenge-running') || /Just a moment/i.test(doc.title)) { page.issues.push('当前请求需要重新完成站点访问校验，尚未取得可用页面数据。'); return page; }
@@ -260,6 +263,11 @@ export function parseAppPage(html: string, path: string): AppPageData {
     if (node.tagName === 'A') {
       const link = href(node.getAttribute('href'), sourcePath), label = text(node) || node.getAttribute('aria-label') || node.getAttribute('title');
       if (!link || !label) return [];
+      if (node.hasAttribute('data-ob-zip-dl')) {
+        const context = zipUnlocks.find(item => item.href === link.href);
+        if (context) return [{ key: key(), kind: 'zip', label, context }];
+        return [{ key: key(), kind: 'unavailable', label, reason: '附件费用未能确认，请刷新附件信息后重试。' }];
+      }
       const url = new URL(link.href, FORUM_ORIGIN);
       return [{ key: key(), kind: 'link', label, ...link, download: node.hasAttribute('download') || node.hasAttribute('data-download-ready') || (url.pathname === '/attachment' && url.searchParams.get('dl') === '1'), filename: node.getAttribute('download') || undefined }];
     }

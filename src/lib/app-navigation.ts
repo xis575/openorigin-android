@@ -7,7 +7,7 @@ export type AppDestination =
   | { kind: 'register' | 'reader' | 'editor' | 'page' | 'thread'; path: string }
   | { kind: 'inbox'; inbox: MessageKind }
   | { kind: 'feed'; path: string }
-  | { kind: 'local'; screen: 'settings' | 'tools' | 'about' };
+  | { kind: 'local'; screen: 'settings' | 'tools' | 'about' | 'wallet' };
 
 export function resolveAppDestination(value: string, mode?: string): AppDestination {
   const url = new URL(forumUrl(value));
@@ -15,6 +15,7 @@ export function resolveAppDestination(value: string, mode?: string): AppDestinat
   if (url.pathname === '/__openorigin_app__/settings') return { kind: 'local', screen: 'settings' };
   if (url.pathname === '/__openorigin_app__/tools') return { kind: 'local', screen: 'tools' };
   if (url.pathname === '/__openorigin_app__/about') return { kind: 'local', screen: 'about' };
+  if (url.pathname === '/account' && url.searchParams.get('view') === 'wallet') return { kind: 'local', screen: 'wallet' };
   if (mode === 'page') return { kind: 'page', path };
   if (url.pathname === '/login') return { kind: 'login' };
   if (url.pathname === '/register') return { kind: 'register', path };

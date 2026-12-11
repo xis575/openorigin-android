@@ -120,6 +120,7 @@ public final class MainActivity extends Activity {
     private BlobTransfer activeBlob;
     private String pendingAppPath;
     private boolean appRouterReady;
+    private boolean hostResumed;
     private boolean appNavigationInFlight;
     private boolean appNavigationRetryRequested;
     private Runnable unregisterSystemBack;
@@ -397,6 +398,9 @@ public final class MainActivity extends Activity {
     }
 
     private final class MainClient extends WebViewClient {
+        @Override public void onPageFinished(WebView view, String url) {
+            if (isLocalAsset(Uri.parse(url))) notifyMainResume();
+        }
         @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
             ++mainDocumentGeneration;
             appRouterReady = false;
@@ -654,6 +658,7 @@ public final class MainActivity extends Activity {
         detailPanel.animate().cancel();
         detailClosing = false;
         detailVisible = true;
+        notifyMainResume();
         detailPanel.setVisibility(View.VISIBLE);
         detailPanel.bringToFront();
         detailPanel.setAlpha(entering ? 0f : 1f);
@@ -682,7 +687,12 @@ public final class MainActivity extends Activity {
                     notifyMainResume();
                 }).start();
     }
-    private void notifyMainResume() { mainWebView.evaluateJavascript("window.dispatchEvent(new Event('openorigin:resume'))", null); }
+    private void notifyMainResume() {
+        if (mainWebView == null || isDestroyed()) return;
+        boolean active = hostResumed && !detailVisible;
+        String event = active ? "openorigin:resume" : "openorigin:pause";
+        mainWebView.evaluateJavascript("window.__openoriginNativeActive=" + active + ";window.dispatchEvent(new Event('" + event + "'))", null);
+    }
     private void navigateBack() {
         if (fullScreenVideo != null) { hideVideo(); return; }
         if (detailVisible) {
@@ -1089,8 +1099,15 @@ public final class MainActivity extends Activity {
     private void handleIntent(Intent intent) {
         if (intent != null && intent.getData() != null && isDownloadUrl(intent.getData().toString())) queueAppPath(intent.getData().toString());
     }
-    @Override protected void onPause() { if (appUpdater != null) appUpdater.onHostPause(); CookieManager.getInstance().flush(); super.onPause(); }
-    @Override protected void onResume() { super.onResume(); if (appUpdater != null) appUpdater.onHostResume(); }
+    @Override protected void onPause() {
+        hostResumed = false;
+        if (mainWebView != null) mainWebView.evaluateJavascript("window.__openoriginNativeActive=false;window.dispatchEvent(new Event('openorigin:pause'))", null);
+        if (appUpdater != null) appUpdater.onHostPause(); CookieManager.getInstance().flush(); super.onPause();
+    }
+    @Override protected void onResume() {
+        super.onResume(); hostResumed = true; if (appUpdater != null) appUpdater.onHostResume();
+        if (mainWebView != null) notifyMainResume();
+    }
     @Override protected void onDestroy() {
         if (unregisterSystemBack != null) { unregisterSystemBack.run(); unregisterSystemBack = null; }
         if (appUpdater != null) { appUpdater.release(updateListener); appUpdater = null; }

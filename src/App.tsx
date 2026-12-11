@@ -21,6 +21,8 @@ import ForumPage from './components/ForumPage';
 import PostEditor from './components/PostEditor';
 import AppPanels, { ContentLinkSheet } from './components/AppPanels';
 import AboutApp from './components/AboutApp';
+import WalletPage from './components/WalletPage';
+import { useForumActivity } from './lib/use-activity';
 
 type Tab = 'home' | 'categories' | 'messages' | 'profile';
 type Appearance = 'system' | 'light' | 'dark';
@@ -123,7 +125,7 @@ export default function App() {
   const [threadPath, setThreadPath] = useState<string | null>(() => typeof history.state?.ooThread === 'string' ? history.state.ooThread : null);
   const [pagePath, setPagePath] = useState<string | null>(() => history.state?.ooPage || null);
   const [editorPath, setEditorPath] = useState<string | null>(() => history.state?.ooEditor || null);
-  const [localScreen, setLocalScreen] = useState<'settings' | 'tools' | 'about' | null>(() => history.state?.ooLocal || null);
+  const [localScreen, setLocalScreen] = useState<'settings' | 'tools' | 'about' | 'wallet' | null>(() => history.state?.ooLocal || null);
   const [closingScreen, setClosingScreen] = useState<Screen | null>(null);
   const [notification, setNotification] = useState('');
   const [contentLink, setContentLink] = useState<string | null>(null);
@@ -140,6 +142,7 @@ export default function App() {
   const sections = home?.sections ?? [];
   const section = sections.find((item) => item.id === selectedSection);
   const user = home?.user;
+  useForumActivity(user?.profileUrl);
   const showingCategoryPosts = tab === 'categories' && selectedSection !== undefined;
   const showingFeed = tab === 'home' || showingCategoryPosts;
   const displayedPosts = posts;
@@ -260,7 +263,7 @@ export default function App() {
       setThreadPath(typeof history.state?.ooThread === 'string' ? history.state.ooThread : null);
       setPagePath(typeof history.state?.ooPage === 'string' ? history.state.ooPage : null);
       setEditorPath(typeof history.state?.ooEditor === 'string' ? history.state.ooEditor : null);
-      setLocalScreen(['settings', 'tools', 'about'].includes(history.state?.ooLocal) ? history.state.ooLocal : null);
+      setLocalScreen(['settings', 'tools', 'about', 'wallet'].includes(history.state?.ooLocal) ? history.state.ooLocal : null);
       setFirstPagePath(typeof history.state?.ooFirstPage === 'string' ? history.state.ooFirstPage : undefined);
       setContentLink(null);
       const next = currentNavigation();
@@ -567,7 +570,7 @@ export default function App() {
         {threadPath && <div className={`oo-screen-enter${closingScreen === 'thread' ? ' is-closing' : ''}`} inert={authOpen || Boolean(registrationPath)} aria-hidden={authOpen || Boolean(registrationPath)}><MessageThread path={threadPath} user={user ?? null} active={!authOpen && !registrationPath && !contentLink} onBack={() => closeScreen('thread')} onLogin={() => requestLogin(undefined, true)} onOpenFull={openAppPage} /></div>}
         {pagePath && <div className={`oo-screen-enter${closingScreen === 'page' ? ' is-closing' : ''}`} inert={authOpen || Boolean(registrationPath || contentLink)} aria-hidden={authOpen || Boolean(registrationPath || contentLink)}><ForumPage key={pagePath} path={pagePath} user={user ?? null} active={!authOpen && !registrationPath && !contentLink} onBack={() => closeScreen('page')} onLogin={() => requestLogin(undefined, true)} onNavigate={openContent} onDownload={downloadForumFile} /></div>}
         {editorPath && <div className={`oo-screen-enter${closingScreen === 'editor' ? ' is-closing' : ''}`} inert={authOpen || Boolean(registrationPath || contentLink)} aria-hidden={authOpen || Boolean(registrationPath || contentLink)}><PostEditor key={editorPath} path={editorPath} user={user ?? null} active={!authOpen && !registrationPath && !contentLink} onBack={() => closeScreen('editor')} onLogin={() => requestLogin(undefined, true)} onNavigate={openContent} /></div>}
-        {localScreen && <div className={`oo-screen-enter${closingScreen === 'local' ? ' is-closing' : ''}`} inert={authOpen || Boolean(registrationPath)} aria-hidden={authOpen || Boolean(registrationPath)}>{localScreen === 'about' ? <AboutApp onBack={() => closeScreen('local')} /> : <AppPanels screen={localScreen} user={user ?? null} appearance={appearance} onAppearance={setAppearance} onBack={() => closeScreen('local')} onNavigate={openContent} />}</div>}
+        {localScreen && <div className={`oo-screen-enter${closingScreen === 'local' ? ' is-closing' : ''}`} inert={authOpen || Boolean(registrationPath)} aria-hidden={authOpen || Boolean(registrationPath)}>{localScreen === 'about' ? <AboutApp onBack={() => closeScreen('local')} /> : localScreen === 'wallet' ? <WalletPage user={user ?? null} active={!authOpen && !registrationPath && !contentLink} onBack={() => closeScreen('local')} onLogin={() => requestLogin(undefined, true)} onNavigate={openContent} /> : <AppPanels screen={localScreen} user={user ?? null} appearance={appearance} onAppearance={setAppearance} onBack={() => closeScreen('local')} onNavigate={openContent} />}</div>}
         {registrationPath && <div className={`oo-screen-enter oo-registration-screen${closingScreen === 'registration' ? ' is-closing' : ''}`}><RegistrationPanel key={registrationPath} path={registrationPath} onBack={() => closeScreen('registration')} onLogin={registrationLogin} onSuccess={registrationSuccess} onOpen={openAppPage} /></div>}
         {authOpen && <div className={`oo-screen-enter oo-auth-screen${closingScreen === 'auth' ? ' is-closing' : ''}`}><AuthPanel onSuccess={finishLogin} onClose={() => closeScreen('auth')} /></div>}
 

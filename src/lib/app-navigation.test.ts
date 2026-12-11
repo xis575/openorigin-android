@@ -84,6 +84,10 @@ describe('论坛真实按钮 href 映射到 App 目的地', () => {
     expect(resolveAppDestination(`/__openorigin_app__/${screen}`)).toEqual({ kind: 'local', screen });
     expect(resolveAppDestination(`/__openorigin_app__/${screen}`, 'page')).toEqual({ kind: 'local', screen });
   });
+  it.each(['/account?view=wallet', '/account?view=wallet#ob-ledger-history', 'https://openorigin.link/account?view=wallet'])('钱包链接始终打开 App 钱包：%s', path => {
+    expect(resolveAppDestination(path)).toEqual({ kind: 'local', screen: 'wallet' });
+    expect(resolveAppDestination(path, 'page')).toEqual({ kind: 'local', screen: 'wallet' });
+  });
 });
 
 describe('App 路由只接收论坛同源 URL', () => {

@@ -1,5 +1,7 @@
 import DOMPurify from 'dompurify';
 import { FORUM_ORIGIN, forumUrl } from './native';
+import { parseTopicActionContext, type TopicActionContext } from './community-actions';
+import { parseCoinContext, parseZipUnlockContexts, type CoinContext, type ZipUnlockContext } from './coins';
 
 export interface ReaderTag { name: string; href: string }
 export interface ReaderAttachment { id: string; name: string; href: string; detail?: string; requiredLevel?: string }
@@ -15,6 +17,7 @@ export interface ReaderPost {
   gate?: { title: string; detail: string; loginRequired: boolean };
   replies: ReaderReply[]; repliesKnown: boolean; repliesNotice?: string; commentsNeedLogin: boolean;
   nextRepliesUrl?: string; attachments: ReaderAttachment[]; likes?: string;
+  actionContext?: TopicActionContext; coinContext?: CoinContext; zipUnlocks?: ZipUnlockContext[]; readingTopicId?: string;
 }
 
 const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim() || '';
@@ -162,6 +165,8 @@ export function parsePost(html: string, path: string): ReaderPost {
   const title = text(card?.querySelector('.o-post-header h1'));
   if (!card || !title) return result;
   result.title = title;
+  const readingId = doc.querySelector('[data-xp-reading]')?.getAttribute('data-xp-reading');
+  if (readingId === id) result.readingTopicId = id;
 
   const byline = card.querySelector('.o-op-byline-name a[href], .o-op-author-bar .o-topic-meta > a[href]');
   result.author = text(byline) || undefined;
@@ -248,7 +253,11 @@ export async function loadPost(path: string, signal?: AbortSignal): Promise<Read
     if (!response.headers.get('content-type')?.includes('text/html')) throw new Error('帖子内容暂未能读取。');
     const html = await response.text();
     if (html.length > 3_000_000) throw new Error('帖子内容较多，可以在应用内完整打开。');
-    return parsePost(html, sourcePath);
+    const post = parsePost(html, sourcePath);
+    post.actionContext = parseTopicActionContext(html, sourcePath);
+    post.coinContext = parseCoinContext(html, sourcePath);
+    post.zipUnlocks = parseZipUnlockContexts(html, sourcePath);
+    return post;
   } catch (error) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     if (controller.signal.aborted) throw new Error('帖子连接超时，请检查网络后重试。');

@@ -66,6 +66,17 @@ describe('应用版本与Release元数据', () => {
 });
 
 describe('APK选择与精确下载边界', () => {
+  it('APK大小与安卓原生256MiB上限一致，允许边界并拒绝大于上限的包', async () => {
+    const limit = 256 * 1024 * 1024;
+    fetchMock.mockResolvedValueOnce(json(release({ assets: [asset(filename, { size: limit })] })));
+    expect((await checkForAppUpdate()).release?.asset.size).toBe(limit);
+    fetchMock.mockResolvedValueOnce(json(release({ assets: [asset(filename, { size: limit + 1 })] })));
+    await expect(checkForAppUpdate()).rejects.toMatchObject({ code: 'no_apk', message: expect.stringContaining('256 MiB') });
+  });
+  it('优先包超出原生限制时仍能选择另一份合法通用APK', async () => {
+    fetchMock.mockResolvedValueOnce(json(release({ assets: [asset('openorigin-universal-release.apk', { size: 256 * 1024 * 1024 + 1 }), asset('openorigin-release.apk', { size: 123456 })] })));
+    expect((await checkForAppUpdate()).release?.asset.name).toBe('openorigin-release.apk');
+  });
   it('优先universal/release，不凭空选择专用ABI安装包', async () => {
     fetchMock.mockResolvedValueOnce(json(release({ assets: [asset('app-release.apk'), asset('openorigin-arm64-v8a-release.apk'), asset('openorigin-universal.apk'), asset()] })));
     expect((await checkForAppUpdate()).release?.asset.name).toBe(filename);

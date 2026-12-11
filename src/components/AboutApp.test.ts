@@ -61,6 +61,15 @@ describe('关于App、仓库与离线许可', () => {
 });
 
 describe('显式Native更新操作与状态恢复', () => {
+  it('重新校验阶段不宣称安装界面已打开，保留原生实际步骤', async () => {
+    const { emit } = native({ state: 'installing', message: '正在重新校验更新包…', currentVersion: APP_INFO.version });
+    await mount(); expect(host!.textContent).toContain('正在处理安装请求'); expect(host!.textContent).toContain('正在重新校验更新包…'); expect(host!.textContent).not.toContain('安装界面已打开');
+    await emit({ state: 'installing', message: '请在系统安装界面确认更新。', currentVersion: APP_INFO.version }); expect(host!.textContent).toContain('请在系统安装界面确认更新。');
+  });
+  it('权限设置无法打开时显示原生提供的手动设置指引', async () => {
+    const message = '请在系统的安装未知应用设置中允许 openorigin，返回后再点击安装。';
+    native({ state: 'permission_required', message, currentVersion: APP_INFO.version }); await mount(); expect(host!.textContent).toContain(message); expect(button('打开安装权限设置').disabled).toBe(false);
+  });
   it('只有点击下载才传入服务确认的URL、SHA256和大小；取消须等Native确认', async () => {
     const { bridge, emit } = native(); vi.mocked(checkForAppUpdate).mockResolvedValue(update); await mount(); await click('检查更新'); expect(bridge.downloadAppUpdate).not.toHaveBeenCalled();
     await click('下载更新'); expect(bridge.downloadAppUpdate).toHaveBeenCalledTimes(1); expect(bridge.downloadAppUpdate).toHaveBeenCalledWith(release.asset.url, release.asset.sha256, release.asset.size); expect(button('下载更新').disabled).toBe(true);

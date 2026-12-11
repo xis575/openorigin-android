@@ -16,6 +16,7 @@ export class AppUpdateError extends Error {
 }
 
 const MAX_API_BYTES = 1_048_576;
+const MAX_APK_BYTES = 256 * 1024 * 1024;
 const MAX_URL_LENGTH = 4096;
 const MAX_NOTES_LENGTH = 200_000;
 const CHECK_TIMEOUT_MS = 15000;
@@ -102,6 +103,7 @@ async function readJson(response: Response, signal: AbortSignal): Promise<unknow
 interface Candidate { name: string; url: string; size: number; digest: unknown; score: number }
 function selectAsset(assets: unknown[], repository: string[], tag: string): ReleaseUpdate['asset'] {
   const candidates: Candidate[] = [];
+  let oversized = false;
   const architecture = /(?:^|[._\s-])(?:arm(?:64(?:-?v8a)?|32|v[5-9][a-z0-9-]*|eabi(?:-v7a)?)?|aarch64|x86(?:[_-]64)?|x64|amd64|mips(?:64)?|riscv(?:64)?)(?=$|[._\s-])/i;
   for (const raw of assets) {
     const asset = record(raw);
@@ -110,12 +112,14 @@ function selectAsset(assets: unknown[], repository: string[], tag: string): Rele
     if (typeof asset.size !== 'number' || !Number.isSafeInteger(asset.size) || asset.size <= 0) continue;
     const url = exactGithubUrl(asset.browser_download_url, [...repository, 'releases', 'download', tag, asset.name]);
     if (!url) continue;
+    if (asset.size > MAX_APK_BYTES) { oversized = true; continue; }
     const universal = /(?:^|[._\s-])universal(?=$|[._\s-])/i.test(asset.name);
     const release = /(?:^|[._\s-])release(?=$|[._\s-])/i.test(asset.name);
     candidates.push({ name: asset.name, url, size: asset.size, digest: asset.digest, score: (universal ? 100 : 0) + (release ? 20 : 0) + (/^openorigin(?:[._\s-]|$)/i.test(asset.name) ? 5 : 0) });
   }
   candidates.sort((a, b) => b.score - a.score || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const selected = candidates[0];
+  if (!selected && oversized) throw new AppUpdateError('该正式版本的 APK 超过 256 MiB 更新上限，请等待维护者提供符合大小限制的安装包。', 'no_apk');
   if (!selected) throw new AppUpdateError('该正式版本没有可确认兼容的通用 APK。请等待维护者提供 universal 或未限定架构的安装包。', 'no_apk');
   let sha256: string | undefined;
   if (selected.digest !== undefined && selected.digest !== null) {

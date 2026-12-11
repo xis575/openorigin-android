@@ -5,8 +5,10 @@ import App from './App';
 import { loadHome, loadPosts, type HomeData } from './lib/forum';
 import { openForumPage } from './lib/native';
 import type { MessageKind } from './lib/messages';
+import { loadWallet, WalletError } from './lib/wallet';
 
 vi.mock('./lib/forum', async original => ({ ...await original<typeof import('./lib/forum')>(), loadHome: vi.fn(), loadPosts: vi.fn() }));
+vi.mock('./lib/wallet', async original => ({ ...await original<typeof import('./lib/wallet')>(), loadWallet: vi.fn() }));
 vi.mock('konsta/react', () => {
   const frame = ({ children }: { children?: ReactNode }) => createElement('div', null, children);
   return { App: frame, Page: frame, Navbar: frame, Searchbar: frame, Button: frame };
@@ -30,6 +32,7 @@ vi.mock('./components/ForumPage', () => ({ default: ({ path, onBack, onNavigate 
 vi.mock('./components/AboutApp', () => ({ default: ({ onBack }: { onBack: () => void }) => createElement('section', { 'aria-label': '关于 App' }, createElement('button', { 'aria-label': '返回', onClick: onBack }, '返回')) }));
 
 const fixture: HomeData = { sections: [], latest: [], announcements: [], events: [], user: null };
+const walletFixture = { balance: { label: '可用O币', value: '12' }, totals: [], earn: { title: '获取', description: '', rules: [] }, spend: { title: '使用', description: '', rules: [] }, entries: [] };
 let host: HTMLDivElement;
 let root: Root;
 
@@ -45,6 +48,8 @@ beforeEach(async () => {
   delete window.OpenOriginAndroid;
   vi.mocked(loadHome).mockResolvedValue(fixture);
   vi.mocked(loadPosts).mockResolvedValue({ posts: [], hasNext: false });
+  vi.mocked(loadWallet).mockReset();
+  vi.mocked(loadWallet).mockResolvedValue(walletFixture);
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   await act(async () => root.render(createElement(StrictMode, null, createElement(App))));
 });
@@ -95,6 +100,29 @@ async function back(method: 'toolbar' | 'android', label: string) {
 }
 
 describe('真实 App 页面历史：每次返回只退出一级', () => {
+  it.each(['profile', 'tools'] as const)('%s钱包入口：单次系统返回恢复真实父页面', async source => {
+    if (source === 'tools') await clickText('更多');
+    await clickText('O币钱包', panel(source === 'tools' ? '社区功能' : '个人中心'));
+    expect(location.hash).toBe('#wallet'); expect(panel('钱包').textContent).toContain('12');
+    await back('android', '钱包');
+    expect(location.hash).toBe(source === 'tools' ? '#tools' : '#profile');
+    expect(host.querySelector('[aria-label="钱包"]')).toBeNull();
+    expect(panel(source === 'tools' ? '社区功能' : '个人中心')).toBeDefined();
+    if (source === 'tools') { await back('android', '社区功能'); expect(location.hash).toBe('#profile'); }
+  });
+
+  it('钱包登录覆盖取消后回钱包，再一次返回直接回我的，不留下重复钱包历史', async () => {
+    vi.mocked(loadWallet).mockRejectedValue(new WalletError('请先登录', 'login_required'));
+    await clickText('O币钱包', panel('个人中心'));
+    await clickText('登录社区账号', panel('钱包'));
+    expect(location.hash).toBe('#login');
+    vi.mocked(loadWallet).mockResolvedValue(walletFixture);
+    await back('android', '登录面板');
+    expect(location.hash).toBe('#wallet'); expect(panel('钱包').textContent).toContain('12');
+    await back('toolbar', '钱包');
+    expect(location.hash).toBe('#profile'); expect(host.querySelector('[aria-label="钱包"]')).toBeNull();
+  });
+
   it.each(['toolbar', 'android'] as const)('%s：我的 → 社区功能 → 活动，连续每次返回都立即回到上一级', async method => {
     await clickText('更多'); expect(location.hash).toBe('#tools');
     await clickText('社区活动', panel('社区功能'));

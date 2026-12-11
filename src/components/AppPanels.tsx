@@ -1,4 +1,4 @@
-import { ArrowLeft, Bell, BookOpen, CalendarCheck, Check, ChevronRight, CircleHelp, Gift, Info, Mail, MessageCircle, Monitor, Moon, PencilLine, Settings2, Shirt, Sun, Trophy, UsersRound, X } from 'lucide-react';
+import { ArrowLeft, Bell, BookOpen, CalendarCheck, Check, ChevronRight, CircleHelp, Gift, Info, Mail, MessageCircle, Monitor, Moon, PencilLine, Settings2, Shirt, Sun, Trophy, UsersRound, WalletCards, X } from 'lucide-react';
 import { copyText } from '../lib/native';
 import type { HomeData } from '../lib/forum';
 import './AppPanels.css';
@@ -7,6 +7,7 @@ type Appearance = 'light' | 'dark' | 'system';
 interface Props { screen: 'settings' | 'tools'; user: HomeData['user']; appearance: Appearance; onAppearance: (mode: Appearance) => void; onBack: () => void; onNavigate: (path: string) => void }
 
 const tools = [
+  { title: 'O币钱包', detail: '余额、收支明细与获取规则', Icon: WalletCards, path: '/account?view=wallet' },
   { title: '发布帖子', detail: '编辑内容、选择板块与附件', Icon: PencilLine, path: '/add' },
   { title: '通知', detail: '论坛回复和互动通知', Icon: Bell, path: '/notice' },
   { title: '私信', detail: '联系人与会话', Icon: Mail, path: '/notice?view=letters' },

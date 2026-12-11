@@ -5,6 +5,8 @@ import type { HomeData } from '../lib/forum';
 import { FORUM_ORIGIN } from '../lib/native';
 import { AppPageError, loadAppPage, loadAppPageCalendar, loadAppPageDiscussion, refreshAppPageCaptcha, submitAppPageForm, type AppPageData, type AppPageDiscussion, type AppPageField, type AppPageForm, type AppPageNode, type AppPageValues, type AppRun } from '../lib/app-page';
 import './ForumPage.css';
+import ZipUnlockDialog from './ZipUnlockDialog';
+import { submitZipUnlock, type ZipUnlockContext } from '../lib/coins';
 
 export interface ForumPageProps { path: string; user: HomeData['user']; onBack: () => void; onLogin: () => void; onNavigate: (path: string) => void; onDownload: (path: string, fileName?: string) => void; active?: boolean }
 interface Submit { formKey: string; buttonKey: string; values: AppPageValues; confirmation?: string }
@@ -27,6 +29,9 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onD
   const [needsReload, setNeedsReload] = useState(false);
   const [confirmation, setConfirmation] = useState<Submit | null>(null);
   const [leave, setLeave] = useState<{ path?: string } | null>(null);
+  const [zipDialog, setZipDialog] = useState<ZipUnlockContext | null>(null);
+  const [zipBusy, setZipBusy] = useState(false);
+  const [zipResults, setZipResults] = useState<Record<string, ZipUnlockContext>>({});
   const [remote, setRemote] = useState<Record<string, { loading?: boolean; data?: AppPageDiscussion; error?: string }>>({});
   const scroll = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLElement>(null);
@@ -37,11 +42,11 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onD
   const hasDraft = Object.keys(drafts).length > 0;
   const callbacks = useRef({ onBack, onLogin, onNavigate, onDownload }); callbacks.current = { onBack, onLogin, onNavigate, onDownload };
 
-  useEffect(() => { setDrafts({}); setNotice(''); setDetails([]); scroll.current?.scrollTo({ top: 0 }); }, [path]);
+  useEffect(() => { setDrafts({}); setNotice(''); setDetails([]); setZipDialog(null); setZipResults({}); scroll.current?.scrollTo({ top: 0 }); }, [path]);
   useEffect(() => {
     const controller = new AbortController(); ++generation.current;
     action.current?.abort(); remoteControllers.current.forEach((current) => current.abort()); remoteControllers.current.clear();
-    setLoading(true); setPage(null); setError(''); setNeedsReload(false); setRemote({});
+    setLoading(true); setPage(null); setError(''); setNeedsReload(false); setRemote({}); setZipDialog(null); setZipResults({});
     loadAppPage(path, controller.signal).then((next) => { if (!controller.signal.aborted) setPage(next); }).catch((failure) => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : '页面数据读取失败。'); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => { controller.abort(); action.current?.abort(); remoteControllers.current.forEach((current) => current.abort()); };
   }, [path, revision, user?.profileUrl]);
@@ -56,6 +61,8 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onD
   }, [page, path]);
 
   const goBack = () => {
+    if (zipBusy) return;
+    if (zipDialog) { setZipDialog(null); return; }
     if (busy) { setError('当前操作尚未确认，请等待返回结果。'); return; }
     if (confirmation) { setConfirmation(null); return; }
     if (hasDraft) setLeave({}); else callbacks.current.onBack();
@@ -171,6 +178,10 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onD
       if (node.kind === 'text') return <p className="oo-forum-text" key={node.key} data-page-anchor={node.anchor}>{inline(node.runs)}</p>;
       if (node.kind === 'image') return <img className={`oo-forum-image${node.small ? ' is-small' : ''}`} key={node.key} src={node.src} alt={node.alt} loading="lazy" referrerPolicy="no-referrer" />;
       if (node.kind === 'link') return <button type="button" className="oo-forum-link" key={node.key} onClick={() => node.download ? callbacks.current.onDownload(node.href, node.filename) : navigate(node.href)}><span>{node.label}</span>{node.download ? <Download size={17} /> : <ChevronRight size={16} />}</button>;
+      if (node.kind === 'zip') { const context = zipResults[node.context.href] || node.context; return <button type="button" className="oo-forum-link" key={node.key} disabled={zipBusy} onClick={() => {
+        if (context.unlocked && context.cost === 0) void submitZipUnlock(context, { confirmed: true }).then(result => callbacks.current.onDownload(result.downloadPath, context.fileName)).catch(failure => setError(failure instanceof Error ? failure.message : '请刷新附件后重试。'));
+        else setZipDialog(context);
+      }}><span>{node.label} · {context.cost > 0 ? `${context.cost} O币` : '免费下载'}</span><Download size={17} /></button>; }
       if (node.kind === 'group' || node.kind === 'list') return <section className={`oo-forum-${node.kind}`} key={node.key} data-page-anchor={node.anchor}>{render(node.children)}</section>;
       if (node.kind === 'details') return <details className="oo-forum-details" key={node.key} data-page-anchor={node.anchor}><summary>{node.label}<ChevronRight size={15} /></summary><div>{render(node.children)}</div></details>;
       if (node.kind === 'tabs') return <TabContent key={node.key} node={node} render={render} />;
@@ -194,6 +205,7 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onD
       {loading ? <div className="oo-forum-state" role="status"><LoaderCircle className="oo-spin" size={26} /><p>正在读取社区数据…</p></div> : page?.status === 'login_required' ? <div className="oo-forum-state"><LogIn size={34} /><h2>登录后继续</h2><p>此功能需要使用社区账号。</p><Button rounded onClick={onLogin}>登录账号<ArrowRight size={17} /></Button></div> : page?.status === 'ready' ? render(page.nodes) : <div className="oo-forum-state"><CircleAlert size={31} /><h2>当前内容暂未能读取</h2><p>{page?.issues.join(' ') || '没有取得已识别的数据，请重新读取后再操作。'}</p><Button rounded tonal onClick={() => setRevision((value) => value + 1)}>重新读取<RefreshCw size={16} /></Button></div>}
       {page?.issues.map((issue, index) => <p className="oo-forum-unavailable" key={index}>{issue}</p>)}
     </div>
+    <ZipUnlockDialog context={zipDialog} active={active} onClose={() => setZipDialog(null)} onLogin={onLogin} onWallet={() => { setZipDialog(null); navigate('/account?view=wallet'); }} onReload={() => setRevision(value => value + 1)} onBusyChange={setZipBusy} onComplete={updated => setZipResults(previous => ({ ...previous, [updated.href]: updated }))} />
     {confirmation && <div className="oo-forum-dialog-backdrop"><section className="oo-forum-dialog" role="dialog" aria-modal="true" aria-label="确认操作"><h2>确认操作</h2><p>{confirmation.confirmation}</p><footer><Button rounded tonal onClick={() => setConfirmation(null)}>取消</Button><Button rounded onClick={() => void execute(confirmation, true)}>确认执行</Button></footer></section></div>}
     {leave && <div className="oo-forum-dialog-backdrop"><section className="oo-forum-dialog" role="dialog" aria-modal="true" aria-label="离开未保存表单"><h2>还有未提交的内容</h2><p>离开后，当前输入不会提交到社区。</p><footer><Button rounded tonal onClick={() => setLeave(null)}>继续填写</Button><Button rounded onClick={() => { const destination = leave.path; setLeave(null); setDrafts({}); if (destination) callbacks.current.onNavigate(destination); else callbacks.current.onBack(); }}>放弃输入并离开</Button></footer></section></div>}
   </section>;

@@ -11,7 +11,7 @@
 ## 版本与签名
 
 - 同时更新 `package.json`、`package-lock.json` 和 Android `versionName`，并递增 `android/app/build.gradle` 中的 `versionCode`。
-- GitHub tag 使用 `v主版本.次版本.修订号`，例如 `v1.3.1`。
+- GitHub tag 使用 `v主版本.次版本.修订号`，例如 `v1.4.0`。
 - 后续 APK 必须与已安装版本采用相同签名。使用固定的发布密钥，并独立备份；不要把密钥、密码或本机调试签名提交到仓库。
 - `release.config.json` 中的 `repository` 必须是实际发布 APK 的 `owner/repo`。
 
