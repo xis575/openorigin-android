@@ -1,0 +1,31 @@
+name: Publish signed Android 1.5.0
+on:
+  push:
+    branches: [publish/v1.5.0]
+permissions:
+  contents: write
+  actions: read
+concurrency: publish-signed-1-5-0
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify release inputs and publish v1.5.0
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: 1fc9c4dcef9617d3401c1c19243bfff2c287b4f1
+          APK: openorigin-1.5.0-release.apk
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49001839428" --jq '.head_sha + ":" + .conclusion')" = "$SOURCE:success"
+          cd .release
+          test "$(wc -c < "$APK")" -eq 542669
+          test "$(sha256sum "$APK")" = 'fc1c7a2b7155001dd1fe9f30d5a976e32e3e2345e5b6131ed4300d7511ab9420  openorigin-1.5.0-release.apk'
+          sha256sum --check "$APK.sha256"
+          gh release create v1.5.0 --draft --target "$SOURCE" --title 'OpenOrigin 1.5.0 · 连续阅读、消息与个人中心大更新' --notes-file notes.md
+          gh release upload v1.5.0 "$APK" "$APK.sha256"
+          gh release edit v1.5.0 --draft=false --prerelease=false --latest
