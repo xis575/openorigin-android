@@ -10,7 +10,6 @@ vi.mock('konsta/react', () => {
   const frame = ({ children }: { children?: ReactNode }) => createElement('div', null, children);
   return { App: frame, Page: frame, Navbar: frame, Searchbar: frame, Button: frame };
 });
-vi.mock('./components/CommunityHeader', () => ({ default: () => null }));
 vi.mock('./components/CommunityHighlights', () => ({ default: () => null }));
 vi.mock('./components/FeedPostCard', () => ({ default: () => null }));
 vi.mock('./components/ForumNavigation', () => ({ default: ({ onNavigate }: { onNavigate: (tab: 'categories') => void }) => createElement('button', { 'data-action': 'categories', onClick: () => onNavigate('categories') }, '进入板块') }));
@@ -78,7 +77,7 @@ describe('高级搜索条件与返回来源', () => {
     await render();
     await click('[aria-label="打开完整筛选"]');
     if (condition === 'author') await value(input('作者昵称或 UID'), '合成作者');
-    else await value(field('附件'), '1');
+    else await click('input[name="attach"][value="1"]');
     await submit();
     expect(loadPosts).toHaveBeenLastCalledWith(expect.objectContaining({ filters: expect.objectContaining(condition === 'author' ? { author: '合成作者' } : { attach: '1' }) }), expect.any(AbortSignal));
     expect(history.state.ooDepth).toBe(1);
@@ -128,11 +127,68 @@ describe('高级搜索条件与返回来源', () => {
     expect(input('作者昵称或 UID').value).toBe('someone');
     expect(field('板块').value).toBe('13');
     expect(field('可见等级').value).toBe('public');
-    expect(field('附件').value).toBe(attach);
-    expect(host.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].checked).toBe(true);
+    expect(host.querySelector<HTMLInputElement>('input[name="attach"]:checked')?.value).toBe(attach);
+    expect(host.querySelector<HTMLInputElement>('input[name="scope"]:checked')?.value).toBe('all');
     await submit();
     const filters = { author: 'someone', level: 'public', attach, scope: 'all' };
     expect(loadPosts).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'API', section: 13, filters, page: 1, nextUrl: undefined }), expect.any(AbortSignal));
     expect(history.state.ooFilters).toEqual(filters);
+  });
+});
+
+describe('搜索框、当前条件与快捷操作', () => {
+  it('顶部不再重复底栏导航，修改后的输入能直接带入唯一的高级筛选入口', async () => {
+    history.replaceState({ ooTab: 'home', ooQuery: '旧搜索', ooSearchInput: '旧搜索' }, '', '#home');
+    await render();
+    expect(host.querySelector('.oo-cool-header [aria-label$="全部板块"], .oo-cool-header [aria-label="消息中心"], .oo-cool-account, .oo-cool-channel-menu')).toBeNull();
+    expect(host.querySelectorAll('[aria-label="打开完整筛选"]')).toHaveLength(1);
+    expect(host.querySelector('.oo-cool-appbar [aria-label="打开完整筛选"]')).not.toBeNull();
+    await value(host.querySelector<HTMLInputElement>('#community-search')!, '新的输入');
+    await click('[aria-label="打开完整筛选"]');
+    expect(input('搜索帖子或讨论').value).toBe('新的输入');
+    await click('[aria-label="重置筛选"]');
+    await submit();
+    expect(loadPosts).toHaveBeenLastCalledWith(expect.objectContaining({ filters: {}, query: undefined }), expect.any(AbortSignal));
+    expect(host.querySelector('.oo-feed-heading h2')?.textContent).toBe('社区动态');
+  });
+
+  it('没有关键词时也显示已选条件，移除单项保留其他条件，清除全部恢复普通列表', async () => {
+    await render();
+    await act(async () => openForumPage('/search?section=13&author=作者甲&level=public&attach=0&scope=all&url=3'));
+    expect(host.querySelector('.oo-feed-heading h2')?.textContent).toBe('搜索结果');
+    const chips = host.querySelector('.oo-applied-filters');
+    for (const label of ['新手指南', '作者甲', '公开帖子', '无附件', '正文与评论']) expect(chips?.textContent).toContain(label);
+    await click('.oo-applied-filters [aria-label*="无附件"]');
+    expect(loadPosts).toHaveBeenLastCalledWith(expect.objectContaining({
+      section: 13, filters: { author: '作者甲', level: 'public', scope: 'all' }, nextUrl: undefined,
+    }), expect.any(AbortSignal));
+    expect(host.textContent).not.toContain('无附件');
+    await click('.oo-applied-filters [aria-label="清除筛选"]');
+    expect(loadPosts).toHaveBeenLastCalledWith(expect.objectContaining({ section: undefined, filters: {}, query: undefined }), expect.any(AbortSignal));
+    expect(host.querySelector('.oo-applied-filters')).toBeNull();
+  });
+
+  it('删除作者后仍能看到并移除独立板块，保留尚未提交的输入', async () => {
+    await render();
+    await act(async () => openForumPage('/search?section=13&author=A&scope=topics'));
+    const field = host.querySelector<HTMLInputElement>('#community-search')!;
+    await value(field, '待搜索');
+    await click('.oo-applied-filters [aria-label*="作者：A"]');
+    expect(field.value).toBe('待搜索');
+    expect(loadPosts).toHaveBeenLastCalledWith(expect.objectContaining({ filters: {}, query: undefined, section: 13 }), expect.any(AbortSignal));
+    await click('.oo-applied-filters [aria-label*="新手指南"]');
+    expect(field.value).toBe('待搜索');
+    expect(host.querySelector('.oo-applied-filters')).toBeNull();
+    expect(loadPosts).toHaveBeenLastCalledWith(expect.objectContaining({ section: undefined }), expect.any(AbortSignal));
+  });
+
+  it('清除关键词保留实际条件；移除最后一个条件不残留默认搜索范围', async () => {
+    await render();
+    await act(async () => openForumPage('/search?sosuo=API&author=A&scope=topics'));
+    await click('[aria-label="清空搜索"]');
+    expect(host.textContent).toContain('作者：A');
+    await click('.oo-applied-filters [aria-label*="作者：A"]');
+    expect(loadPosts).toHaveBeenLastCalledWith(expect.objectContaining({ filters: {}, query: undefined }), expect.any(AbortSignal));
+    expect(host.querySelector('.oo-feed-heading h2')?.textContent).toBe('社区动态');
   });
 });

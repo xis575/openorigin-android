@@ -12,6 +12,26 @@ describe('AI新闻实际HTML协议的独立合成回归', () => {
     expect(parsed.items[0]).toMatchObject({ id: 'fixture-1', title: '合成新闻', views: '12', comments: '0', tags: ['标签一', '标签二'], origin: '合成来源' });
     expect(parsed.pagination).toEqual([expect.objectContaining({ direction: 'previous', disabled: true }), expect.objectContaining({ current: true, label: '1' }), expect.objectContaining({ direction: 'next', href: '/ai-news?cat=model&page=2' })]);
   });
+  it('同目标页码让位于方向键，保留当前页、禁用状态、远页和不同筛选目标', () => {
+    const doc = new DOMParser().parseFromString(newsArchive(), 'text/html');
+    doc.querySelector('.o-pagination')!.innerHTML = `
+      <a class="o-pager-m-btn" rel="prev" href="?cat=model&amp;page=1">‹ 上一页</a>
+      <a class="o-pager-m-num" href="?cat=model&amp;page=1">1</a>
+      <span class="o-pager-m-num is-current">2</span>
+      <a class="o-pager-m-num" href="?page=3&amp;cat=model">3</a>
+      <a class="o-pager-m-num" href="?cat=model&amp;page=4">4</a>
+      <a class="o-pager-m-num" href="?cat=model&amp;page=4">4</a>
+      <a class="o-pager-m-num" href="?cat=other&amp;page=3">其他分类</a>
+      <a class="o-pager-m-num" aria-disabled="true" href="?cat=model&amp;page=3">不可用</a>
+      <a class="o-pager-m-btn" rel="next" href="?cat=model&amp;page=3">下一页 ›</a>`;
+    const data = parseAiNews(doc.documentElement.outerHTML, '/ai-news?cat=model&page=2');
+    if (data.kind !== 'archive') throw new Error('fixture');
+    expect(data.pagination).toMatchObject([
+      { direction: 'previous', href: '/ai-news?cat=model&page=1' }, { current: true, label: '2' },
+      { label: '4', href: '/ai-news?cat=model&page=4' }, { href: '/ai-news?cat=other&page=3' },
+      { disabled: true, label: '不可用' }, { direction: 'next', href: '/ai-news?cat=model&page=3' },
+    ]);
+  });
   it('相同ID重复卡片去重，未知结构或损坏标题不冒充空列表', () => {
     const doc = new DOMParser().parseFromString(newsArchive(), 'text/html'), list = doc.querySelector('.o-ainews-list')!;
     list.append(list.firstElementChild!.cloneNode(true));

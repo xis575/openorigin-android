@@ -1,0 +1,50 @@
+.oo-activity-icon {
+  --ink: #1762d4; --tint: #e3efff;
+  width: 36px; height: 36px; border-radius: 13px; display: grid; place-items: center;
+  color: var(--ink); background: var(--tint); flex: none; overflow: hidden;
+}
+.oo-activity-icon[data-tone=jade] { --ink: #087c62; --tint: #d9f8ed; }
+.oo-activity-icon[data-tone=violet] { --ink: #7551cc; --tint: #efe8ff; }
+.oo-activity-icon[data-tone=rose] { --ink: #c83663; --tint: #ffe3eb; }
+.oo-activity-icon[data-tone=amber] { --ink: #ae6005; --tint: #fff0d6; }
+.dark .oo-activity-icon { color: var(--tint); background: var(--ink); }
+.oo-activity-icon img { width: 100%; height: 100%; object-fit: cover; }
+.oo-inbox-updates { display: grid; min-width: 0; gap: 10px; }
+.oo-forum-scroll .oo-forum-group.oo-notice-stack { background: transparent; padding: 0; border: 0; }
+.oo-forum-scroll .oo-notice-stack .oo-hub.is-filters { background: var(--oo-surface); }
+.oo-forum-scroll .oo-notice-stack .oo-hub.is-filters .is-current { background: var(--oo-primary-soft); box-shadow: none; }
+.oo-forum-message { margin-block: 10px; }
+.oo-activity-card.oo-inbox-row, .oo-activity-card.oo-forum-message-open {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; width: 100%; padding: 14px 15px;
+  color: var(--oo-text); background: var(--oo-surface); border: 1px solid transparent;
+  border-radius: 19px; text-align: start; box-shadow: 0 2px 6px #17284506; overflow-wrap: anywhere;
+}
+.oo-activity-card.is-unread {
+  background: linear-gradient(115deg,var(--oo-primary-soft),transparent 65%),var(--oo-surface);
+  border-color: var(--oo-primary-soft);
+}
+.oo-activity-card .oo-activity-head { display: flex; align-items: center; gap: 10px; width: 100%; }
+.oo-activity-title { flex: 1; min-width: 0; font-size: 16px; font-weight: 650; line-height: 1.45; }
+.oo-activity-card .oo-inbox-unread { flex: none; max-width: 32%; color: var(--oo-primary-strong); font-weight: 600; }
+.oo-activity-body { display: block; white-space: pre-line; font-size: 14px; line-height: 1.65; }
+.oo-inbox-updates .oo-activity-body { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.oo-activity-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; color: var(--oo-secondary); font-size: 12px; }
+.oo-activity-foot time, .oo-activity-go { display: inline-flex; gap: 4px; align-items: center; }
+.oo-activity-foot svg, .oo-growth-record svg { flex: none; }
+.oo-activity-go { margin-inline-start: auto; padding: 7px 9px 7px 13px; border-radius: 20px; color: var(--oo-primary-strong); background: var(--oo-primary-soft); font-size: 13px; font-weight: 600; }
+.oo-activity-card:focus-visible, .oo-growth-record:focus-visible { outline: 2px solid var(--oo-primary-strong); }
+button.oo-activity-card:active, button.oo-growth-record:active { opacity: .76; transform: scale(.985); }
+.oo-growth-timeline { list-style: none; padding: 0; margin: 4px 0; }
+.oo-growth-entry { display: flex; align-items: center; position: relative; gap: 12px; min-height: 74px; }
+.oo-growth-entry:not(:last-child)::after { content: ''; position: absolute; inset-inline-start: 17px; top: calc(50% + 22px); height: calc(100% - 44px); width: 2px; background: var(--oo-outline); }
+.oo-growth-entry .oo-activity-icon { border-radius: 50%; }
+.oo-growth-record { display: flex; align-items: center; flex: 1; min-width: 0; gap: 8px; min-height: 74px; text-align: start; color: var(--oo-text); padding: 12px 0; background: transparent; border: none; overflow-wrap: anywhere; }
+.oo-growth-entry + .oo-growth-entry .oo-growth-record { border-top: 1px solid var(--oo-outline); }
+.oo-growth-detail { flex: 1; min-width: 0; display: grid; gap: 5px; }
+.oo-growth-detail strong { font-size: 15px; font-weight: 600; line-height: 1.5; }
+.oo-growth-detail time { font-size: 12px; color: var(--oo-secondary); font-variant-numeric: tabular-nums; }
+.oo-growth-record svg { color: var(--oo-primary-strong); }
+.oo-growth-delta { max-width: 35%; font-size: 13px; line-height: 1.4; font-weight: 650; font-variant-numeric: tabular-nums; border-radius: 10px; padding: 5px 8px; background: #0aac791a; color: #087757; }
+.oo-growth-delta.is-debit { color: #be3b58; background: #d73f6a14; }
+.dark .oo-growth-delta { color: #6de9bc; }
+.dark .oo-growth-delta.is-debit { color: #ff98af; }

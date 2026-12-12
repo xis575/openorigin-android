@@ -47,6 +47,27 @@ function navigation(element: Element, sourcePath: string): AiNewsLink {
   const label = direction === 'previous' ? '上一页' : direction === 'next' ? '下一页' : raw;
   return { label, href: newsTarget(anchor?.getAttribute('href'), sourcePath), current: element.getAttribute('aria-current') === 'page' || element.classList.contains('is-current'), disabled: element.getAttribute('aria-disabled') === 'true' || element.classList.contains('is-disabled'), direction };
 }
+export function aiNewsTargetKey(path: string): string {
+  const url = new URL(path, FORUM_ORIGIN);
+  url.searchParams.sort();
+  return url.href;
+}
+
+function paginationLinks(pager: Element | null, sourcePath: string): AiNewsLink[] {
+  const links = Array.from(pager?.querySelectorAll('.o-pager-m-btn,.o-pager-m-num') || [], element => navigation(element, sourcePath));
+  // Keep the direction control in its original position, even when the
+  // equivalent numbered link appears first. Status labels are not actions.
+  const actions = new Map<string, AiNewsLink>();
+  for (const link of links) {
+    if (!link.href || link.current || link.disabled) continue;
+    const key = aiNewsTargetKey(link.href);
+    const previous = actions.get(key);
+    if (!previous || (link.direction && !previous.direction)) actions.set(key, link);
+  }
+  const kept = new Set(actions.values());
+  return links.filter(link => !link.href || link.current || link.disabled || kept.has(link));
+}
+
 export function parseAiNews(html: string, path: string): AiNewsData {
   const sourcePath = aiNewsPath(path);
   if (html.length > 3_000_000) throw new AiNewsError('新闻内容过大，请稍后重试。');
@@ -89,7 +110,7 @@ export function parseAiNews(html: string, path: string): AiNewsData {
     items.push({ id, href, title: text(link), summary: text(card.querySelector('.o-ainews-excerpt')), category: text(card.querySelector('.o-ainews-cat-badge')), published: text(date), datetime: date?.getAttribute('datetime') || undefined, origin: text(card.querySelector('.o-ainews-origin')), tags: Array.from(card.querySelectorAll('.o-ainews-mini-tag'), tag => text(tag).replace(/^#\s*/, '')).filter(Boolean), views: metrics.get('浏览'), comments: metrics.get('评论'), cover: image(card.querySelector('.o-ainews-cover img')?.getAttribute('src'), sourcePath) });
   }
   const pager = main.querySelector('.o-pagination');
-  const pagination = Array.from(pager?.querySelectorAll('.o-pager-m-btn,.o-pager-m-num') || [], element => navigation(element, sourcePath));
+  const pagination = paginationLinks(pager, sourcePath);
   const summary = text(pager?.querySelector('.o-pager-m-meta,.o-pagination-info,.o-pager-summary'));
   const jumpInput = pager?.querySelector<HTMLInputElement>('form input[type="number"][name]'), jumpForm = jumpInput?.closest('form');
   const jumpAction = jumpForm?.method.toLowerCase() === 'get' ? newsTarget(jumpForm.getAttribute('action') || sourcePath, sourcePath) : undefined;

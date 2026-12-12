@@ -9,6 +9,7 @@ export interface EditorControl {
   maxLength?: number; min?: string; max?: string; step?: string; pattern?: string;
   options?: { value: string; label: string; disabled: boolean }[];
   multiple?: boolean; asset?: boolean; bump?: boolean;
+  choiceValue?: string; board?: boolean; tag?: boolean; event?: boolean; sectionId?: string;
 }
 export interface EditorAsset {
   key: string; kind: 'image' | 'txt' | 'zip'; label: string; url?: string;
@@ -18,14 +19,14 @@ export interface EditorContext {
   status: 'ready' | 'login_required' | 'unavailable'; sourcePath: string;
   mode: 'post' | 'edit_post'; reason?: string; controls: EditorControl[]; assets: EditorAsset[];
   bodyKey?: string; titleKey?: string; visibilityKey?: string; bumpAllowed: boolean; bumpReason?: string;
-  canPublish: boolean; canDraft: boolean; canPreview: boolean;
+  canPublish: boolean; canDraft: boolean; canPreview: boolean; tagLimits?: boolean;
   uploads: { image: boolean; txt: boolean; zip: boolean; reason?: string; textLimit: number; fileLimit: number; maxFileBytes: number };
   codeLanguages: { value: string; label: string }[];
 }
 export class EditorError extends Error {
   constructor(message: string, readonly code: 'invalid' | 'unavailable' | 'login_required' | 'busy' | 'uncertain' | 'conflict' | 'network' | 'cancelled' = 'unavailable', readonly requiresReload = false) { super(message); this.name = 'EditorError'; }
 }
-interface RawControl { key: string; name: string; type: string; disabled: boolean; readOnly: boolean; value: string; checked: boolean; values?: string[]; }
+interface RawControl { sectionId?: string; key: string; name: string; type: string; disabled: boolean; readOnly: boolean; value: string; checked: boolean; values?: string[]; }
 interface Secret { csrf: string; raw: RawControl[]; busy: boolean; blocked: boolean; id: string; hasId: boolean; hasImageGroup: boolean; retryFile?: File; transfer?: { cancel: () => Promise<void> } }
 export interface EditorUploadProgress { loaded: number; total: number; percent?: number; phase: 'uploading' | 'resuming' | 'retrying' | 'finishing' | 'confirmed' | 'cancelling' | 'failed' }
 const secrets = new WeakMap<EditorContext, Secret>();
@@ -55,6 +56,12 @@ export function parseEditorPage(html: string, path: string): EditorContext {
   const csrf = doc.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content || '';
   const raw: RawControl[] = [];
   let unsupported = '';
+  const boardInput = 'input[type="radio"][name="tag_board"]';
+  const hasBoards = Boolean(form.querySelector(boardInput));
+  const initialBoard = form.querySelector<HTMLInputElement>(boardInput + ':checked')?.value;
+  const boardNames = new Map(Array.from(form.querySelectorAll<HTMLElement>('.o-tag-group[data-tag-section][data-board-name]'),
+    group => [group.dataset.tagSection, group.dataset.boardName?.trim()]));
+  context.tagLimits = hasBoards && Boolean(form.querySelector('[data-tag-picker] input[name="tags[]"]') && form.querySelector('[data-compose-err-summary]'));
   const nodes = Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input[name],textarea[name],select[name]'));
   for (const [index, node] of nodes.entries()) {
     const key = `field-${index}`, type = node instanceof HTMLSelectElement ? 'select' : node instanceof HTMLTextAreaElement ? 'textarea' : node.type;
@@ -62,17 +69,31 @@ export function parseEditorPage(html: string, path: string): EditorContext {
     if (!node.name || node.name.length > 160) { unsupported = '编辑器含有无法识别的字段。'; continue; }
     const checked = node instanceof HTMLInputElement && node.checked;
     const values = node instanceof HTMLSelectElement ? Array.from(node.selectedOptions).filter(option => !option.disabled && !option.closest('optgroup[disabled]')).map(option => option.value) : undefined;
-    const disabled = node.matches(':disabled');
-    raw.push({ key, name: node.name, type, disabled, readOnly: 'readOnly' in node && node.readOnly, value: node.value, checked, ...(values ? { values } : {}) });
+    const board = node.matches(boardInput);
+    const tag = hasBoards && type === 'checkbox' && node.name === 'tags[]';
+    const eventWrap = hasBoards ? node.closest<HTMLElement>('[data-compose-event-sec]') : null;
+    const sectionId = tag ? node.closest<HTMLElement>('[data-tag-section]')?.dataset.tagSection : eventWrap?.dataset.composeEventSec;
+    // Only the forum's initially hidden, unmatched event is conditionally disabled.
+    // A disabled fieldset or a visible disabled choice remains unavailable.
+    const conditional = eventWrap?.hidden && sectionId && initialBoard && initialBoard !== sectionId
+      && node instanceof HTMLInputElement && node.disabled && !node.closest('fieldset:disabled, [aria-disabled="true"]');
+    const disabled = node.matches(':disabled') && !conditional;
+    raw.push({ key, name: node.name, type, disabled, sectionId, readOnly: 'readOnly' in node && node.readOnly, value: node.value, checked, ...(values ? { values } : {}) });
     if (type === 'hidden') continue;
     if (['action', '_csrf', 'id'].includes(node.name) || !['text', 'textarea', 'select', 'checkbox', 'radio', 'number', 'url', 'email', 'date', 'datetime-local', 'time', 'month', 'week', 'range', 'color', 'tel', 'search'].includes(type)) { unsupported = '编辑器包含暂未兼容的控件，已暂停提交以保留原始上下文。'; continue; }
     const labelNode = node.id ? Array.from(form.querySelectorAll('label[for]')).find(label => label.getAttribute('for') === node.id) : undefined;
     const surroundingLabel = labelNode || node.closest('label');
     const labelCopy = surroundingLabel?.cloneNode(true) as HTMLElement | undefined;
     labelCopy?.querySelectorAll('input,select,textarea,button').forEach(child => child.remove());
-    const label = clean(labelCopy) || node.getAttribute('aria-label') || node.getAttribute('placeholder') || node.name;
+    if (board) {
+      const badge = labelCopy?.lastElementChild;
+      if (badge?.matches('span') && /^\d+$/.test(clean(badge)) && clean(labelCopy) !== clean(badge)) badge.remove();
+    }
+    const label = (board && boardNames.get(node.value)) || clean(labelCopy) || node.getAttribute('aria-label') || node.getAttribute('placeholder') || node.name;
+    const event = type === 'checkbox' && (Boolean(eventWrap) || /^参与(?:全站|「[^」]+」板块)活动/.test(label));
     const control: EditorControl = {
       key, name: node.name, label, type, value: ['checkbox', 'radio'].includes(type) ? checked : node instanceof HTMLSelectElement && node.multiple ? values || [] : node.value,
+      ...(['checkbox', 'radio'].includes(type) ? { choiceValue: node.value, board, tag, event, sectionId } : {}),
       required: node.required, disabled, readOnly: 'readOnly' in node && node.readOnly,
       ...(node.getAttribute('placeholder') ? { placeholder: node.getAttribute('placeholder')! } : {}),
       ...('maxLength' in node && node.maxLength > 0 ? { maxLength: node.maxLength } : {}),
@@ -128,6 +149,9 @@ export function initialEditorValues(context: EditorContext): EditorValues { retu
 function getSecret(context: EditorContext): Secret { const secret = secrets.get(context); if (!secret || context.status !== 'ready') throw new EditorError(context.reason || '请重新读取编辑器。', context.status === 'login_required' ? 'login_required' : 'unavailable'); return secret; }
 function resolved(control: RawControl, values: EditorValues): EditorValue { return control.type === 'hidden' || control.readOnly || values[control.key] === undefined ? ['checkbox', 'radio'].includes(control.type) ? control.checked : control.values ?? control.value : values[control.key]; }
 export function editorValue(context: EditorContext, values: EditorValues, name: string): string { const control = context.controls.find(field => field.name === name); const value = control ? values[control.key] ?? control.value : ''; return typeof value === 'string' ? value : ''; }
+export function editorBoard(context: EditorContext, values: EditorValues): string | undefined {
+  return context.controls.find(field => field.board && (values[field.key] ?? field.value) === true)?.choiceValue;
+}
 export function editorBumpDisabled(context: EditorContext, values: EditorValues): boolean { return !context.bumpAllowed || editorValue(context, values, 'visibility') === 'author_only'; }
 
 export function buildEditorData(context: EditorContext, values: EditorValues, action: 'preview' | 'draft' | 'publish', validate = true): FormData {
@@ -136,7 +160,9 @@ export function buildEditorData(context: EditorContext, values: EditorValues, ac
   const body = editorValue(context, values, 'content');
   if (editorLength(body) > 40_000) throw new EditorError('正文最多 40000 字，输入已保留。', 'invalid');
   const data = new FormData();
+  const board = editorBoard(context, values);
   for (const raw of secret.raw) {
+    if (raw.sectionId && raw.sectionId !== board) continue;
     const publicControl = context.controls.find(control => control.key === raw.key);
     if (raw.disabled && !publicControl?.bump || publicControl?.bump && editorBumpDisabled(context, values)) continue;
     const value = resolved(raw, values);
@@ -154,6 +180,10 @@ export function buildEditorData(context: EditorContext, values: EditorValues, ac
       if (publicControl.maxLength && publicControl.name !== 'content' && entries.some(entry => entry.length > publicControl.maxLength!)) throw new EditorError(`${publicControl.label}超过长度限制。`, 'invalid');
     }
     for (const entry of entries) data.append(raw.name, entry);
+  }
+  if (validate && action === 'publish' && context.tagLimits) {
+    const count = data.getAll('tags[]').length;
+    if (count < 1 || count > 5) throw new EditorError('请为当前板块选择 1–5 个帖子标签。', 'invalid');
   }
   data.set('_csrf', secret.csrf); data.set('action', action === 'publish' ? context.mode : action);
   return data;

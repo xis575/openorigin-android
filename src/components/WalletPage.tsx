@@ -24,7 +24,9 @@ function Rules({ group }: { group: WalletRuleGroup }) {
 }
 
 export default function WalletPage({ onBack, onLogin, onNavigate, user, active = true }: WalletPageProps) {
-  const [wallet, setWallet] = useState<WalletData | null>(null);
+  const owner = user?.profileUrl;
+  const [snapshot, setSnapshot] = useState<{ owner?: string; wallet: WalletData } | null>(null);
+  const wallet = snapshot?.owner === owner ? snapshot?.wallet : undefined;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<WalletError | null>(null);
   const [revision, setRevision] = useState(0);
@@ -36,9 +38,12 @@ export default function WalletPage({ onBack, onLogin, onNavigate, user, active =
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
-    setLoading(true); setWallet(null); setError(null);
-    loadWallet(controller.signal).then(value => { if (!controller.signal.aborted) setWallet(value); }).catch(failure => {
-      if (!controller.signal.aborted) setError(failure instanceof WalletError ? failure : new WalletError('钱包暂未能加载，请稍后重试。', 'network'));
+    setLoading(true); setError(null);
+    setSnapshot(previous => previous?.owner === owner ? previous : null);
+    loadWallet(controller.signal).then(value => { if (!controller.signal.aborted) setSnapshot({ owner, wallet: value }); }).catch(failure => {
+      if (controller.signal.aborted) return;
+      setSnapshot(null);
+      setError(failure instanceof WalletError ? failure : new WalletError('钱包暂未能加载，请稍后重试。', 'network'));
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [revision, user?.profileUrl, active]);
@@ -60,9 +65,9 @@ export default function WalletPage({ onBack, onLogin, onNavigate, user, active =
   }
 
   return <section className="oo-wallet-page" ref={screen} aria-label="钱包">
-    <header className="oo-wallet-toolbar"><button type="button" aria-label="返回" onClick={() => { if (usable()) onBack(); }}><ArrowLeft size={23} /></button><h1>钱包</h1><button type="button" aria-label="刷新钱包" disabled={loading || !active} onClick={refresh}><RefreshCw size={20} className={loading ? 'oo-spin' : ''} /></button></header>
+    <header className="oo-wallet-toolbar"><button type="button" aria-label="返回" onClick={() => { if (usable()) onBack(); }}><ArrowLeft size={23} /></button><h1>钱包</h1>{(!error || error.code === 'login_required') && <button type="button" aria-label="刷新钱包" disabled={loading || !active} onClick={refresh}><RefreshCw size={20} className={loading ? 'oo-spin' : ''} /></button>}</header>
     <main className="oo-wallet-scroll" aria-busy={loading}>
-      {loading ? <div className="oo-wallet-state" role="status"><LoaderCircle size={28} className="oo-spin" /><h2>正在读取钱包</h2><p>同步社区余额与资金明细…</p></div> : error ? <div className="oo-wallet-state" role={error.code === 'login_required' ? 'status' : 'alert'}>
+      {loading && !wallet ? <div className="oo-wallet-state" role="status"><LoaderCircle size={28} className="oo-spin" /><h2>正在读取钱包</h2><p>同步社区余额与资金明细…</p></div> : error ? <div className="oo-wallet-state" role={error.code === 'login_required' ? 'status' : 'alert'}>
         {error.code === 'login_required' ? <LogIn size={34} /> : <CircleAlert size={34} />}<h2>{error.code === 'login_required' ? '登录后查看钱包' : '钱包暂未能加载'}</h2><p>{error.message}</p>
         <button type="button" className="oo-wallet-action" onClick={() => { if (!usable()) return; if (error.code === 'login_required') onLogin(); else refresh(); }}>{error.code === 'login_required' ? '登录社区账号' : '重新读取'}</button>
       </div> : wallet && <>

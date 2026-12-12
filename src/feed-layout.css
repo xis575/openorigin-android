@@ -33,7 +33,7 @@
   --color-md-dark-surface-3: #2c2c2e;
   --color-md-dark-outline: #636366;
   --color-md-dark-outline-variant: #3a3a3c;
-  --oo-motion-duration: 300ms;
+  --oo-motion-duration: 180ms;
   --oo-motion-curve: cubic-bezier(.4,0,.2,1);
 }
 .oo-topbar, .oo-navbar > div:first-child { background: var(--oo-surface) !important; }
@@ -53,14 +53,18 @@
 .oo-event { background: var(--oo-surface); }
 .oo-post-open, .oo-category-card, .oo-share-button { transition: background-color 160ms var(--oo-motion-curve); }
 .oo-post-open:active, .oo-category-card:active, .oo-share-button:active { background-color: var(--oo-surface-high); }
-.oo-screen-enter { position: absolute; inset: 0; z-index: 70; animation: oo-screen-enter var(--oo-motion-duration) var(--oo-motion-curve) both; }
+.oo-screen-enter { position: absolute; inset: 0; z-index: 70; animation: oo-screen-enter var(--oo-motion-duration) cubic-bezier(.2,.7,.25,1) both; }
+.oo-covered-page { z-index: 69; }
+.oo-page.is-restored .oo-screen-enter:not(.is-closing), .oo-screen-enter[inert] { animation: none; }
 .oo-auth-screen { z-index: 80; }
-.oo-screen-enter.is-closing { animation-name: oo-screen-exit; }
+.oo-screen-enter.is-closing { animation: oo-screen-exit 150ms cubic-bezier(.32,0,.55,1) both; }
+.oo-page.oo-settle-back .oo-screen-enter.is-closing { animation: oo-screen-settle 100ms ease-out both; }
 .oo-tab-enter { min-height: 100%; animation: oo-tab-enter 180ms var(--oo-motion-curve) both; }
-@keyframes oo-screen-enter { from { transform: translateX(100%); opacity: .8; } to { transform: translateX(0); opacity: 1; } }
-@keyframes oo-screen-exit { from { transform: translateX(0); opacity: 1; } to { transform: translateX(100%); opacity: .8; } }
+@keyframes oo-screen-enter { from { transform: translate3d(24px,0,0); } to { transform: none; } }
+@keyframes oo-screen-exit { from { transform: none; } to { transform: translate3d(100%,0,0); } }
+@keyframes oo-screen-settle { from { transform: none; } to { transform: scale(1.012); } }
 @keyframes oo-tab-enter { from { opacity: .5; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
-@media (prefers-reduced-motion: reduce) { .oo-screen-enter,.oo-tab-enter { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .oo-screen-enter,.oo-tab-enter { animation: none !important; } }
 .oo-main { padding: 0 12px 88px; }
 .oo-event { gap: 10px; padding: 10px 12px; margin-top: 6px; border-radius: 12px; }
 .oo-shortcuts { gap: 6px; padding: 7px 0; }

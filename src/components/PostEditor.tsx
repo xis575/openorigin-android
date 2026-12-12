@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type MouseEvent } from 'react';
 import { Button } from 'konsta/react';
-import { ArrowLeft, Bold, Code2, FileText, Heading2, ImagePlus, Italic, Link2, List, ListOrdered, LoaderCircle, Quote, Redo2, Save, Send, Strikethrough, Table2, Trash2, Undo2, Upload, X } from 'lucide-react';
+import { ArrowLeft, Bold, Check, ChevronDown, Code2, FileText, Heading2, ImagePlus, Italic, Link2, List, ListOrdered, LoaderCircle, Quote, Redo2, Save, Send, Strikethrough, Table2, Trash2, Undo2, Upload, X } from 'lucide-react';
 import type { HomeData } from '../lib/forum';
 import { FORUM_ORIGIN } from '../lib/native';
-import { EditorError, alignEditorAsset, cancelEditorUpload, canRetryEditorUpload, editorAssetToken, editorBumpDisabled, editorLength, editorValue, formatEditorText, importEditorText, initialEditorValues, loadEditorPage, previewEditor, publishEditor, removeEditorAsset, saveEditorDraft, uploadEditorFile, withoutEditorAsset, type EditorAsset, type EditorContext, type EditorControl, type EditorFormat, type EditorSelection, type EditorUploadProgress, type EditorValue, type EditorValues } from '../lib/editor';
+import { EditorError, alignEditorAsset, cancelEditorUpload, canRetryEditorUpload, editorAssetToken, editorBoard, editorBumpDisabled, editorLength, editorValue, formatEditorText, importEditorText, initialEditorValues, loadEditorPage, previewEditor, publishEditor, removeEditorAsset, saveEditorDraft, uploadEditorFile, withoutEditorAsset, type EditorAsset, type EditorContext, type EditorControl, type EditorFormat, type EditorSelection, type EditorUploadProgress, type EditorValue, type EditorValues } from '../lib/editor';
 import './PostEditor.css';
 
 export interface PostEditorProps { path: string; user: HomeData['user']; active?: boolean; onBack: () => void; onLogin: () => void; onNavigate: (path: string) => void }
@@ -47,37 +47,50 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
   const request = useRef<AbortController | null>(null);
   const operation = useRef<AbortController | null>(null);
   const live = useRef(true);
-  const valuesRef = useRef(values); valuesRef.current = values;
-  const contextRef = useRef(context); contextRef.current = context;
-  const dirtyRef = useRef(dirty); dirtyRef.current = dirty;
+  const scrollRef = useRef<HTMLElement>(null);
+  const hasUnsaved = Boolean(dirty || pendingUpload || recovery);
   const callbacks = useRef({ onBack, onLogin, onNavigate }); callbacks.current = { onBack, onLogin, onNavigate };
   const identityChanged = Boolean(user?.profileUrl && draftOwner.current && draftOwner.current !== user.profileUrl);
-  const locked = loading || Boolean(busy) || !user || identityChanged;
+  const ready = Boolean(user) && !identityChanged && context?.status === 'ready';
+  const reviewing = ready && recovery && context.canPreview;
+  const locked = loading || Boolean(busy) || !user || identityChanged || Boolean(recovery);
   const body = context ? editorValue(context, values, 'content') : '';
 
-  const load = useCallback(async (keepInput = false) => {
-    const previous = contextRef.current;
-    const retained = keepInput && previous ? { controls: previous.controls.map(control => ({ ...control })), values: { ...valuesRef.current } } : null;
+  const load = useCallback(async (retained: Recovery | null = null) => {
     request.current?.abort(); const current = new AbortController(); request.current = current;
     setLoading(true); setError(''); setNote('');
     try {
       const next = await loadEditorPage(path, current.signal);
       if (!live.current || current.signal.aborted) return;
-      setContext(next); setValues(initialEditorValues(next)); setUncertain(false); setDirty(false); setPreview(''); setMode('write'); setRecovery(retained); setPendingUpload(null); setUploadProgress(null); undo.current = []; redo.current = [];
+      setContext(next); setValues(initialEditorValues(next)); setUncertain(false); setDirty(false); setPreview(''); setMode('write'); setOptions(null); setRecovery(retained); setPendingUpload(null); setUploadProgress(null); undo.current = []; redo.current = [];
       setLanguage(next.codeLanguages[0]?.value || '');
       setNote(retained ? '已读取服务器最新内容。核对后可选择恢复上次输入。' : '草稿需点击保存，发布前会再次校验。');
     } catch (failure) { if (live.current && !current.signal.aborted) setError(failure instanceof Error ? failure.message : '读取编辑器失败。'); }
     finally { if (live.current && !current.signal.aborted) setLoading(false); }
   }, [path]);
 
+  function reload() {
+    // A login wall or missing form must never replace the last local draft.
+    const retained = recovery || (context && (dirty || uncertain)
+      ? { controls: context.controls.map(control => ({ ...control })), values: { ...values } }
+      : null);
+    void load(retained);
+  }
+
+  useEffect(() => {
+    if (!loading && (error || uncertain || recovery) && scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [loading, error, uncertain, recovery]);
+
   useEffect(() => { live.current = true; void load(); return () => { live.current = false; request.current?.abort(); }; }, [load]);
   useEffect(() => {
     const identity = user?.profileUrl;
-    if (!identity) return;
+    if (!identity) {
+      if (context?.status === 'login_required') loadedUser.current = '';
+      return;
+    }
     if (draftOwner.current && draftOwner.current !== identity) {
       request.current?.abort();
       operation.current = null;
-      contextRef.current = null; valuesRef.current = {}; dirtyRef.current = false;
       setContext(null); setValues({}); setDirty(false); setBusy(''); setUncertain(false);
       setRecovery(null); setPreview(''); setPreviewDirty(false); setMode('write');
       setOptions(null); setLinkUrl(''); setLinkLabel(''); setLanguage(''); setAlignments({});
@@ -90,22 +103,26 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
     }
     // Keep the last confirmed owner across a temporary expired-login state.
     draftOwner.current = identity;
-    if (loadedUser.current !== identity && !dirty && !busy && !loading) { loadedUser.current = identity; void load(); }
-  }, [user?.profileUrl, dirty, busy, loading, load]);
-  useEffect(() => { const warn = (event: BeforeUnloadEvent) => { if (dirtyRef.current || request.current && busy) { event.preventDefault(); event.returnValue = ''; } }; window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn); }, [busy]);
-  useEffect(() => { const back = (event: Event) => { if (!active) return; (event as Event & { ooHandledByScreen?: boolean }).ooHandledByScreen = true; event.preventDefault(); event.stopImmediatePropagation(); if (busy) return; if (leave) { leaveDestination.current = null; setLeave(false); return; } if (removeTarget) { setRemoveTarget(null); return; } if (options) { setOptions(null); return; } if (dirtyRef.current || pendingUpload) setLeave(true); else exitEditor(); }; window.addEventListener('openorigin:back', back); return () => window.removeEventListener('openorigin:back', back); }, [active, busy, leave, removeTarget, options, pendingUpload]);
+    if (loadedUser.current !== identity && !dirty && !busy && !loading) { loadedUser.current = identity; void load(recovery); }
+  }, [user?.profileUrl, dirty, busy, loading, load, context?.status, recovery]);
+  useEffect(() => { const warn = (event: BeforeUnloadEvent) => { if (hasUnsaved || request.current && busy) { event.preventDefault(); event.returnValue = ''; } }; window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn); }, [busy, hasUnsaved]);
+  useEffect(() => { const back = (event: Event) => { if (!active) return; (event as Event & { ooHandledByScreen?: boolean }).ooHandledByScreen = true; event.preventDefault(); event.stopImmediatePropagation(); if (busy) return; if (leave) { leaveDestination.current = null; setLeave(false); return; } if (removeTarget) { setRemoveTarget(null); return; } if (options) { setOptions(null); return; } if (hasUnsaved) setLeave(true); else exitEditor(); }; window.addEventListener('openorigin:back', back); return () => window.removeEventListener('openorigin:back', back); }, [active, busy, leave, removeTarget, options, hasUnsaved]);
 
   const remember = () => { if (bodyRef.current) selection.current = { start: bodyRef.current.selectionStart, end: bodyRef.current.selectionEnd }; };
   function fieldValue(control: EditorControl): EditorValue { return values[control.key] ?? control.value; }
   function change(control: EditorControl, value: EditorValue) {
     if (!context) return;
+    const cleared = control.board && value === true
+      ? context.controls.filter(item => item.tag && item.sectionId && item.sectionId !== control.choiceValue && fieldValue(item))
+      : [];
     setValues(previous => {
       const next = { ...previous, [control.key]: value };
+      for (const item of cleared) next[item.key] = false;
       if (control.type === 'radio' && value === true) for (const other of context.controls) if (other.key !== control.key && other.name === control.name && other.type === 'radio') next[other.key] = false;
       if (control.key === context.visibilityKey && value === 'author_only') for (const other of context.controls) if (other.bump) next[other.key] = false;
       return next;
     });
-    setDirty(true); setPreviewDirty(true); setNote('输入尚未保存。');
+    setDirty(true); setPreviewDirty(true); setNote(cleared.length ? '已切换板块并清除原板块的标签，请重新选择。' : '输入尚未保存。');
   }
   function snapshot(): EditorSelection { return { value: bodyRef.current?.value ?? body, ...selection.current }; }
   function commit(updated: EditorSelection, record = true) {
@@ -160,35 +177,114 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
   function restore() {
     if (!recovery || !context) return;
     const restored = { ...values };
-    for (const control of context.controls) { if (control.asset || control.bump || control.disabled || control.readOnly) continue; const siblings = context.controls.filter(candidate => candidate.name === control.name && candidate.type === control.type && !candidate.asset); const previous = recovery.controls.filter(candidate => candidate.name === control.name && candidate.type === control.type && !candidate.asset)[siblings.indexOf(control)]; if (!previous) continue; const value = recovery.values[previous.key]; if (value === undefined) continue; if (control.options) { const list = Array.isArray(value) ? value : [String(value)]; if (list.some(entry => !control.options!.some(option => option.value === entry && !option.disabled))) continue; } restored[control.key] = value; }
+    for (const control of context.controls) {
+      if (control.asset || control.bump || control.disabled || control.readOnly) continue;
+      const sameField = (item: EditorControl) => item.name === control.name && item.type === control.type && !item.asset
+        && item.choiceValue === control.choiceValue && item.sectionId === control.sectionId;
+      const previous = recovery.controls.filter(sameField)[context.controls.filter(sameField).indexOf(control)];
+      if (!previous || previous.disabled || previous.readOnly) continue;
+      const value = recovery.values[previous.key];
+      if (value === undefined) continue;
+      if (control.options) {
+        const list = Array.isArray(value) ? value : [String(value)];
+        if (list.some(entry => !control.options!.some(option => option.value === entry && !option.disabled))) continue;
+      }
+      if (control.type === 'radio') {
+        if (!value) continue;
+        for (const other of context.controls) if (other.name === control.name && other.type === 'radio') restored[other.key] = false;
+      }
+      restored[control.key] = value;
+    }
     setValues(restored); setRecovery(null); setDirty(true); setNote('已恢复输入。附件和版本以服务器最新状态为准，请核对后提交。');
   }
   function field(control: EditorControl) {
     const value = fieldValue(control), bumpDisabled = control.bump && context ? editorBumpDisabled(context, values) : false;
     const disabled = locked || control.disabled && !control.bump || Boolean(bumpDisabled);
-    const common = { id: `editor-${control.key}`, name: control.name, disabled, required: control.required, readOnly: control.readOnly, 'aria-label': control.label };
-    if (['checkbox', 'radio'].includes(control.type)) return <div className="oo-editor-check" key={control.key}><label><input {...common} type={control.type} checked={Boolean(value)} onChange={event => change(control, event.target.checked)} /><span>{control.label}</span></label>{control.bump && bumpDisabled && <small>{editorValue(context!, values, 'visibility') === 'author_only' ? '仅作者可见的帖子不支持重新顶帖。' : context?.bumpReason}</small>}</div>;
-    return <div className={`oo-editor-field${control.key === context?.titleKey ? ' oo-editor-title-field' : ''}`} key={control.key}><label htmlFor={common.id}>{control.label}{control.required ? ' *' : ''}</label>{control.type === 'select' ? <select {...common} multiple={control.multiple} value={Array.isArray(value) ? value : String(value)} onChange={event => change(control, control.multiple ? Array.from(event.target.selectedOptions).map(option => option.value) : event.target.value)}>{control.options?.map((option, index) => <option key={`${index}-${option.value}`} value={option.value} disabled={option.disabled}>{option.label}</option>)}</select> : control.type === 'textarea' ? <textarea {...common} value={String(value)} rows={3} maxLength={control.maxLength} placeholder={control.placeholder} onChange={event => change(control, event.target.value)} /> : <input {...common} type={control.type} value={String(value)} maxLength={control.maxLength} min={control.min} max={control.max} step={control.step} pattern={control.pattern || undefined} placeholder={control.placeholder} onChange={event => change(control, event.target.value)} />}</div>;
+    const title = control.key === context?.titleKey;
+    const summary = control.name === 'summary' && (control.type === 'textarea' || control.type === 'text');
+    const label = summary && control.label.startsWith('简介') ? '简介' : control.label;
+    const help = summary && label === '简介' ? control.label.slice(2).trim() : '';
+    const common = { id: `editor-${control.key}`, name: control.name, disabled, required: control.required, readOnly: control.readOnly, 'aria-label': label };
+    if (control.type === 'checkbox' || control.type === 'radio') {
+      const input = <input {...common} type={control.type} disabled={disabled || control.readOnly} value={control.choiceValue} checked={Boolean(value)} onChange={event => change(control, event.target.checked)} />;
+      if (control.board || control.tag || control.event) {
+        const [heading, detail] = label.split(/(?=勾选后)/, 2);
+        return <div key={control.key} className={control.event ? 'oo-editor-event-card' : 'oo-editor-option'}>
+          <label className={control.event ? 'oo-editor-event' : 'oo-editor-choice'}>
+            {input}
+            <span>
+              <span>{control.event ? heading : label}</span>
+              {control.event && <small>{control.disabled ? '不可选' : value ? '已选择' : '未选择'}</small>}
+              {value && <Check aria-hidden="true" size={15} />}
+            </span>
+          </label>
+          {control.event && detail && <details><summary>参与说明</summary><p>{detail}</p></details>}
+        </div>;
+      }
+      return <div className="oo-editor-check" key={control.key}><label>{input}<span>{control.label}</span></label>{control.bump && bumpDisabled && <small>{editorValue(context!, values, 'visibility') === 'author_only' ? '仅作者可见的帖子不支持重新顶帖。' : context?.bumpReason}</small>}</div>;
+    }
+    if (control.type === 'select' && !control.multiple && control.options?.length
+      && (control.key === context?.visibilityKey || ['section', 'section_id', 'tag_board'].includes(control.name))) {
+      const visibility = control.key === context?.visibilityKey;
+      return <fieldset key={control.key} className={visibility ? 'oo-editor-visibility' : 'oo-editor-board-select'} disabled={disabled}>
+        <legend>{visibility ? '可见性' : label}{control.required && ' *'}</legend>
+        <div className="oo-editor-choices">{control.options.map((option, index) => (
+          <button key={index} type="button" aria-pressed={value === option.value} disabled={disabled || option.disabled}
+            onClick={() => { if (value !== option.value) change(control, option.value); }}>
+            {value === option.value && <Check size={15} aria-hidden="true" />}{option.label}
+          </button>
+        ))}</div>
+        {visibility && value === 'author_only' && <p className="oo-editor-help">仅你可见。授权站务因必要审查查阅时须留痕。</p>}
+        {visibility && value === 'public' && <p className="oo-editor-help">游客与成员均可阅读。</p>}
+      </fieldset>;
+    }
+    return <div className={`oo-editor-field${title ? ' oo-editor-title-field' : summary ? ' oo-editor-summary-field' : ''}`} key={control.key}>
+      <label htmlFor={common.id}>{label}{control.required && ' *'}{(summary || title) && control.maxLength && <small>{String(value).length} / {control.maxLength}</small>}</label>
+      {control.type === 'select' ? <select {...common} multiple={control.multiple} value={Array.isArray(value) ? value : String(value)} onChange={event => change(control, control.multiple ? Array.from(event.target.selectedOptions).map(option => option.value) : event.target.value)}>{control.options?.map((option, index) => <option key={`${index}-${option.value}`} value={option.value} disabled={option.disabled}>{option.label}</option>)}</select>
+        : control.type === 'textarea' ? <textarea {...common} value={String(value)} rows={summary ? 2 : 3} maxLength={control.maxLength} placeholder={control.placeholder} onChange={event => change(control, event.target.value)} />
+        : <input {...common} type={control.type} value={String(value)} maxLength={control.maxLength} min={control.min} max={control.max} step={control.step} pattern={control.pattern || undefined} placeholder={control.placeholder || (title ? '写一个清晰的标题' : undefined)} onChange={event => change(control, event.target.value)}
+          onKeyDown={event => { if (title && event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            (event.currentTarget.form?.querySelector<HTMLElement>('[name="summary"]:not(:disabled)') || bodyRef.current)?.focus();
+          } }} />}
+      {help && <p className="oo-editor-help">{help}</p>}
+    </div>;
   }
   function exitEditor(destination: string | null = null) { request.current?.abort(); if (destination) callbacks.current.onNavigate(destination); else callbacks.current.onBack(); }
   function finishLeave() { const destination = leaveDestination.current; leaveDestination.current = null; exitEditor(destination); }
-  function previewLink(event: MouseEvent<HTMLDivElement>) { const link = (event.target as Element).closest('a[href]'); if (!link) return; event.preventDefault(); const url = new URL(link.getAttribute('href')!, FORUM_ORIGIN); const destination = url.origin === FORUM_ORIGIN ? url.pathname + url.search + url.hash : url.href; if (dirty) { leaveDestination.current = destination; setLeave(true); } else callbacks.current.onNavigate(destination); }
-  const metadata = context?.controls.filter(control => !control.asset && control.key !== context.bodyKey && control.key !== context.titleKey) || [];
+  function previewLink(event: MouseEvent<HTMLDivElement>) { const link = (event.target as Element).closest('a[href]'); if (!link) return; event.preventDefault(); const url = new URL(link.getAttribute('href')!, FORUM_ORIGIN); const destination = url.origin === FORUM_ORIGIN ? url.pathname + url.search + url.hash : url.href; if (hasUnsaved) { leaveDestination.current = destination; setLeave(true); } else callbacks.current.onNavigate(destination); }
+  const board = context && editorBoard(context, values);
+  const metadata = context?.controls.filter(control => !control.asset && control.key !== context.bodyKey && control.key !== context.titleKey
+    && (!control.sectionId || control.sectionId === board)) || [];
+  const boards = metadata.filter(control => control.board);
+  const tags = metadata.filter(control => control.tag);
+  const events = metadata.filter(control => control.event);
+  const other = metadata.filter(control => !control.board && !control.tag && !control.event && control.name !== 'summary');
 
   return <section className="oo-post-editor" aria-label={context?.mode === 'edit_post' ? '编辑帖子' : '发布帖子'}>
-    <header className="oo-editor-header"><button type="button" aria-label="返回" disabled={Boolean(busy)} onClick={() => dirty || pendingUpload ? setLeave(true) : exitEditor()}><ArrowLeft size={23} /></button><div><h1>{context?.mode === 'edit_post' ? '编辑帖子' : '发布帖子'}</h1><small>{user?.name || 'openorigin'}</small></div><button type="button" aria-label="重新读取并核对服务器内容" disabled={locked} onClick={() => void load(dirty || uncertain)}>重新读取</button></header>
-    <main className="oo-editor-scroll">
+    <header className="oo-editor-header"><button type="button" aria-label="返回" disabled={Boolean(busy)} onClick={() => hasUnsaved ? setLeave(true) : exitEditor()}><ArrowLeft size={23} /></button><div><h1>{context?.mode === 'edit_post' ? '编辑帖子' : '发布帖子'}</h1><small>{user?.name || 'openorigin'}</small></div></header>
+    <main ref={scrollRef} className="oo-editor-scroll">
       {loading && <div className="oo-editor-status" role="status"><LoaderCircle className="oo-spin" size={20} />正在读取编辑权限…</div>}
       {error && <p className="oo-editor-error" role="alert">{error}</p>}
       {busy && <p className="oo-editor-status" role="status"><LoaderCircle className="oo-spin" size={18} />{busy}</p>}
-      {uncertain && <div className="oo-editor-notice"><strong>先核对上次操作结果</strong><p>输入仍保留。重新读取会显示服务器最新内容，并提供恢复输入的选项。</p><Button type="button" rounded tonal disabled={locked} onClick={() => void load(true)}>重新读取并核对</Button></div>}
-      {recovery && <div className="oo-editor-notice"><strong>正在显示服务器最新内容</strong><p>上次输入仍暂存在本页面。核对草稿、附件和发布结果后，可恢复文字继续编辑。</p><div className="oo-editor-actions"><Button type="button" rounded tonal onClick={restore}>恢复我的输入</Button><Button type="button" rounded clear onClick={() => setRecovery(null)}>使用服务器内容</Button></div></div>}
+      {ready && uncertain && <div className="oo-editor-notice"><strong>先核对上次操作结果</strong><p>输入仍保留。重新读取会显示服务器最新内容，并提供恢复输入的选项。</p><Button type="button" rounded tonal disabled={locked} onClick={reload}>重新读取并核对</Button></div>}
+      {reviewing && <div className="oo-editor-notice" role="status"><strong>正在显示服务器最新内容</strong><p>上次输入仍暂存在本页面。核对草稿、附件和发布结果后，可恢复文字继续编辑。</p><div className="oo-editor-actions"><Button type="button" rounded tonal onClick={restore}>恢复我的输入</Button><Button type="button" rounded clear onClick={() => { setRecovery(null); setNote(''); }}>使用服务器内容</Button></div></div>}
       {!loading && (!user || context?.status === 'login_required') && <div className="oo-editor-notice"><p>{context?.reason || '登录后继续编辑。同一账号重新登录后会保留未保存的输入。'}</p><Button type="button" rounded onClick={() => callbacks.current.onLogin()}>登录后继续</Button></div>}
-      {!loading && (!context || context.status === 'unavailable') && <div className="oo-editor-notice"><p>{context?.reason || '编辑器暂未能读取。'}</p><Button type="button" rounded tonal onClick={() => void load(dirty)}>重新读取</Button></div>}
-      {user && !identityChanged && context?.status === 'ready' && <form onSubmit={event => { event.preventDefault(); void publish(); }}>
+      {!loading && user && !identityChanged && (!context || context.status === 'unavailable') && <div className="oo-editor-notice"><p>{context?.reason || '编辑器暂未能读取。'}</p><Button type="button" rounded tonal onClick={reload}>重新读取</Button></div>}
+      {ready && <form onSubmit={event => { event.preventDefault(); void publish(); }}>
         {context.reason && <p className="oo-editor-notice">{context.reason}</p>}
         {context.controls.filter(control => control.key === context.titleKey).map(field)}
-        {metadata.length > 0 && <details className="oo-editor-metadata" open><summary>分类、可见性与帖子选项</summary>{metadata.map(field)}</details>}
+        {metadata.filter(control => control.name === 'summary').map(field)}
+        {(boards.length > 0 || tags.length > 0 || events.length > 0 || other.length > 0) && <details className="oo-editor-metadata" open>
+          <summary>发布选项<ChevronDown size={17} aria-hidden="true" /></summary>
+          {boards.length > 0 && <fieldset><legend>发布板块</legend><div className="oo-editor-choices">{boards.map(field)}</div></fieldset>}
+          {tags.length > 0 && <fieldset><legend>帖子标签 <small>已选 {tags.filter(tag => fieldValue(tag)).length}{context.tagLimits ? ' / 5 · 至少选 1 个' : ' 个'}</small></legend>
+            <div className="oo-editor-choices">{tags.map(field)}</div>
+            {note.startsWith('已切换板块') && <p className="oo-editor-help" role="status">{note}</p>}
+          </fieldset>}
+          {other.map(field)}
+          {events.length > 0 && <fieldset><legend>参与活动</legend>{events.map(field)}</fieldset>}
+        </details>}
         <div className="oo-editor-body-bar"><span>正文 <small>{editorLength(body)} / 40000</small></span><div><button type="button" className={mode === 'write' ? 'active' : ''} disabled={locked} onClick={() => setMode('write')}>编辑</button><button type="button" className={mode === 'preview' ? 'active' : ''} disabled={locked || !context.canPreview} onClick={() => void showPreview()}>预览</button></div></div>
         {mode === 'write' ? <>
           <div className="oo-editor-tools" aria-label="Markdown 格式工具">{tools.map(({ format: kind, label, Icon }) => <button key={kind} type="button" aria-label={label} title={label} disabled={locked || !context.canPreview} onPointerDown={event => event.preventDefault()} onClick={() => format(kind)}><Icon size={19} /></button>)}<button type="button" aria-label="撤销" disabled={locked || !undo.current.length} onPointerDown={event => event.preventDefault()} onClick={() => history('undo')}><Undo2 size={19} /></button><button type="button" aria-label="重做" disabled={locked || !redo.current.length} onPointerDown={event => event.preventDefault()} onClick={() => history('redo')}><Redo2 size={19} /></button></div>
@@ -200,7 +296,11 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
           {uploadProgress && <div className="oo-editor-upload" role="status"><strong>{pendingUpload?.file.name || '附件'}</strong><progress max={100} value={uploadProgress.percent} /><span>{uploadProgress.phase === 'failed' ? '上传结果未确认，请核对或重试原文件。' : uploadProgress.phase === 'confirmed' ? '已确认上传' : uploadProgress.phase === 'finishing' ? '分片已传输，正在校验合并…' : uploadProgress.phase === 'cancelling' ? '正在取消并核对结果…' : uploadProgress.phase === 'retrying' ? '正在重试分片…' : uploadProgress.percent !== undefined ? `已确认 ${uploadProgress.percent}%` : '正在传输并等待确认…'}</span>{pendingUpload && uploading && <button type="button" disabled={uploadProgress.phase === 'cancelling'} onClick={() => void cancelEditorUpload(context)}>取消上传</button>}{pendingUpload && !uploading && canRetryEditorUpload(context, pendingUpload.file) && <button type="button" disabled={locked} onClick={() => void startUpload(pendingUpload.file, pendingUpload.kind)}>用原文件重试核对</button>}</div>}
           <div className="oo-editor-assets">{context.assets.map(asset => { const removed = asset.removeControl && values[asset.removeControl] === true; return <article key={asset.key} className={removed ? 'oo-editor-asset removed' : 'oo-editor-asset'}>{asset.url && <img src={asset.url} alt={asset.label} loading="lazy" />}<div className="oo-editor-asset-content"><strong>{asset.label}</strong><div className="oo-editor-asset-actions"><button type="button" disabled={locked || !asset.canInsert || Boolean(removed) || mode !== 'write'} onClick={() => format('paragraph', '\n' + editorAssetToken(asset, alignments[asset.key] || 'center') + '\n')}>插入正文</button>{asset.kind === 'image' && <select aria-label={`${asset.label}对齐`} value={alignments[asset.key] || body.match(new RegExp(`oo-image:${asset.key}\\)\\{(left|center|right)\\}`))?.[1] || 'center'} disabled={locked || Boolean(removed)} onChange={event => { const alignment = event.target.value as 'center' | 'left' | 'right'; setAlignments(previous => ({ ...previous, [asset.key]: alignment })); const updated = alignEditorAsset(body, asset, alignment); if (updated !== body) commit({ value: updated, start: selection.current.start, end: selection.current.end }); }}><option value="center">居中</option><option value="left">左对齐</option><option value="right">右对齐</option></select>}{asset.canRemove && <button type="button" aria-label={`移除${asset.label}`} disabled={locked || uncertain} onClick={() => setRemoveTarget(asset)}><Trash2 size={15} />移除草稿</button>}</div>{[asset.footerControl, asset.removeControl].map(key => { const control = context.controls.find(item => item.key === key); return control ? field(control) : null; })}</div></article>; })}</div>
         </details>
-        <p className="oo-editor-help" role="status">{note}</p><div className="oo-editor-submit"><Button type="button" rounded tonal disabled={locked || uncertain || !context.canDraft} onClick={() => void save()}><Save size={17} />保存草稿</Button><Button type="submit" rounded disabled={locked || uncertain || !context.canPublish}><Send size={17} />{context.mode === 'edit_post' ? '保存修改' : '发布帖子'}</Button></div>{!context.canDraft && <p className="oo-editor-help">{context.mode === 'edit_post' ? '编辑已发布帖子时不使用新帖草稿，修改需点击保存。' : '服务器未提供可用的草稿版本，暂不可保存草稿。'}</p>}
+        <div className="oo-editor-sync">
+          <p className="oo-editor-help" role="status">{note}</p>
+          {!uncertain && !reviewing && <button type="button" aria-label="重新读取并核对服务器内容" disabled={locked} onClick={reload}>重新读取</button>}
+        </div>
+        <div className="oo-editor-submit"><Button type="button" rounded tonal disabled={locked || uncertain || !context.canDraft} onClick={() => void save()}><Save size={17} />保存草稿</Button><Button type="submit" rounded disabled={locked || uncertain || !context.canPublish}><Send size={17} />{context.mode === 'edit_post' ? '保存修改' : '发布帖子'}</Button></div>{!context.canDraft && <p className="oo-editor-help">{context.mode === 'edit_post' ? '编辑已发布帖子时不使用新帖草稿，修改需点击保存。' : '服务器未提供可用的草稿版本，暂不可保存草稿。'}</p>}
       </form>}
     </main>
     {leave && <div className="oo-editor-dialog-backdrop"><div role="dialog" aria-modal="true" aria-labelledby="oo-editor-leave-title" className="oo-editor-dialog"><h2 id="oo-editor-leave-title">离开编辑器？</h2><p>尚未保存的文字只保留在本页面，离开后会丢失。已上传的附件以服务器草稿为准。</p><Button type="button" rounded tonal onClick={() => { leaveDestination.current = null; setLeave(false); }}>继续编辑</Button><Button type="button" rounded clear onClick={finishLeave}>放弃未保存输入并离开</Button></div></div>}

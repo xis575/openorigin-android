@@ -2,7 +2,7 @@ import { act, createElement, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ForumPage, { type ForumPageProps } from './ForumPage';
-import { parseAppPage, type AppPageData, type AppPageDiscussion, type AppPageSubmitResult } from '../lib/app-page';
+import { AppPageError, parseAppPage, type AppPageData, type AppPageDiscussion, type AppPageSubmitResult } from '../lib/app-page';
 import { type ZipUnlockContext, type ZipUnlockResult } from '../lib/coins';
 import { downloadForumFile } from '../lib/native';
 
@@ -56,6 +56,74 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
 
 describe('社区表单的账号归属', () => {
+  it('个人设置页内返回走上级，保护输入；放弃时清除草稿和原生文件选择', async () => {
+    const data = page();
+    data.title = '个人设置';
+    data.nodes.unshift({ kind: 'back', label: '返回', key: 'settings-back' });
+    data.forms[0].fields.push({ name: 'img', type: 'file', label: '头像图片', required: true, initial: '', disabled: false, readOnly: false, accept: 'image/*' });
+    mocks.load.mockResolvedValue(data);
+    await render(accountA);
+    expect(host.querySelectorAll('button[aria-label="返回"]')).toHaveLength(1);
+    const back = () => host.querySelector<HTMLButtonElement>('.oo-account-back')!;
+    const file = host.querySelector<HTMLInputElement>('input[type=file]')!;
+    const selected = new File(['fixture'], '头像.png', { type: 'image/png' });
+    const clear = vi.fn();
+    Object.defineProperties(file, { files: { configurable: true, value: [selected] }, value: { configurable: true, set: clear } });
+    await act(async () => { file.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(host.textContent).toContain(selected.name);
+    await act(async () => back().click());
+    expect(props.onBack).not.toHaveBeenCalled();
+    await click('继续填写');
+    expect(host.textContent).toContain(selected.name);
+    await click('清除选择');
+    await act(async () => back().click());
+    expect(props.onBack).toHaveBeenCalledOnce();
+    await type('修改后的昵称');
+    await act(async () => { file.dispatchEvent(new Event('change', { bubbles: true })); });
+    clear.mockClear();
+    await act(async () => back().click());
+    await click('放弃输入并离开');
+    expect(clear).toHaveBeenCalledWith('');
+    expect(host.textContent).not.toContain(selected.name);
+    expect(input().value).toBe('服务器默认');
+    expect(props.onBack).toHaveBeenCalledTimes(2);
+    expect(props.onNavigate).not.toHaveBeenCalled();
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  it('复制 UID 被拒绝时不把号码当作链接打开', async () => {
+    const data = page();
+    data.nodes.push({ kind: 'member-id', key: 'uid', uid: '005612', name: '合成昵称' });
+    mocks.load.mockResolvedValue(data);
+    const writeText = vi.fn().mockRejectedValue(new Error('rejected'));
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const opened = vi.fn();
+    window.addEventListener('openorigin:content-link', opened);
+    try {
+      await render(accountA); await click('复制 UID');
+      expect(writeText).toHaveBeenCalledExactlyOnceWith('005612');
+      expect(opened).not.toHaveBeenCalled();
+    } finally { window.removeEventListener('openorigin:content-link', opened); }
+  });
+
+  it.each(['discussion', 'calendar'] as const)('刷新中断%s且主页面刷新失败，仍可重试；过期登录不会卡在加载中', async kind => {
+    const data = page();
+    const label = '展开合成内容';
+    data.nodes.push(kind === 'discussion' ? { kind, label, key: 'expand', discussionKey: 'test' } : { kind, label, key: 'expand', calendarKey: 'test' });
+    mocks.load.mockResolvedValueOnce(data).mockRejectedValueOnce(new AppPageError('离线', 'network'));
+    const first = deferred<AppPageDiscussion>();
+    mocks[kind].mockReturnValueOnce(first.promise).mockRejectedValueOnce(new AppPageError('请登录', 'login_required'));
+    await render(accountA); await click(label);
+    await act(async () => { window.dispatchEvent(new Event('openorigin:resume')); });
+    expect(mocks[kind].mock.calls[0][2].aborted).toBe(true);
+    expect(host.textContent).toContain('离线');
+    await click(label);
+    expect(mocks[kind]).toHaveBeenCalledTimes(2);
+    expect(props.onLogin).toHaveBeenCalledOnce();
+    await act(async () => first.resolve({ nodes: [], forms: [] }));
+    expect(host.textContent).toContain('请登录');
+  });
+
   it('同账号临时退出登录时隐藏旧表单，重新登录仍保留未保存输入', async () => {
     await render(accountA); await type('账号 A 未保存输入');
     await render(null);
@@ -167,4 +235,146 @@ describe('社区表单的账号归属', () => {
     await act(async () => second.resolve(zipResult(mocks.zip.mock.calls[1][0] as ZipUnlockContext, 'fixture-new')));
     expect(downloadForumFile).toHaveBeenCalledExactlyOnceWith(attachment + '&dl=1&ticket=fixture-new', 'fixture.zip');
   });
+});
+
+it('社区页面初次读取失败只提供一次重试，成功后移除刷新入口', async () => {
+  mocks.load.mockRejectedValueOnce(new Error('网络中断'));
+  await render(accountA);
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('网络中断');
+  const reloads = () => Array.from(host.querySelectorAll('button')).filter(button =>
+    ['刷新页面数据', '重试', '重新读取'].includes(button.getAttribute('aria-label') || button.textContent || ''));
+  expect(reloads()).toHaveLength(1);
+  await click('重试');
+  expect(mocks.load).toHaveBeenCalledTimes(2);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(reloads()).toHaveLength(0);
+});
+
+it('同账号重新读取时保留原页面，失效的提交入口不能提交；失败后原位重试', async () => {
+  await render(accountA);
+  const field = input();
+  const retry = vi.fn();
+  let fail!: (failure: Error) => void;
+  mocks.load.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+  await act(async () => { window.dispatchEvent(new Event('openorigin:resume')); });
+  expect(input()).toBe(field);
+  expect(submitButton().disabled).toBe(true);
+  await submit();
+  expect(mocks.submit).not.toHaveBeenCalled();
+  await act(async () => fail(new Error('网络中断')));
+  expect(input()).toBe(field);
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('网络中断');
+  mocks.load.mockImplementationOnce(async () => { retry(); return page(); });
+  await click('刷新页面数据');
+  expect(retry).toHaveBeenCalledOnce();
+  expect(host.querySelector('[role=alert]')).toBeNull();
+  expect(submitButton().disabled).toBe(false);
+});
+
+it('消息中心的数量徽标和通知按钮保留真实目标，筛选不吞掉消息正文', async () => {
+  props.path = '/notice';
+  const result = parseAppPage(`<main><h1>消息中心</h1><nav><a href="/notice">全部通知<span>21</span></a>
+    <a href="/notice?view=staff">站务通知<span>3</span></a></nav>
+    <article class="o-message-item is-unread"><h2><a href="/msg?id=15">新回复</a></h2><p>消息详情</p></article></main>`, props.path);
+  mocks.load.mockResolvedValueOnce(result);
+  await render(accountA);
+  expect(host.querySelector('[aria-current=page] .oo-hub-value')?.textContent).toBe('21');
+  await click('站务通知3');
+  expect(props.onNavigate).toHaveBeenCalledWith('/notice?view=staff');
+  const card = host.querySelector<HTMLButtonElement>('.oo-forum-message-open')!;
+  expect(card.textContent).toContain('消息详情');
+  expect(card.textContent).toContain('查看帖子');
+  await act(async () => card.click());
+  expect(props.onNavigate).toHaveBeenCalledWith('/msg?id=15');
+  expect(host.querySelector('.oo-forum-message.is-unread')?.textContent).toContain('消息详情');
+});
+
+it('站务卡片只使用一处真实详情入口，与分类按钮分开处理', async () => {
+  props.path = '/notice?view=staff';
+  props.onSelectSection = vi.fn();
+  mocks.load.mockResolvedValueOnce(parseAppPage(`<main><h1>消息中心</h1>
+    <nav><a href="/notice">全部通知</a><a href="/notice?view=staff">站务通知</a>
+    <a href="/account?view=preferences">通知偏好</a></nav>
+    <article class="o-message-item"><h2>站务通知标题</h2><p>正文说明</p>
+    <footer><a href="/notice?view=staff&amp;id=41">查看通知 →</a></footer></article>
+    <p><a href="/account?view=preferences">通知偏好</a></p></main>`, props.path));
+  await render(accountA);
+  expect(host.textContent?.match(/通知偏好/g)).toHaveLength(1);
+  await click('全部通知');
+  expect(props.onSelectSection).toHaveBeenCalledExactlyOnceWith('/notice');
+  expect(props.onNavigate).not.toHaveBeenCalled();
+  const buttons = host.querySelectorAll<HTMLButtonElement>('.oo-forum-message button');
+  expect(buttons).toHaveLength(1);
+  expect(buttons[0].textContent).toContain('正文说明');
+  await act(async () => buttons[0].click());
+  expect(props.onNavigate).toHaveBeenCalledExactlyOnceWith('/notice?view=staff&id=41');
+});
+
+it('切换分类失败不把旧内容当作新页面分享；重试成功后恢复可用', async () => {
+  props.path = '/notice';
+  const notice = (label: string) => parseAppPage(`<main><h1>消息中心</h1><p>${label}</p></main>`, props.path);
+  mocks.load.mockResolvedValueOnce(notice('原分类内容'));
+  await render(accountA);
+  props.path = '/notice?view=staff';
+  mocks.load.mockRejectedValueOnce(new Error('网络中断'));
+  await render(accountA);
+  expect(host.textContent).toContain('原分类内容');
+  const tools = () => host.querySelector<HTMLButtonElement>('[aria-label="页面操作"]')!;
+  expect(tools().disabled).toBe(true);
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('仍显示上次的内容');
+  mocks.load.mockResolvedValueOnce(notice('新站务内容'));
+  await click('重试');
+  expect(host.textContent).toContain('新站务内容');
+  expect(host.textContent).not.toContain('原分类内容');
+  expect(tools().disabled).toBe(false);
+});
+
+it('放弃草稿后继续原来的栏目切换，而不是多开详情', async () => {
+  props.onSelectSection = vi.fn();
+  const source = page();
+  source.nodes.unshift({ key: 'sections', kind: 'navigation', variant: 'account', label: '账户导航', children: [],
+    items: [{ label: '我的邀请', href: '/account?view=invites' }] });
+  mocks.load.mockResolvedValueOnce(source);
+  await render(accountA);
+  await type('未提交的内容');
+  await click('我的邀请');
+  expect(props.onSelectSection).not.toHaveBeenCalled();
+  await click('放弃输入并离开');
+  expect(props.onSelectSection).toHaveBeenCalledExactlyOnceWith('/account?view=invites');
+  expect(props.onNavigate).not.toHaveBeenCalled();
+});
+
+it('短选项使用可点选控件，禁用项、当前值和提交字段不变', async () => {
+  const data = parseAppPage(`<meta name="csrf-token" content="test-only-placeholder"><main>
+    <form data-settings-form method="post"><label>通知范围<select name="scope" required>
+      <option value="public" selected>公开</option><option value="private">仅本人</option>
+      <optgroup label="站务" disabled><option value="staff">仅站务</option></optgroup>
+    </select></label><button type="submit">提交范围</button></form></main>`, props.path);
+  mocks.load.mockResolvedValueOnce(data);
+  await render(accountA);
+  expect(host.querySelector('.oo-choice-group legend')?.textContent).toBe('通知范围 *');
+  const options = host.querySelectorAll<HTMLInputElement>('input[name=scope]');
+  expect(options[0].checked).toBe(true);
+  expect(options[2].disabled).toBe(true);
+  await act(async () => options[1].click());
+  await submit();
+  expect(mocks.submit.mock.calls[0][2]).toEqual({ scope: 'private' });
+});
+
+it('足迹整卡打开帖子；移除先针对标题确认，系统返回只取消弹窗', async () => {
+  props.path = '/user?identity=a&view=history';
+  const data = parseAppPage(`<meta name="csrf-token" content="synthetic-history"><main><h1>测试账号</h1>
+    <article data-history-page-row="5"><h2>合成帖子</h2><a href="/msg?id=5">阅读帖子 →</a>
+    <time>1分钟前</time><button data-history-page-remove="5">移除</button></article></main>`, props.path);
+  mocks.load.mockResolvedValueOnce(data);
+  await render(accountA);
+  expect(host.querySelector('.oo-forum-toolbar')?.textContent).toContain('我的足迹');
+  await act(async () => host.querySelector<HTMLButtonElement>('.oo-trail-open')!.click());
+  expect(props.onNavigate).toHaveBeenCalledExactlyOnceWith('/msg?id=5');
+  await click('移除');
+  expect(host.querySelector('[role=dialog]')?.textContent).toContain('合成帖子');
+  await act(async () => { window.dispatchEvent(new Event('openorigin:back', { cancelable: true })); });
+  expect(host.querySelector('[role=dialog]')).toBeNull();
+  expect(props.onBack).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
 });

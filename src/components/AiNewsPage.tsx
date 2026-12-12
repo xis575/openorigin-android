@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, CircleAlert, Eye, Languages, LoaderCircle, MessageCircle, Newspaper, RefreshCw, Search, Share2 } from 'lucide-react';
 import type { HomeData } from '../lib/forum';
-import { aiNewsJumpPath, aiNewsSearchPath, AiNewsError, loadAiNews, type AiNewsData, type AiNewsItem } from '../lib/ai-news';
+import { aiNewsJumpPath, aiNewsSearchPath, aiNewsTargetKey, AiNewsError, loadAiNews, type AiNewsData, type AiNewsItem } from '../lib/ai-news';
 import { copyText, FORUM_ORIGIN, shareForumPage, showContentLink } from '../lib/native';
 import { useUiText } from '../lib/ui-language';
 import './AiNewsPage.css';
@@ -38,9 +38,14 @@ export default function AiNewsPage({ path, user, active = true, onBack, onLogin,
   }, [owner, path]);
   useEffect(() => {
     const controller = new AbortController();
-    setResult({ owner, loading: true });
+    setResult(previous => ({ owner, loading: true, data: previous.owner === owner ? previous.data : undefined }));
     loadAiNews(path, controller.signal).then(value => { if (!controller.signal.aborted) setResult({ owner, loading: false, data: value }); }).catch(failure => {
-      if (!controller.signal.aborted) setResult({ owner, loading: false, error: failure instanceof AiNewsError ? failure : new AiNewsError('新闻暂未能加载，请稍后重试。', 'network') });
+      if (controller.signal.aborted) return;
+      const error = failure instanceof AiNewsError ? failure : new AiNewsError('新闻暂未能加载，请稍后重试。', 'network');
+      // Retain a known page only during a temporary network error, never after access changes.
+      setResult(previous => ({ owner, loading: false, error,
+        data: error.code === 'network' && previous.owner === owner ? previous.data : undefined,
+      }));
     });
     return () => controller.abort();
   }, [owner, path, revision]);
@@ -51,18 +56,16 @@ export default function AiNewsPage({ path, user, active = true, onBack, onLogin,
   }, [active, loading]);
   function go(destination: string) {
     if (!usable() || navigationPending.current) return;
-    const destinationUrl = new URL(destination, FORUM_ORIGIN), currentUrl = new URL(path, FORUM_ORIGIN);
-    destinationUrl.searchParams.sort(); currentUrl.searchParams.sort();
-    if (destinationUrl.href === currentUrl.href) return;
+    if (aiNewsTargetKey(destination) === aiNewsTargetKey(path)) return;
     navigationPending.current = true;
     try { onNavigate(destination); } catch { navigationPending.current = false; setFormError('页面暂未能打开，请重试。'); }
   }
   function search(event: FormEvent) {
-    event.preventDefault(); if (!usable() || data?.kind !== 'archive' || loading) return;
+    event.preventDefault(); if (!usable() || data?.kind !== 'archive') return;
     try { const target = aiNewsSearchPath(data, query); setFormError(''); if (target !== path) go(target); } catch (failure) { setFormError(failure instanceof Error ? failure.message : '搜索词无效。'); }
   }
   function jump(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (!usable() || loading || data?.kind !== 'archive' || !data.jump) return;
+    event.preventDefault(); if (!usable() || data?.kind !== 'archive' || !data.jump) return;
     const input = event.currentTarget.elements.namedItem(data.jump.field) as HTMLInputElement | null;
     try { const target = aiNewsJumpPath(data, input?.value || ''); setFormError(''); go(target); } catch (failure) { setFormError(failure instanceof Error ? failure.message : '页码无效。'); }
   }
@@ -80,9 +83,17 @@ export default function AiNewsPage({ path, user, active = true, onBack, onLogin,
   const article = data?.kind === 'article' ? data : undefined;
   const content = article && original && article.original ? article.original : article;
   return <section className="oo-ai-news-page" ref={screen} aria-label={t('AI 新闻')}>
-    <header className="oo-ai-news-toolbar"><button type="button" aria-label={t('返回')} onClick={() => { if (usable()) onBack(); }}><ArrowLeft size={23} /></button><h1>{t('AI 新闻')}</h1><button type="button" aria-label={t('刷新新闻')} disabled={loading || !active} onClick={() => { if (usable()) setRevision(value => value + 1); }}><RefreshCw size={20} className={loading ? 'oo-spin' : ''} /></button></header>
+    <header className="oo-ai-news-toolbar">
+      <button type="button" aria-label={t('返回')} onClick={() => { if (usable()) onBack(); }}><ArrowLeft size={23} /></button>
+      <h1>{t('AI 新闻')}</h1>
+      {(!error || error.code === 'login_required') && <button type="button" aria-label={t('刷新新闻')} disabled={loading || !active} onClick={() => { if (usable()) setRevision(value => value + 1); }}><RefreshCw size={20} className={loading ? 'oo-spin' : ''} /></button>}
+    </header>
+    {data && error && <div className="oo-error" role="alert">
+      <CircleAlert size={18} /><span>{error.message}</span>
+      <button type="button" onClick={() => { if (usable()) setRevision(value => value + 1); }}>{t('重新读取')}</button>
+    </div>}
     <div className="oo-ai-news-scroll" ref={scroll} aria-busy={loading}>
-      {loading ? <div className="oo-ai-news-state" role="status"><LoaderCircle size={30} className="oo-spin" /><h2>{t('正在读取新闻')}</h2></div> : error ? <div className="oo-ai-news-state" role="alert"><CircleAlert size={32} /><h2>{t('新闻暂未能加载')}</h2><p>{error.message}</p><button type="button" onClick={() => { if (!usable()) return; if (error.code === 'login_required') onLogin(); else setRevision(value => value + 1); }}>{t(error.code === 'login_required' ? '登录社区账号' : '重新读取')}</button></div> : data?.kind === 'archive' ? <>
+      {!data && loading ? <div className="oo-ai-news-state" role="status"><LoaderCircle size={30} className="oo-spin" /><h2>{t('正在读取新闻')}</h2></div> : !data && error ? <div className="oo-ai-news-state" role="alert"><CircleAlert size={32} /><h2>{t('新闻暂未能加载')}</h2><p>{error.message}</p><button type="button" onClick={() => { if (!usable()) return; if (error.code === 'login_required') onLogin(); else setRevision(value => value + 1); }}>{t(error.code === 'login_required' ? '登录社区账号' : '重新读取')}</button></div> : data?.kind === 'archive' ? <>
         <div className="oo-ai-news-heading"><Newspaper size={25} aria-hidden="true" /><div><h2>{data.title}</h2>{data.summary && <p>{data.summary}</p>}</div></div>
         <nav className="oo-ai-news-categories" aria-label={t('新闻分类')}>{data.categories.map((category, index) => category.current ? <span aria-current="page" key={index}>{t(category.label)}{category.count && <small>{category.count}</small>}</span> : <button type="button" key={index} onClick={() => category.href && go(category.href)}>{t(category.label)}{category.count && <small>{category.count}</small>}</button>)}</nav>
         <form className="oo-ai-news-search" onSubmit={search}><label><Search size={18} aria-hidden="true" /><input type="search" aria-label={t('搜索 AI 新闻')} placeholder={t('搜索历史新闻')} maxLength={data.search.maxLength} value={query} onChange={event => setQuery(event.target.value)} /></label><button type="submit">{t('搜索')}</button></form>

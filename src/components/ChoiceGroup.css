@@ -1,0 +1,15 @@
+fieldset.oo-choice-group { border: none; padding: 0; margin: 14px 0; min-width: 0; }
+.oo-choice-group legend, .oo-choice-group small { font-size: 13px; color: var(--oo-secondary); line-height: 1.5; margin-bottom: 8px; }
+.oo-choice-group > div { display: flex; gap: 7px; flex-wrap: wrap; }
+.oo-choice-group label { position: relative; display: flex; flex: 1 0 72px; min-width: 0; overflow-wrap: anywhere; }
+.oo-choice-group input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.oo-choice-group label span {
+  display: flex; justify-content: center; align-items: center; flex: 1; gap: 4px; text-align: center;
+  min-height: 44px; border: 1px solid transparent; border-radius: 13px; background: var(--oo-surface-high);
+  color: var(--oo-text); font-size: 13px; line-height: 1.45; font-weight: 500; padding: 8px 5px;
+}
+.oo-choice-group input:checked + span { color: var(--oo-primary-strong); background: var(--oo-primary-soft); border-color: currentColor; font-weight: 600; }
+.oo-choice-group input:focus-visible + span { outline: 2px solid var(--oo-primary-strong); outline-offset: 2px; }
+.oo-choice-group input:disabled + span { opacity: .55; }
+.oo-choice-group label:active input:enabled + span { opacity: .75; }
+.oo-choice-group svg { flex: none; }

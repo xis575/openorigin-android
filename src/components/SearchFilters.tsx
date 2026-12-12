@@ -1,13 +1,45 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowLeft, RotateCcw, Search } from 'lucide-react';
+import { ArrowLeft, RotateCcw, Search, X } from 'lucide-react';
 import type { ForumSearch, Section } from '../lib/forum';
 import { useUiText } from '../lib/ui-language';
+import ChoiceGroup from './ChoiceGroup';
 import './SearchFilters.css';
 
 interface Props {
   sections: Section[]; value: ForumSearch; section?: number; query: string;
   onClose: () => void;
   onApply: (query: string, filters: ForumSearch, section?: number) => void;
+}
+
+export function AppliedFilters({ sections, value, section, query, onApply }: Omit<Props, 'onClose'>) {
+  const { t } = useUiText();
+  const chips: { key: keyof ForumSearch | 'section'; label: string }[] = [];
+  if (section) {
+    const name = sections.find(item => item.id === section)?.name || '#' + section;
+    chips.push({ key: 'section', label: t('板块') + '：' + name });
+  }
+  if (value.author) chips.push({ key: 'author', label: t('作者') + '：' + value.author });
+  if (value.level) {
+    const level = value.level === 'public' ? t('公开帖子') : value.level === 'restricted' ? t('等级受限')
+      : t('等级') + '：' + value.level;
+    chips.push({ key: 'level', label: level });
+  }
+  if (value.attach) chips.push({ key: 'attach', label: t(value.attach === '1' ? '有附件' : '无附件') });
+  if (value.scope === 'all') chips.push({ key: 'scope', label: t('正文与评论') });
+  if (!chips.length) return null;
+
+  function remove(key: keyof ForumSearch | 'section') {
+    const next = { ...value };
+    if (key !== 'section') delete next[key];
+    onApply(query, next, key === 'section' ? undefined : section);
+  }
+
+  return <div className="oo-applied-filters" role="group" aria-label={t('当前筛选')}>
+    {chips.map(({ key, label }) => <button type="button" key={key} onClick={() => remove(key)} aria-label={t('移除筛选') + '：' + label}>
+      <bdi>{label}</bdi><X size={14} aria-hidden="true" />
+    </button>)}
+    {chips.length > 1 && <button className="oo-clear-filters" type="button" aria-label={t('清除筛选')} onClick={() => onApply(query, {})}>{t('清除筛选')}</button>}
+  </div>;
 }
 
 export default function SearchFilters({ sections, value, section, query, onClose, onApply }: Props) {
@@ -27,10 +59,12 @@ export default function SearchFilters({ sections, value, section, query, onClose
     <form onSubmit={submit}>
       <label>{t("关键词")}<input value={keyword} onChange={e => setKeyword(e.target.value)} placeholder={t("搜索帖子或讨论")} autoFocus type="search" /></label>
       <label>{t("作者")}<input value={author} onChange={e => setAuthor(e.target.value)} placeholder={t("作者昵称或 UID")} /></label>
-      <label>{t("板块")}<select value={board} onChange={e => setBoard(e.target.value)}><option value="">{t("全部板块")}</option>{sections.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <label>{t("板块")}<select value={board} onChange={e => setBoard(e.target.value)}><option value="">{t("全部板块")}</option>{section && !sections.some(item => item.id === section) && <option value={section}>{t("板块")} #{section}</option>}{sections.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <label>{t("可见等级")}<select value={level} onChange={e => setLevel(e.target.value)}><option value="">{t("全部等级")}</option><option value="public">{t("公开帖子")}</option><option value="restricted">{t("等级受限")}</option>{[1,2,3,4,5,6,7,8,9].map(n => <option key={n} value={n}>Lv{n}</option>)}</select></label>
-      <label>{t("附件")}<select value={attach} onChange={e => setAttach(e.target.value)}><option value="">{t("不限")}</option><option value="1">{t("有附件")}</option><option value="0">{t("无附件")}</option></select></label>
-      <fieldset><legend>{t("搜索范围")}</legend><label><input type="radio" checked={scope === 'topics'} onChange={() => setScope('topics')} />{t("帖子正文")}</label><label><input type="radio" checked={scope === 'all'} onChange={() => setScope('all')} />{t("正文与评论")}</label></fieldset>
+      <ChoiceGroup label={t('附件')} name="attach" value={attach} onChange={next => setAttach(next === '1' || next === '0' ? next : '')}
+        options={[{ value: '', label: t('不限') }, { value: '1', label: t('有附件') }, { value: '0', label: t('无附件') }]} />
+      <ChoiceGroup label={t('搜索范围')} name="scope" value={scope} onChange={next => setScope(next === 'all' ? 'all' : 'topics')}
+        options={[{ value: 'topics', label: t('帖子正文') }, { value: 'all', label: t('正文与评论') }]} />
       <button type="submit" className="oo-filter-apply"><Search size={19} />{t("搜索")}</button>
     </form>
   </section>;

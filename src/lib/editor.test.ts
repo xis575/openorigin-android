@@ -241,3 +241,37 @@ describe('应用内编辑器交互', () => {
     const leave = Array.from(container!.querySelectorAll('button')).find(item => item.textContent?.includes('放弃未保存输入'))!; await act(async () => leave.click()); expect(onBack).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('板块标签与活动约束', () => {
+  it('只对具有论坛标签校验标记的发帖页校验 1–5 个标签，保存草稿允许不选', () => {
+    const ctx = editor(fixture({ extra: `<div data-compose-err-summary></div>
+      <div data-tag-picker><input type="radio" name="tag_board" value="3" checked>
+      ${Array.from({ length: 6 }, (_, i) => `<input type="checkbox" name="tags[]" data-tag-section="3" value="${i}">`).join('')}</div>` }));
+    const values = initialEditorValues(ctx);
+    expect(buildEditorData(ctx, values, 'draft').has('tags[]')).toBe(false);
+    expect(() => buildEditorData(ctx, values, 'publish')).toThrow('1–5');
+    const tags = ctx.controls.filter(control => control.tag);
+    for (const tag of tags.slice(0, 5)) values[tag.key] = true;
+    expect(buildEditorData(ctx, values, 'publish').getAll('tags[]')).toHaveLength(5);
+    values[tags[5].key] = true;
+    expect(() => buildEditorData(ctx, values, 'publish')).toThrow('1–5');
+  });
+
+  it('板块活动随板块切换，不提交无关标签、隐藏字段或服务端禁用选项', () => {
+    const ctx = editor(fixture({ extra: `
+      <input type="radio" name="tag_board" value="3" checked><input type="radio" name="tag_board" value="11">
+      <div data-compose-event-sec="3"><input type="checkbox" name="ev" value="one" checked><input type="hidden" name="activity" value="e1"></div>
+      <div data-compose-event-sec="11" hidden><input type="checkbox" name="ev" value="two" checked disabled></div>
+      <div data-compose-event-sec="11"><input type="checkbox" name="ev" value="permanently-disabled" checked disabled></div>
+      <input type="checkbox" name="tags[]" data-tag-section="3" value="abc" checked>
+      <input type="checkbox" name="tags[]" data-tag-section="11" value="xyz" checked>` }));
+    const values = initialEditorValues(ctx);
+    expect(buildEditorData(ctx, values, 'publish').getAll('tags[]')).toEqual(['abc']);
+    const [oldBoard, newBoard] = ctx.controls.filter(field => field.name === 'tag_board');
+    values[oldBoard.key] = false; values[newBoard.key] = true;
+    const draft = buildEditorData(ctx, values, 'draft');
+    expect(draft.getAll('tags[]')).toEqual(['xyz']);
+    expect(draft.getAll('ev')).toEqual(['two']);
+    expect(draft.has('activity')).toBe(false);
+  });
+});

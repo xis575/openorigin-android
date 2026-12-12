@@ -18,11 +18,14 @@ export interface MessageInbox {
   kind: MessageKind;
   status: 'ready' | 'guest' | 'unsupported';
   items: InboxMessage[];
+  hasPositionalIds?: boolean;
   sourcePath: string;
   nextUrl?: string;
   emptyTitle?: string;
   emptyDetail?: string;
 }
+
+export class MessageAccessError extends Error {}
 
 export const messageRoutes: Record<MessageKind, string> = {
   notifications: '/notice',
@@ -102,6 +105,8 @@ export function parseMessageInbox(html: string, kind: MessageKind, sourcePath = 
     base.items = rows.flatMap((row, index) => {
       const title = text(row.querySelector('h2'));
       if (!title) return [];
+      // An index-based fallback is only unique within one response, not across refreshes.
+      if (!row.id) base.hasPositionalIds = true;
       const href = rowDestination(row, sourcePath);
       const unreadLabel = text(row.querySelector('.o-message-unread'));
       const author = text(row.querySelector('header a[href^="/user"]'));
@@ -146,6 +151,7 @@ export async function loadMessageInbox(kind: MessageKind, signal?: AbortSignal, 
       headers: { Accept: 'text/html' },
     });
     if (response.status === 401) return { kind, status: 'guest', sourcePath, items: [] };
+    if ([403, 404, 410].includes(response.status)) throw new MessageAccessError('消息已不可用或当前账号没有访问权限。');
     if (!response.ok) throw new Error(`消息加载失败（${response.status}），请稍后重试。`);
     if (!response.headers.get('content-type')?.includes('text/html')) throw new Error('消息内容暂未能读取，请刷新重试。');
     const html = await response.text();

@@ -1,0 +1,31 @@
+.oo-account-member > div, .oo-file-picker > div {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.oo-forum-toolbar > .oo-account-back { display: flex; width: auto; gap: 2px; padding: 0 10px 0 5px; color: var(--oo-primary-strong); font-size: 14px; font-weight: 600; }
+.oo-forum-group > .oo-form-slot:first-child > form { border-top: 0; padding-top: 0; margin-top: 0; }
+.oo-forum-group > .oo-form-slot:last-child > form { margin-bottom: 0; padding-bottom: 0; }
+.oo-form-slot .oo-forum-field:first-child, .oo-form-slot .oo-file-picker:first-child { margin-top: 0; }
+.oo-form-slot .oo-forum-form-actions > div:only-child { flex: 1; }
+.oo-account-uid button, .oo-file-picker label, .oo-file-reset {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 8px 12px; border: 0; border-radius: 14px;
+  background: var(--oo-primary-soft); color: var(--oo-primary-strong);
+  font-size: 14px; font-weight: 600; overflow-wrap: anywhere; cursor: pointer;
+}
+.oo-file-reset { color: var(--oo-text); background: var(--oo-surface-high); }
+.oo-account-back:active, .oo-account-uid button:active, .oo-file-picker label:active, .oo-file-reset:active { opacity: .74; }
+.oo-account-member { background: var(--oo-surface-high); border-radius: 16px; padding: 12px; margin-block: 10px; overflow-wrap: anywhere; }
+.oo-account-member > div + div { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--oo-outline); }
+.oo-account-member strong { font-size: 16px; font-weight: 600; }
+.oo-account-uid > span, .oo-file-picker > small, .oo-file-picker output { font-size: 13px; color: var(--oo-secondary); }
+.oo-account-uid strong { font-variant-numeric: tabular-nums; user-select: text; -webkit-user-select: text; }
+.oo-account-uid button { margin-inline-start: auto; background: var(--oo-surface); }
+.oo-file-picker { margin-block: 10px; font-size: 14px; overflow-wrap: anywhere; }
+.oo-file-picker > span { display: block; margin-bottom: 8px; }
+.oo-file-picker > span small { color: var(--oo-primary-strong); }
+.oo-file-picker label { position: relative; overflow: hidden; }
+.oo-file-picker label.is-disabled { opacity: .5; }
+.oo-file-picker label:focus-within { outline: 2px solid var(--oo-primary); outline-offset: 2px; }
+.oo-file-picker input[type=file] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.oo-file-picker img { width: 54px; height: 54px; object-fit: cover; border-radius: 14px; }
+.oo-file-picker output:not(:empty), .oo-file-picker > small { display: block; margin-top: 7px; }

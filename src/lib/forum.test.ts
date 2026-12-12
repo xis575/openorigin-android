@@ -82,3 +82,55 @@ describe('真实页面契约与链接边界', () => {
     expect(result.posts[0]).toMatchObject({ locked: 'Lv1 及以上', section: '本地模型' });
   });
 });
+
+describe('信息流统计语义', () => {
+  const parseRow = (metrics: string) => parsePosts(
+    '<section class="o-topic-panel"><article class="o-topic-row" data-topic-id="42"><h2><a href="/msg?id=42">帖子</a></h2>' +
+    metrics + '</article></section>',
+  ).posts[0];
+
+  it('按名称读取重排后的统计，缺失点赞时不把别的数字当成点赞', () => {
+    const post = parseRow('<span class="o-metric-item" title="获投 6 O币"><strong>6</strong></span>' +
+      '<span class="o-metric-item" aria-label="回复数"><strong>0</strong></span>' +
+      '<span class="o-metric-item" title="浏览量">1,024</span>');
+    expect(post.receivedCoins).toBe('6');
+    expect(post.views).toBe('1,024');
+    expect(post.replies).toBe('0');
+    expect(post.likes).toBeUndefined();
+  });
+
+  it('缺数字和多义数字不被补为统计；无标记的旧三列布局仍可解析', () => {
+    const invalid = parseRow('<span class="o-metric-item" title="点赞量"><strong>1</strong><strong>2</strong></span>');
+    expect(invalid.likes).toBeUndefined();
+    expect(invalid.views).toBeUndefined();
+    expect(parseRow(['99', '5', '0'].map(n => '<span class="o-metric-item"><strong>' + n + '</strong></span>').join('')))
+      .toMatchObject({ views: '99', likes: '5', replies: '0' });
+  });
+});
+
+describe('信息流摘要清理', () => {
+  const summary = (preview: string, title = '相册分享') => parsePosts(
+    `<section class="o-topic-list"><article class="o-topic-row" data-topic-id="9">
+      <h2><a data-topic-link href="/msg?id=9" title="${preview}">${title}</a></h2>
+    </article></section>`,
+  ).posts[0].summary;
+
+  it('跳过完全重复的标题，首行重复时只保留后文', () => {
+    expect(summary('  版本   记录  ', '版本 记录')).toBeUndefined();
+    expect(summary('相册分享\n\n周末拍的照片')).toBe('周末拍的照片');
+    expect(summary('相册分享 功能介绍')).toBe('相册分享 功能介绍');
+  });
+
+  it('重复标题和对齐占位加截断的编辑器图片标记不当作摘要', () => {
+    expect(summary('② {center} {center} {center} ![图片](oo-im', '②')).toBeUndefined();
+    expect(summary('{center}')).toBeUndefined();
+    expect(summary('相册分享\n{left} {right}\n![图片](oo-image:a4…')).toBeUndefined();
+  });
+
+  it('保留有效文字、普通 Markdown、变量与代码示例', () => {
+    expect(summary('封面 ![图片](oo-image:img_42){center} 拍于清晨')).toBe('封面 拍于清晨');
+    for (const preview of ['变量 {center} 的取值', '![图片](diagram.png)', '参数 `![图片](oo-image:test){right}`', 'foo {center: true}']) {
+      expect(summary(preview)).toBe(preview);
+    }
+  });
+});

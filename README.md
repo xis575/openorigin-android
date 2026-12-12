@@ -22,7 +22,25 @@ openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 A
 
 论坛功能使用 App 界面承接。系统文件选择、分享和 APK 安装使用 Android 自带界面；帖子中的站外引用提供复制链接操作。
 
-## 1.4.3 界面与功能更新
+## 1.5.0 · 从连续刷帖到个人设置
+
+**1.5.0 / versionCode 18**，使用与 1.4.3 相同的正式签名。[下载通用 APK](https://github.com/xis575/openorigin-android/releases/download/v1.5.0/openorigin-1.5.0-release.apk) · [更新说明](https://github.com/xis575/openorigin-android/releases/tag/v1.5.0)
+
+- 首页、板块、搜索结果接近底部时自动续页。刷新保留已有列表，读帖后返回原来的阅读位置，翻页失败可以就地重试。
+- 消息中心改为通知、私信、站务分区和提醒卡片。分类切换不再逐个压入返回历史，修复多页刷新可能漏消息的问题。
+- 发帖、搜索筛选、签到日历、成长记录和足迹使用可操作的选项和卡片；个人设置的返回、头像预览及 UID 复制改为应用内操作。
+- 正式版可在「我的 → 设置 → 关于 App → 检查更新」获取安装包，由系统确认安装。预览包使用独立包名，不会自动转换成正式版。
+
+<table><tr>
+  <td align="center"><img src="docs/screenshots/v1.5.0/01-messages.png" width="210" alt="消息中心"><br>消息中心</td>
+  <td align="center"><img src="docs/screenshots/v1.5.0/02-checkin.png" width="210" alt="签到日历"><br>签到日历</td>
+  <td align="center"><img src="docs/screenshots/v1.5.0/03-editor.png" width="210" alt="发布选项"><br>发布选项</td>
+  <td align="center"><img src="docs/screenshots/v1.5.0/04-settings.png" width="210" alt="个人设置"><br>个人设置</td>
+</tr></table>
+
+截图来自本版前端的离线浏览器验证，使用合成示例，并非真机实拍。覆盖范围与尚未实测的场景见[验收记录](docs/VERIFICATION.md)。
+
+## 1.4.3 界面与功能更新（历史）
 
 个人主页统计明确标注获投 O币、浏览、点赞、回复；阅读、标签、回复与分页提供清楚的控件。新增页面更多菜单、AI 新闻分类/搜索/分页/跳页/详情、秘籍热门附件排行与本地筛选、12 种固定界面语言。关于页显示安装构建号，便于核对版本。
 

@@ -26,6 +26,206 @@ const send = (page: AppPageData, values = {}, confirmed = false) => submitAppPag
 const posted = () => fetchMock.mock.calls.filter(([, request]) => request?.method === 'POST');
 const postedBody = (index = 0) => posted()[index][1]!.body as FormData;
 
+describe('个人设置（合成页面）', () => {
+  const path = '/account?view=settings';
+  const heading = '<div class="o-breadcrumb"><a href="/">O站</a><span aria-hidden="true">/</span><span>个人设置</span></div>';
+  const identity = `<section class="o-settings-identity">
+    <form class="o-settings-avatar-form" data-settings-form method="post" action="/actions/settings">
+      <input type="hidden" name="_csrf" value="test-only-form-csrf">
+      <input type="file" name="img" accept="image/*" required data-avatar-auto-submit>
+      <button type="submit">上传头像</button>
+    </form>
+    <div class="o-settings-person-name"><h2>合成会员</h2><div class="o-settings-badges"><span>Lv2</span></div><a href="/wardrobe">我的装扮</a></div>
+    <div class="o-settings-login-id"><span class="o-settings-label">UID</span><strong>856123</strong>
+      <div class="o-settings-uid-actions"><button type="button">复制</button><output></output></div>
+      <p>用来登录。<a href="/about">使用说明</a></p>
+    </div></section>`;
+
+  it('标题与面包屑合并，返回走本地回退；UID、等级及昵称合并，保留头像字段和独立链接', async () => {
+    const page = parseAppPage(wrap(heading + `<div class="o-settings-heading"><h1>个人设置</h1>
+      <a href="/">← 返回</a><a href="/user?identity=member">个人主页</a></div>` + identity), path);
+    const nodes = flatten(page.nodes);
+    expect(page.title).toBe('个人设置');
+    expect(JSON.stringify(nodes)).not.toMatch(/个人设置|O站|未识别/);
+    expect(nodes.filter(n => n.kind === 'back')).toMatchObject([{ label: '返回' }]);
+    expect(nodes.filter(n => n.kind === 'link').map(n => n.href)).toEqual(['/user?identity=member', '/wardrobe']);
+    expect(nodes.some(n => n.kind === 'text' && n.runs.some(run => run.href === '/about'))).toBe(true);
+    expect(nodes.filter(n => n.kind === 'member-id')).toMatchObject([{ uid: '856123', name: '合成会员', level: 'Lv2' }]);
+    expect(nodes.filter(n => n.kind === 'heading' || n.kind === 'text').flatMap(n => 'runs' in n ? n.runs.map(r => r.text) : [])).toEqual(['用来登录。', '使用说明']);
+    expect(page.forms).toHaveLength(1);
+    expect(page.forms[0].fields).toMatchObject([{ name: 'img', label: '头像图片', accept: 'image/*', required: true }]);
+    await expect(send(page)).rejects.toThrow('请选择头像图片');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('只认设置头部的明确返回，不把有独立目标的链接、正文或其他账户页当返回', () => {
+    for (const control of ['<a href="#">返回</a>', '<a href="javascript:history.back()">← 返回</a>', '<button type="button" onclick="window.history.back(); return false;">返回</button>']) {
+      const page = parseAppPage(wrap('<header><h1>个人设置</h1>' + control + '</header>'), path);
+      expect(flatten(page.nodes).map(n => n.kind)).toEqual(['back']);
+    }
+    const links = '<a href="/account?view=wallet">← 返回</a><a href="/">返回首页</a><a href="/#home-feedback">返回</a>';
+    const page = parseAppPage(wrap('<header><h1>个人设置</h1>' + links + '</header><article><a href="/">← 返回</a></article>'), path);
+    expect(flatten(page.nodes).filter(n => n.kind === 'link').map(n => n.href)).toEqual(['/account?view=wallet', '/', '/#home-feedback', '/']);
+    const wallet = parseAppPage(wrap('<header><h1>钱包</h1><a href="/">← 返回</a></header>'), '/account?view=wallet');
+    expect(flatten(wallet.nodes).some(n => n.kind === 'back')).toBe(false);
+  });
+
+  it('内联返回与内联 UID 不重复成正文，头像默认提交文案明确，不改独立说明', () => {
+    const page = parseAppPage(wrap(`<header><h1>个人设置</h1><p><a href="/" onclick="history.back();return false">← 返回</a><a href="/user?identity=member">个人主页</a></p></header>
+      <form class="o-settings-avatar-form" method="post" data-settings-form action="/actions/settings"><input type="file" name="img" data-avatar-auto-submit></form>
+      <div><strong>合成会员</strong><span>Lv2</span>
+      <p><span>UID</span><b>0021</b><button type="button">复制 UID</button><a href="/about">说明</a></p></div>`), path);
+    const nodes = flatten(page.nodes);
+    expect(nodes.map(node => node.kind)).toEqual(['back', 'link', 'form', 'member-id', 'link']);
+    expect(nodes[3]).toMatchObject({ name: '合成会员', level: 'Lv2', uid: '0021' });
+    expect(page.forms[0]).toMatchObject({ title: '上传头像', buttons: [{ label: '上传头像' }] });
+  });
+
+  it('缺失、歧义或禁用的 UID 不启用复制；保留原表单标签和其他面包屑链接', () => {
+    for (const changed of [identity.replace('856123', '未知'), identity.replace('856123</strong>', '856123</strong><strong>22</strong>'), identity.replace('type="button"', 'disabled type="button"'), identity.replace('type="button"', 'data-copy-uid="111222" type="button"')]) {
+      const page = parseAppPage(wrap(heading.replace('</div>', '<a href="/about">说明</a></div>') + '<h1>个人设置</h1>' +
+        changed.replace('name="img"', 'name="img" aria-label="照片原图"')), path);
+      const nodes = flatten(page.nodes);
+      expect(nodes.some(n => n.kind === 'member-id')).toBe(false);
+      expect(nodes.some(n => n.kind === 'link' && n.href === '/about')).toBe(true);
+      expect(page.forms[0].fields[0].label).toBe('照片原图');
+    }
+  });
+});
+
+describe('账户和消息入口（离线页面）', () => {
+  it('账户菜单与站点、返回主页、正文分开；只消除标题栏已显示的重复标题', () => {
+    const page = parseAppPage(wrap(`<a href="/">O站</a><span>个人中心</span>
+      <header><p>GROWTH &amp; O-COIN WALLET</p><h1>成长与账户</h1><p>查看成长经验。</p></header>
+      <a href="/user?identity=member">返回个人主页</a>
+      <nav class="o-account-nav"><a href="/account">我的成长</a>
+        <a href="?view=wallet">O币 钱包</a><a href="?view=invites" aria-current="page">我的邀请</a>
+        <a href="/appeal">处置与申诉</a><a href="?view=settings" aria-disabled="true">通知偏好</a></nav>
+      <section><h2>我的成长 Lv2</h2></section>`), '/account');
+    const nodes = flatten(page.nodes);
+    const nav = nodes.find(node => node.kind === 'navigation');
+    expect(nav?.kind === 'navigation' && nav.variant).toBe('account');
+    expect(nav?.kind === 'navigation' && nav.items.map(item => item.href)).toEqual(['/account', '/account?view=wallet', '/account?view=invites', '/appeal', '/account?view=settings']);
+    expect(nav?.kind === 'navigation' && nav.items.filter(item => item.current).map(item => item.label)).toEqual(['我的邀请']);
+    expect(nav?.kind === 'navigation' && nav.items.at(-1)?.disabled).toBe(true);
+    expect(nodes.filter(node => node.kind === 'link').map(node => node.label)).toEqual(['O站', '返回个人主页']);
+    expect(page.title).toBe('成长与账户');
+    expect(JSON.stringify(page.nodes)).not.toMatch(/成长与账户|GROWTH/);
+    expect(JSON.stringify(page.nodes)).toContain('我的成长 Lv2');
+    expect(JSON.stringify(page.nodes)).toContain('查看成长经验。');
+  });
+
+  it('拆分紧贴文本及嵌套数字，保留零与未显示计数的区别；筛选与表单各自可达', () => {
+    const page = parseAppPage(wrap(`<h1>消息中心</h1>
+      <a href="/notice">全部通知21</a><a href="?kind=reply"><span>回复与提及</span><b>6</b></a>
+      <a href="?kind=like">收到的喜欢 <span>0</span></a><a href="?kind=follow">作者动态4</a>
+      <a href="?kind=system">系统通知<span hidden>15</span></a><a href="?view=staff">站务通知3</a>
+      <a href="?view=letters">私信</a><a href="/account?view=settings">通知偏好</a>
+      <section><div><a href="?kind=reply">全部</a><a href="?read=no&amp;kind=reply">只看未读</a></div>
+      <form action="/notice" method="get"><button>查找通知</button></form></section>`), '/notice?kind=reply&read=no');
+    const nav = flatten(page.nodes).filter(node => node.kind === 'navigation');
+    expect(nav.map(node => node.variant)).toEqual(['notice', 'filters']);
+    expect(nav[0].items.map(item => [item.label, item.value])).toEqual([['全部通知', '21'], ['回复与提及', '6'], ['收到的喜欢', '0'], ['作者动态', '4'], ['系统通知', undefined], ['站务通知', '3'], ['私信', undefined], ['通知偏好', undefined]]);
+    expect(nav[1].items[1]).toMatchObject({ label: '只看未读', href: '/notice?read=no&kind=reply', current: true });
+    expect(page.forms).toHaveLength(1);
+    expect(page.nodes.some(node => node.kind === 'heading')).toBe(false);
+  });
+
+  it('支持列表和单链接容器，明确状态优先；只有唯一匹配的子分类才推断选中', () => {
+    const page = parseAppPage(wrap(`<a href="/about">GROWTH &amp; O-COIN WALLET</a><h1 id="title">消息中心</h1>
+      <ul><li><a href="/notice">全部通知</a></li><li><a href="?view=staff">站务通知 99+</a></li></ul>
+      <div><div class="is-active"><a href="?view=staff">全部</a></div><div><a href="?view=staff&amp;read=no">只看未读</a></div></div>`), '/notice?view=staff&read=no');
+    const nodes = flatten(page.nodes);
+    const nav = nodes.filter(node => node.kind === 'navigation');
+    expect(nav.map(node => node.items.filter(item => item.current).map(item => item.label))).toEqual([['站务通知'], ['全部']]);
+    expect(nav[0].items[1].value).toBe('99+');
+    expect(nodes.some(node => node.kind === 'heading' && node.anchor === 'title')).toBe(true);
+    expect(nodes.some(node => node.kind === 'link' && node.href === '/about')).toBe(true);
+  });
+
+  it('不跨正文、表单、下载或站外链接拼接菜单，不损失锚点和普通通知中的内容', () => {
+    const page = parseAppPage(wrap(`<h1 id="title">消息中心</h1><nav>
+      <a href="/notice">全部通知</a><a href="https://example.test">系统通知2</a>
+      <a href="/notice?view=staff">站务通知</a><a download href="/notice">全部通知</a>
+      <a href="?view=letters">私信</a></nav>
+      <article class="o-message-item"><a href="/notice">全部通知</a><a href="?view=staff">站务通知</a></article>
+      <form action="/notice" method="get"><a href="/notice">全部</a><a href="?filter=unread">只看未读</a><button>搜索</button></form>`), '/notice');
+    const nodes = flatten(page.nodes);
+    expect(nodes.some(node => node.kind === 'navigation')).toBe(false);
+    expect(nodes.some(node => node.kind === 'link' && node.external)).toBe(true);
+    expect(nodes.some(node => node.kind === 'link' && node.download)).toBe(true);
+    expect(nodes.some(node => node.kind === 'heading' && node.anchor === 'title')).toBe(true);
+    expect(page.forms).toHaveLength(1);
+  });
+});
+
+describe('消息中心的页脚与通知主操作', () => {
+  const path = '/notice?view=staff';
+  const prefs = '<a href="/account?view=settings&amp;tab=notice">通知偏好</a>';
+  const nav = '<nav><a href="/notice">全部通知</a><a href="?view=staff">站务通知</a>' + prefs + '</nav>';
+  const action = '<a href="?view=staff&amp;id=28">查看通知 →</a>';
+  const message = (title: string, extra: string) => parseAppPage(wrap(
+    '<article class="o-message-item"><h2>' + title + '</h2><div class="o-message-body">正文</div>' + extra + '</article>'), path).nodes[0];
+
+  it('仅合并导航已覆盖的独立偏好入口，保留页码与下一页目标', () => {
+    const page = parseAppPage(wrap(nav + '<section><p>第 1 页</p><p><span>' + prefs +
+      '</span></p></section><footer><a href="/account?tab=notice&amp;view=settings">通知偏好</a></footer>'), path);
+    const nodes = flatten(page.nodes);
+    expect(JSON.stringify(nodes).match(/通知偏好/g)).toHaveLength(1);
+    expect(nodes.find(node => node.kind === 'navigation' && node.variant === 'pagination')).toMatchObject({
+      items: [{ label: '第 1 页', current: true }],
+    });
+    const next = parseAppPage(wrap(nav + '<p>第 2 页 ' + prefs + '</p><nav class="o-pagination"><a href="?view=staff&amp;url=3" rel="next">下一页</a></nav>'), path);
+    expect(JSON.stringify(next.nodes).match(/通知偏好/g)).toHaveLength(1);
+    expect(JSON.stringify(next.nodes)).toContain('第 2 页');
+    expect(JSON.stringify(next.nodes)).toContain('/notice?view=staff&url=3');
+  });
+
+  it('保留唯一、禁用状态不同、不同目标、带说明或在正文中的偏好入口', () => {
+    for (const content of [prefs, '<p>' + prefs + '</p>']) {
+      expect(JSON.stringify(parseAppPage(wrap(content), path).nodes)).toContain('通知偏好');
+    }
+    for (const extra of ['<p>请打开' + prefs + '查看规则。</p>', '<div class="o-message-body">' + prefs + '</div>',
+      prefs.replace('tab=notice', 'tab=notice#detail'), prefs.replace('tab=notice', 'tab=other'),
+      prefs.replace('<a ', '<a aria-disabled="true" '), prefs.replace('<a ', '<a download ')]) {
+      const page = parseAppPage(wrap(nav + '<footer>' + extra + '</footer>'), path);
+      expect(JSON.stringify(page.nodes).match(/通知偏好/g)).toHaveLength(2);
+    }
+  });
+
+  it('普通标题和等价标题链接均可承接查看通知动作，另有表单和独立链接时不丢失', () => {
+    for (const title of ['站务标题', '<a href="?id=28&amp;view=staff">站务标题</a>']) {
+      const item = message(title, '<div class="o-message-actions">' + action +
+        '<a href="/about">帮助</a><form action="/notice" method="get"><button>查询</button></form></div>');
+      expect(item).toMatchObject({ kind: 'group', message: { href: '/notice?view=staff&id=28' } });
+      expect(JSON.stringify(item)).not.toContain('查看通知');
+      expect(JSON.stringify(item)).toContain('帮助');
+      expect(JSON.stringify(item)).toContain('"kind":"form"');
+    }
+  });
+
+  it('内联操作与分页容器不漏掉主目标，也不吞掉下一页或分页说明', () => {
+    const item = message('站务', '<p class="o-message-actions"><span>' + action + '</span></p>');
+    expect(item).toMatchObject({ message: { href: '/notice?view=staff&id=28' } });
+    expect(JSON.stringify(item)).not.toContain('查看通知');
+    const page = parseAppPage(wrap(nav + '<nav class="o-pagination"><span>第 1 页</span>' +
+      '<a rel="next" href="?view=staff&amp;url=2">下一页</a>' + prefs + '</nav>'), path);
+    expect(JSON.stringify(page.nodes).match(/通知偏好/g)).toHaveLength(1);
+    expect(page.nodes.find(node => node.kind === 'navigation' && node.variant === 'pagination')).toMatchObject({
+      items: [{ label: '第 1 页', current: true }, { direction: 'next', href: '/notice?view=staff&url=2' }], children: [],
+    });
+  });
+
+  it('保留不同目的地、正文、下载及无法形成整卡的查看入口', () => {
+    for (const item of [message('<a href="/msg?id=8">话题</a>', action), message('标题', '<div class="o-message-body">' + action + '</div>'),
+      message('标题', action.replace('<a ', '<a download ')), message('标题', action.replace('?view=staff', 'https://example.test/?view=staff')),
+      message('标题<strong>强调</strong>', action)]) {
+      expect(JSON.stringify(item)).toContain('查看通知');
+      expect(item.kind === 'group' && item.message?.href).toBeUndefined();
+    }
+  });
+});
+
 describe('App页面语义与权限', () => {
   it('保留所有覆盖路径的真实参数，拒绝站外与操作端点', () => {
     for (const path of ['/events', '/?view=ranks', '/#home-feedback', '/#app-checkin', '/about', '/account?view=invites', '/user?identity=opaque&url=2', '/wardrobe?type=title', '/appeal', '/register?status=1', '/notice?view=staff&id=actual', '/setup?welcome=1', '/attachment?id=' + 'a'.repeat(32)]) expect(appPagePath(path)).toBe(path);
@@ -106,6 +306,40 @@ describe('App页面语义与权限', () => {
     const page = parseAppPage(wrap('<form method="post"><input name="_csrf" type="hidden" value="test-only-form-csrf"><input name="captcha_id" type="hidden" value="original-challenge"><input name="verify"><img data-captcha-refresh="/captcha" src="/captcha?challenge=original-challenge"><button>验证</button></form>'), '/appeal');
     const updated = refreshAppPageCaptcha(page, page.forms[0].key);
     expect(updated.forms[0].captcha?.src).toMatch(/\/captcha\?challenge=[a-f0-9]{32}&r=/); expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('已签到是完成状态，天数与累计经验按字段分别展示，不开放重复提交', async () => {
+    const page = parseAppPage(wrap(`<details data-checkin-widget data-checkin-signed="1">
+      <summary>已签到</summary><strong>每日签到</strong><small data-checkin-summary>已连续签到 6 天</small>
+      <form data-v2-form method="post"><input type="hidden" name="action" value="daily_checkin">
+      <button type="submit" disabled>已签到 +2 O币</button></form>
+      <p class="o-checkin-pop-note">连签满 3 天起，每天保底 2–3 O币</p>
+      <div data-checkin-calendar data-calendar-lazy="2026-12"></div></details>
+      <span data-growth-total>57</span>`), '/#app-checkin');
+    expect(page.nodes).toEqual([expect.objectContaining({ kind: 'checkin',
+      summary: { signed: true, summary: '已连续签到 6 天', reward: '+2 O币', experience: '57', rules: ['连签满 3 天起，每天保底 2–3 O币'] },
+      children: [expect.objectContaining({ kind: 'calendar-panel', initial: 'calendar-2026-12' })],
+    })]);
+    expect(page.forms).toHaveLength(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('签到受限不应误报已签，保留原因及独立帮助链接', () => {
+    const page = parseAppPage(wrap(`<details data-checkin-widget>
+      <form data-v2-form><input type="hidden" name="action" value="daily_checkin"><input type="hidden" name="operation_id" value="fixture-operation">
+      <button type="submit" disabled title="今日未开放">签到</button></form>
+      <p class="o-checkin-pop-note"><a href="/about">帮助</a></p></details><strong data-growth-total>0</strong>`), '/#app-checkin');
+    expect(page.nodes[0]).toMatchObject({ kind: 'checkin', summary: { signed: false, experience: '0' } });
+    expect(JSON.stringify(page.nodes)).toContain('/about');
+    expect(page.forms[0].buttons[0]).toMatchObject({ disabled: true, reason: '今日未开放' });
+  });
+  it('签到日历保留日期空位和签到标记，未开放月份不可请求', async () => {
+    const page = parseAppPage(checkin, '/#app-checkin');
+    fetchMock.mockResolvedValueOnce(json({ html: `<div class="o-calendar-grid"><span></span><span class="o-calendar-day is-signed is-today">1</span>
+      <span>2</span><span>3</span><span>4</span><span>5</span><span>6</span></div><button disabled data-calendar-month="2027-01">下月</button>` }));
+    const result = await loadAppPageCalendar(page, 'calendar-2026-12');
+    expect(result.nodes[0]).toMatchObject({ kind: 'calendar-grid', cells: expect.arrayContaining([expect.objectContaining({ day: '' }), expect.objectContaining({day: '1', signed: true, today: true})]) });
+    await expect(loadAppPageCalendar(page, 'calendar-2027-01')).rejects.toThrow();
+    expect(posted()).toHaveLength(1);
   });
   it('签到成长只取真实上下文，不展示整站或自动daily_visit；原operation精确发送', async () => {
     const page = parseAppPage(checkin, '/#app-checkin');

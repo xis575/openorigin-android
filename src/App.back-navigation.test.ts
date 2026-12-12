@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { loadHome, loadPosts, type HomeData } from './lib/forum';
-import { openForumPage } from './lib/native';
+import { openAppPage, openForumPage } from './lib/native';
 import type { MessageKind } from './lib/messages';
 import { loadWallet, WalletError } from './lib/wallet';
 
@@ -13,6 +13,7 @@ vi.mock('konsta/react', () => {
   const frame = ({ children }: { children?: ReactNode }) => createElement('div', null, children);
   return { App: frame, Page: frame, Navbar: frame, Searchbar: frame, Button: frame };
 });
+vi.mock('./lib/use-activity', () => ({ useForumActivity: vi.fn() }));
 vi.mock('./components/CommunityHeader', () => ({ default: () => null }));
 vi.mock('./components/CommunityHighlights', () => ({ default: () => null }));
 vi.mock('./components/FeedPostCard', () => ({ default: () => null }));
@@ -28,7 +29,19 @@ vi.mock('./components/AuthPanel', () => ({ default: ({ onClose, onSuccess }: { o
 vi.mock('./components/RegistrationPanel', () => ({ default: ({ onSuccess }: { onSuccess: () => void }) => createElement('section', { 'aria-label': '注册面板' }, createElement('button', { onClick: onSuccess }, '完成注册')) }));
 vi.mock('./components/PostEditor', () => ({ default: ({ path }: { path: string }) => createElement('section', { 'aria-label': '合成编辑器', 'data-path': path }, '编辑器') }));
 vi.mock('./components/MessageThread', () => ({ default: ({ onBack }: { onBack: () => void }) => createElement('section', { 'aria-label': '合成私信详情' }, createElement('button', { 'aria-label': '返回', onClick: onBack }, '返回')) }));
-vi.mock('./components/ForumPage', () => ({ default: ({ path, onBack, onNavigate }: { path: string; onBack: () => void; onNavigate: (path: string) => void }) => createElement('section', { 'aria-label': '合成论坛页面', 'data-path': path }, createElement('button', { 'aria-label': '返回', onClick: onBack }, '返回'), createElement('button', { onClick: () => onNavigate('/about') }, '打开另一论坛页面')) }));
+vi.mock('./components/ForumPage', () => ({ default: ({ path, onBack, onNavigate, onSelectSection }: import('./components/ForumPage').ForumPageProps) =>
+  createElement('section', { 'aria-label': '合成论坛页面', 'data-path': path },
+    createElement('button', { 'aria-label': '返回', onClick: onBack }, '返回'),
+    createElement('button', { onClick: () => onNavigate('/about') }, '打开另一论坛页面'),
+    createElement('button', { onClick: () => onNavigate('/notice?view=staff&id=41') }, '查看通知'),
+    ...[
+      ['全部通知', '/notice'], ['站务通知', '/notice?view=staff'], ['只看未读', '/notice?view=staff&filter=unread'],
+      ['下一页', '/notice?view=staff&filter=unread&url=2'], ['私信', '/notice?view=letters'],
+      ['我的邀请', '/account?view=invites'], ['钱包', '/account?view=wallet'],
+      ['成员回复', '/user?identity=one&view=replies'], ['其他成员', '/user?identity=two'],
+    ].map(([label, href]) => createElement('button', { key: label, onClick: () => onSelectSection!(href) }, label)),
+  ),
+}));
 vi.mock('./components/AboutApp', () => ({ default: ({ onBack }: { onBack: () => void }) => createElement('section', { 'aria-label': '关于 App' }, createElement('button', { 'aria-label': '返回', onClick: onBack }, '返回')) }));
 
 const fixture: HomeData = { sections: [], latest: [], announcements: [], events: [], user: null };
@@ -178,7 +191,66 @@ describe('真实 App 页面历史：每次返回只退出一级', () => {
     expect(location.hash).toBe('#profile');
   });
 
-  it('正常300ms退出动画中同一帧收到两次系统返回只退一层', async () => {
+  it.each(['toolbar', 'android'] as const)('%s：消息分类、阅读状态与分页共用历史，站务详情保留父页及滚动位置', async method => {
+    await act(async () => openForumPage('/notice'));
+    await act(async () => openAppPage('/notice'));
+    const list = panel('合成论坛页面');
+    const length = history.length;
+    for (const label of ['站务通知', '全部通知', '站务通知', '只看未读', '下一页']) {
+      await clickText(label, list);
+      expect(history.state.ooDepth).toBe(2);
+      expect(history.length).toBe(length);
+    }
+    expect(history.state.ooPage).toBe('/notice?view=staff&filter=unread&url=2');
+    list.scrollTop = 480;
+    await clickText('查看通知', list);
+    expect(history.state.ooDepth).toBe(3);
+    expect(panel('合成论坛页面').dataset.path).toBe('/notice?view=staff&id=41');
+    expect(list.closest('[inert][aria-hidden="true"]')).not.toBeNull();
+    await back(method, '合成论坛页面');
+    expect(panel('合成论坛页面')).toBe(list);
+    expect(list.scrollTop).toBe(480);
+    expect(list.closest('[inert]')).toBeNull();
+    expect(history.state.ooPage).toBe('/notice?view=staff&filter=unread&url=2');
+    await back(method, '合成论坛页面');
+    expect(location.hash).toBe('#messages');
+    expect(history.state.ooDepth).toBe(1);
+    expect(host.querySelector('[aria-label="合成论坛页面"]')).toBeNull();
+  });
+
+  it('从消息分类进入私信复用底栏，返回时不会再出现消息分类', async () => {
+    await act(async () => openForumPage('/notice'));
+    await act(async () => openAppPage('/notice'));
+    await clickText('站务通知', panel('合成论坛页面'));
+    await traverse(() => {
+      const button = Array.from(panel('合成论坛页面').querySelectorAll('button')).find(node => node.textContent === '私信');
+      button!.click();
+    }, '返回底栏私信');
+    expect(panel('消息中心').dataset.kind).toBe('letters');
+    expect(history.state.ooDepth).toBe(1);
+    await back('android', '消息中心');
+    expect(location.hash).toBe('#profile');
+  });
+
+  it('同一账户与同一成员的栏目就地切换，不合并钱包或其他成员', async () => {
+    await act(async () => openAppPage('/account'));
+    await clickText('我的邀请', panel('合成论坛页面'));
+    expect(history.state.ooDepth).toBe(1);
+    await clickText('钱包', panel('合成论坛页面'));
+    expect(location.hash).toBe('#wallet');
+    await back('android', '钱包');
+    expect(panel('合成论坛页面').dataset.path).toBe('/account?view=invites');
+    await back('toolbar', '合成论坛页面');
+    await act(async () => openAppPage('/user?identity=one'));
+    await clickText('成员回复', panel('合成论坛页面'));
+    expect(history.state.ooDepth).toBe(1);
+    await clickText('其他成员', panel('合成论坛页面'));
+    expect(history.state.ooDepth).toBe(2);
+    await back('android', '合成论坛页面');
+    expect(panel('合成论坛页面').dataset.path).toBe('/user?identity=one&view=replies');
+  });
+
+  it('正常退出动画中同一帧收到两次系统返回只退一层', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
     await clickText('更多'); await clickText('社区活动', panel('社区功能'));
     await clickText('打开另一论坛页面', panel('合成论坛页面'));
@@ -241,6 +313,41 @@ describe('真实 App 页面历史：每次返回只退出一级', () => {
     expect(location.hash).toBe('#messages');
     expect(panel('消息中心').dataset.kind).toBe(kind);
     expect(host.querySelector('[aria-label="合成私信详情"]')).toBeNull();
+    expect(host.querySelector('[aria-label="合成论坛页面"]')).toBeNull();
+  });
+});
+
+describe('个人中心快捷入口', () => {
+  const member = { name: '合成成员', profileUrl: '/user?identity=test-profile' };
+  it('主页和帖子共用一个入口，签到单独打开，不自动提交', async () => {
+    vi.mocked(loadHome).mockResolvedValue({ ...fixture, user: member });
+    await act(async () => { window.dispatchEvent(new Event('openorigin:resume')); });
+    const center = panel('个人中心');
+    expect(center.querySelector('.oo-cool-profile-identity')?.textContent).toContain('主页与帖子');
+    expect(center.querySelector('.oo-cool-profile-grid')?.textContent).not.toContain('我的帖子');
+    await act(async () => center.querySelector<HTMLButtonElement>('.oo-cool-profile-identity')!.click());
+    expect(panel('合成论坛页面').dataset.path).toBe(member.profileUrl);
+    await back('android', '合成论坛页面');
+    await clickText('签到与成长', panel('个人中心'));
+    expect(panel('合成论坛页面').dataset.path).toBe('/#app-checkin');
+  });
+
+  it.each([['我的收藏', 'saved'], ['我的回复', 'replies']])('访客点%s，登录后按新账号定位，返回一次回个人中心', async (label, view) => {
+    await clickText(label, panel('个人中心'));
+    vi.mocked(loadHome).mockResolvedValue({ ...fixture, user: member });
+    await traverse(() => panel('登录面板').querySelectorAll('button')[1].click(), '完成登录');
+    expect(panel('合成论坛页面').dataset.path).toBe(member.profileUrl + '&view=' + view);
+    await back('android', '合成论坛页面');
+    expect(location.hash).toBe('#profile');
+  });
+
+  it('取消登录后不会在下次登录误开上一次的收藏', async () => {
+    await clickText('我的收藏', panel('个人中心'));
+    await back('toolbar', '登录面板');
+    await clickText('点击登录', panel('个人中心'));
+    vi.mocked(loadHome).mockResolvedValue({ ...fixture, user: member });
+    await traverse(() => panel('登录面板').querySelectorAll('button')[1].click(), '另一次登录');
+    expect(location.hash).toBe('#profile');
     expect(host.querySelector('[aria-label="合成论坛页面"]')).toBeNull();
   });
 });

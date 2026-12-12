@@ -134,6 +134,7 @@ export async function loadMessageThread(path: string, signal?: AbortSignal): Pro
     return await timed(signal, async (requestSignal) => {
       const response = await fetch(requestPath(sourcePath), { credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', signal: requestSignal, headers: { Accept: 'text/html' } });
       if (response.status === 401) return parseMessageThread('<body data-page="login"></body>', sourcePath);
+      if ([403, 404, 410].includes(response.status)) throw new MessageThreadError('会话已不可用或当前账号没有访问权限。');
       if (!response.ok || !response.headers.get('Content-Type')?.toLowerCase().includes('text/html')) throw new MessageThreadError('私信页面暂未能读取，请稍后重试。', 'network');
       const html = await response.text();
       if (html.length > 3_000_000) throw new MessageThreadError('会话记录较多，请在完整会话查看。');

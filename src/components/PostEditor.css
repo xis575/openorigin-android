@@ -16,9 +16,45 @@
 .oo-editor-field input, .oo-editor-field textarea, .oo-editor-field select, .oo-editor-format-options input, .oo-editor-format-options select { display: block; width: 100%; min-width: 0; min-height: 44px; padding: 10px; border: 1px solid var(--oo-outline); border-radius: 6px; background: var(--oo-surface); color: var(--oo-text); font-size: 14px; line-height: 1.6; }
 .oo-editor-field select[multiple] { min-height: 110px; }
 .oo-editor-field textarea { resize: vertical; }
-.oo-editor-title-field input { font-size: 18px; font-weight: 500; }
-.oo-editor-metadata { border: 1px solid var(--oo-outline); border-radius: 8px; padding: 0 12px; margin-bottom: 15px; background: var(--oo-surface); }
-.oo-editor-metadata > summary, .oo-editor-media > summary { cursor: pointer; padding: 13px 0; color: var(--oo-text); font-size: 12px; font-weight: 500; }
+.oo-editor-title-field, .oo-editor-summary-field { padding: 12px 14px; border-radius: 16px; background: var(--oo-surface); }
+.oo-editor-title-field:focus-within, .oo-editor-summary-field:focus-within { box-shadow: inset 0 0 0 2px var(--oo-primary); }
+.oo-editor-title-field > label, .oo-editor-summary-field > label { display: flex; align-items: center; justify-content: space-between; color: var(--oo-text); font-size: 14px; font-weight: 600; }
+.oo-editor-title-field input, .oo-editor-summary-field textarea { border: 0; padding: 0; outline: none; border-radius: 0; }
+.oo-editor-title-field input { font-size: 18px; font-weight: 500; min-height: 36px; }
+.oo-editor-summary-field textarea { font-size: 15px; resize: none; }
+.oo-editor-summary-field .oo-editor-help { margin: 5px 0 0; line-height: 1.55; }
+.oo-editor-metadata { border: 1px solid var(--oo-outline); border-radius: 16px; padding: 0 13px; margin-bottom: 16px; background: var(--oo-surface); }
+.oo-editor-metadata > summary, .oo-editor-media > summary { cursor: pointer; padding: 14px 0; color: var(--oo-text); font-size: 14px; font-weight: 600; }
+.oo-editor-metadata > summary { display: flex; align-items: center; justify-content: space-between; list-style: none; }
+.oo-editor-metadata > summary::-webkit-details-marker { display: none; }
+.oo-editor-metadata[open] > summary svg { transform: rotate(180deg); }
+.oo-editor-metadata fieldset { padding: 0; min-inline-size: 0; border: 0; margin: 0 0 16px; }
+.oo-editor-metadata legend { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 550; margin-bottom: 9px; }
+.oo-editor-field label small, .oo-editor-metadata legend small { color: var(--oo-secondary); font-size: 11px; font-weight: 400; }
+.oo-editor-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 84px), 1fr)); gap: 7px; }
+.oo-editor-choice, .oo-editor-event { position: relative; display: block; cursor: pointer; height: 100%; }
+.oo-editor-choice input, .oo-editor-event input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.oo-editor-choice > span, .oo-editor-event > span, .oo-editor-choices button {
+  min-height: 44px; height: 100%; display: flex; align-items: center; justify-content: center; gap: 4px;
+  border: 1px solid transparent; border-radius: 12px; padding: 7px 6px; font-size: 13px; line-height: 1.45; text-align: center;
+  overflow-wrap: anywhere; background: var(--oo-surface-high); color: var(--oo-text);
+}
+.oo-editor-choice input:checked + span, .oo-editor-event input:checked + span, .oo-editor-choices button[aria-pressed="true"] {
+  color: var(--oo-primary-strong); border-color: currentColor; background: var(--oo-primary-soft); font-weight: 600;
+}
+.oo-editor-choices svg, .oo-editor-event svg { flex-shrink: 0; }
+.oo-editor-choice input:focus-visible + span, .oo-editor-event input:focus-visible + span { outline: 2px solid var(--oo-primary); outline-offset: 2px; }
+.oo-post-editor .oo-editor-choice input:disabled, .oo-post-editor .oo-editor-event input:disabled { opacity: 0; }
+.oo-editor-choice input:disabled + span, .oo-editor-event input:disabled + span { opacity: .55; }
+.oo-editor-event-card { margin-top: 8px; }
+.oo-editor-event > span { padding: 11px; text-align: left; line-height: 1.65; gap: 7px; }
+.oo-editor-event > span > span { flex: 1; min-width: 0; }
+.oo-editor-event small { font-size: 12px; font-weight: 550; color: var(--oo-primary-strong); }
+.oo-editor-event-card details { font-size: 12px; line-height: 1.7; color: var(--oo-secondary); overflow-wrap: anywhere; }
+.oo-editor-event-card summary { cursor: pointer; padding: 10px 6px; color: var(--oo-primary-strong); }
+.oo-editor-event-card details p { margin: 0 6px 10px; }
+.oo-editor-sync { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.oo-editor-sync button { flex-shrink: 0; min-height: 44px; background: transparent; border: 0; padding: 6px; font-size: 12px; color: var(--oo-primary-strong); }
 .oo-editor-check { margin: 8px 0 12px; }
 .oo-editor-check > label { display: flex; gap: 8px; align-items: center; font-size: 12px; line-height: 1.8; min-height: 30px; }
 .oo-editor-check input { width: 18px; height: 18px; margin: 0; flex-shrink: 0; accent-color: var(--oo-primary); }

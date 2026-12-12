@@ -4,7 +4,16 @@ import { forumRoutes, type HomeData } from '../lib/forum';
 import OriginIcon, { type OriginIconName } from './OriginIcon';
 import { ChevronRight, WalletCards } from 'lucide-react';
 
-export interface ProfileCenterProps { user: HomeData['user']; onLogin: () => void; onOpen: (path: string) => void; appearance: 'light' | 'dark' | 'system'; onAppearance: (mode: 'light' | 'dark' | 'system') => void }
+export type LoginTarget = string | { profileView: 'following' | 'saved' | 'history' | 'replies' };
+
+export function memberPath(target: LoginTarget, user: NonNullable<HomeData['user']>) {
+  if (typeof target === 'string') return target;
+  const url = new URL(user.profileUrl, 'https://openorigin.link');
+  url.searchParams.set('view', target.profileView);
+  return url.pathname + url.search;
+}
+
+export interface ProfileCenterProps { user: HomeData['user']; onLogin: (target?: LoginTarget) => void; onOpen: (path: string) => void; appearance: 'light' | 'dark' | 'system'; onAppearance: (mode: 'light' | 'dark' | 'system') => void }
 
 export default function ProfileCenter({ user, onLogin, onOpen, appearance, onAppearance }: ProfileCenterProps) {
   const { t } = useUiText();
@@ -12,22 +21,32 @@ export default function ProfileCenter({ user, onLogin, onOpen, appearance, onApp
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   useEffect(() => setAvatarFailed(false), [user?.avatar]);
   useEffect(() => { const media = window.matchMedia('(prefers-color-scheme: dark)'); const update = () => setSystemDark(media.matches); media.addEventListener('change', update); return () => media.removeEventListener('change', update); }, []);
-  const protectedOpen = (path: string) => user ? onOpen(path) : onLogin();
-  const profileView = (view?: string) => { if (!user) { onLogin(); return; } const url = new URL(user.profileUrl, 'https://openorigin.link'); if (view) url.searchParams.set('view', view); onOpen(url.pathname + url.search); };
+  const protectedOpen = (target: LoginTarget) => user ? onOpen(memberPath(target, user)) : onLogin(target);
   const dark = appearance === 'dark' || (appearance === 'system' && systemDark);
   const actions: Array<{ label: string; icon: OriginIconName; action: () => void }> = [
-    { label: '我的关注', icon: 'follow', action: () => profileView('following') },
-    { label: '我的收藏', icon: 'saved', action: () => profileView('saved') },
-    { label: '我的足迹', icon: 'history', action: () => profileView('history') },
+    { label: '我的关注', icon: 'follow', action: () => protectedOpen({ profileView: 'following' }) },
+    { label: '我的收藏', icon: 'saved', action: () => protectedOpen({ profileView: 'saved' }) },
+    { label: '我的足迹', icon: 'history', action: () => protectedOpen({ profileView: 'history' }) },
     { label: dark ? '日间模式' : '夜间模式', icon: dark ? 'day' : 'night', action: () => onAppearance(dark ? 'light' : 'dark') },
-    { label: '我的帖子', icon: 'topics', action: () => profileView() },
-    { label: '我的回复', icon: 'replies', action: () => profileView('replies') },
+    { label: '签到与成长', icon: 'events', action: () => protectedOpen('/#app-checkin') },
+    { label: '我的回复', icon: 'replies', action: () => protectedOpen({ profileView: 'replies' }) },
     { label: '我的衣橱', icon: 'wardrobe', action: () => protectedOpen(forumRoutes.wardrobe) },
     { label: '更多', icon: 'tools', action: () => onOpen('/__openorigin_app__/tools') },
   ];
   return <section className="oo-cool-profile" aria-label={t('个人中心')}>
     <nav className="oo-cool-profile-toolbar" aria-label={t('个人中心工具')}><h1>{t('我的')}</h1><button type="button" aria-label={t('设置')} onClick={() => onOpen('/__openorigin_app__/settings')}><OriginIcon name="settings" size={20} /><span>{t('设置')}</span></button></nav>
-    <div className={`oo-cool-login-card${user ? ' is-member' : ''}`}>{user ? <button type="button" className="oo-cool-profile-identity" aria-label={`${user.name}，${t('查看主页')}`} onClick={() => onOpen(user.profileUrl)}><span className="oo-profile-avatar">{user.avatar && !avatarFailed ? <img src={user.avatar} alt="" onError={() => setAvatarFailed(true)} /> : <OriginIcon name="profile" size={32} />}</span><strong><span className="oo-profile-name" title={user.name}>{user.name}</span>{user.level && <small>{t('等级')} {user.level}</small>}</strong><span className="oo-profile-identity-action">{t('查看主页')}<OriginIcon name="chevron" size={18} /></span></button> : <><button type="button" className="oo-cool-login-button" onClick={onLogin}>{t('点击登录')}</button><p>{t('登录注册解锁更多精彩内容')}</p></>}</div>
+    <div className={`oo-cool-login-card${user ? ' is-member' : ''}`}>
+      {user ? <button type="button" className="oo-cool-profile-identity" aria-label={`${user.name}，${t('主页与帖子')}`} onClick={() => onOpen(user.profileUrl)}>
+        <span className="oo-profile-avatar">{user.avatar && !avatarFailed
+          ? <img src={user.avatar} alt="" onError={() => setAvatarFailed(true)} />
+          : <OriginIcon name="profile" size={32} />}</span>
+        <strong><span className="oo-profile-name" title={user.name}>{user.name}</span>{user.level && <small>{t('等级')} {user.level}</small>}</strong>
+        <span className="oo-profile-identity-action">{t('主页与帖子')}<OriginIcon name="chevron" size={16} /></span>
+      </button> : <>
+        <button type="button" className="oo-cool-login-button" onClick={() => onLogin()}>{t('点击登录')}</button>
+        <p>{t('登录注册解锁更多精彩内容')}</p>
+      </>}
+    </div>
     <button type="button" className="oo-profile-wallet" onClick={() => onOpen('/account?view=wallet')}><span className="oo-profile-wallet-icon"><WalletCards size={24} /></span><span><strong>{t('O币钱包')}</strong><small>{t('余额、收支明细与获取规则')}</small></span><ChevronRight size={19} /></button>
     <div className="oo-cool-profile-grid">{actions.map(({ label, icon, action }, index) => <button key={index} type="button" onClick={action} aria-pressed={index === 3 ? dark : undefined}><span className="oo-profile-feature-icon" aria-hidden="true"><OriginIcon name={icon} size={24} /></span><span>{t(label)}</span></button>)}</div>
   </section>;

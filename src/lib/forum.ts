@@ -2,9 +2,9 @@ import { FORUM_ORIGIN, forumUrl } from './native';
 
 export interface Section { id: number; name: string; description: string; postCount?: number; lastUpdated?: string }
 export interface Post {
-  id: string; title: string; href: string; section?: string; author?: string;
+  id: string; title: string; href: string; section?: string; fallbackSectionId?: number; author?: string;
   avatar?: string; time?: string; summary?: string; replies?: string; views?: string;
-  locked?: string; likes?: string; tags: string[];
+  locked?: string; likes?: string; receivedCoins?: string; tags: string[];
   authorLevel?: string; cover?: string;
   authorUrl?: string; tagLinks?: Array<{ name: string; href: string }>;
 }
@@ -174,6 +174,45 @@ export function parseHome(html: string): HomeData {
   };
 }
 
+function feedSummary(raw: string | null, title: string): string | undefined {
+  if (!raw?.trim()) return undefined;
+  // Only the list tooltip is an excerpt. Leave code examples and ordinary Markdown alone.
+  const preview = raw.trim();
+  if (preview.replace(/\s+/g, ' ') === title) return undefined;
+  if (/`|^\s*~~~|\\!\[/m.test(preview)) return preview;
+
+  const alignmentOnly = /^(?:\{(?:left|center|right)\} *)+$/;
+  const lines = preview
+    .replace(/!\[图片\]\(oo-image:[\w-]{1,160}\)(?:\{(?:left|center|right)\})?/g, ' ')
+    .replace(/!\[图片\]\(oo-(?:im|ima|imag|image|image:[\w-]{0,160})(?:…|\.{3})?$/, '')
+    .split(/\r?\n/)
+    .map(line => line.replace(/\s+/g, ' ').trim())
+    .filter(line => line && !alignmentOnly.test(line));
+  const first = lines[0];
+  if (first === title || (first?.startsWith(title + ' ') && alignmentOnly.test(first.slice(title.length + 1)))) {
+    lines.shift();
+  }
+  return lines.join(' ') || undefined;
+}
+
+function feedMetrics(row: Element) {
+  const metrics = Array.from(row.querySelectorAll('.o-metric-item'), node => {
+    const label = node.getAttribute('title')?.trim() || node.getAttribute('aria-label')?.trim();
+    const counts = node.querySelectorAll('strong');
+    const value = counts.length === 1 ? text(counts[0]) : counts.length ? '' : text(node);
+    return { label, value: /^\d[\d,.，]*(?:\s*[万亿kKmM])?\+?$/.test(value) ? value : undefined };
+  });
+  // Only the legacy, completely unlabelled three-column layout is positional.
+  if (metrics.length === 3 && metrics.every(item => !item.label)) {
+    return { views: metrics[0].value, likes: metrics[1].value, replies: metrics[2].value };
+  }
+  const named = (name: string) => metrics.find(item => item.label === name)?.value;
+  return {
+    views: named('浏览量'), likes: named('点赞量'), replies: named('回复数'),
+    receivedCoins: metrics.find(item => /^获投\s*\d[\d,]*\s*O币/.test(item.label || ''))?.value,
+  };
+}
+
 export function parsePosts(html: string, path = '/?view=list'): PostPage {
   const doc = parseDocument(html);
   if (!doc.querySelector('.o-topic-panel, .o-topic-list')) throw new Error('论坛暂时不可用，请稍后重试。');
@@ -191,19 +230,18 @@ export function parsePosts(html: string, path = '/?view=list'): PostPage {
         const href = localPath(el.getAttribute('href'));
         return href ? new URL(href, FORUM_ORIGIN).searchParams.get('section') : null;
       }).find(Boolean);
-    const sectionName = sectionId ? selectText(doc, `select[name="section"] option[value="${Number(sectionId)}"]`) || knownSections.find(s => s.id === Number(sectionId))?.name : undefined;
-    const metrics = row.querySelectorAll('.o-metric-item strong');
+    const sectionName = text(sectionLink) || (sectionId && selectText(doc, `select[name="section"] option[value="${Number(sectionId)}"]`));
+    const fallbackSectionId = !sectionName && sectionId && /^\d+$/.test(sectionId) ? Number(sectionId) : undefined;
     return [{ id: row.dataset.topicId || new URL(href, FORUM_ORIGIN).searchParams.get('id') || href,
       title, href, author: selectText(row, '.o-topic-byline-name'),
       authorUrl: localPath(row.querySelector('.o-topic-byline-author')?.getAttribute('href') || null),
       authorLevel: selectText(row, '.o-topic-byline .o-level') || undefined,
       avatar: safeImage(row.querySelector('img.o-avatar-image')?.getAttribute('src') || null),
       cover: safeImage(row.querySelector('.o-topic-cover img, img.o-topic-cover, .o-topic-preview img')?.getAttribute('src') || null),
-      time: selectText(row, '.o-topic-meta time'), section: text(sectionLink) || sectionName || undefined,
-      summary: link.getAttribute('title') || undefined,
-      views: selectText(row, '.o-metric-item[title="浏览量"] strong') || text(metrics[0]) || undefined,
-      replies: selectText(row, '.o-metric-item[title="回复数"] strong') || text(metrics[2]) || undefined,
-      likes: selectText(row, '.o-metric-item[title="点赞量"] strong') || (metrics.length > 2 ? text(metrics[1]) : undefined),
+      time: selectText(row, '.o-topic-meta time'), fallbackSectionId,
+      section: sectionName || knownSections.find(s => s.id === fallbackSectionId)?.name,
+      summary: feedSummary(link.getAttribute('title'), title),
+      ...feedMetrics(row),
       locked: selectText(row, '.o-restricted-requirement, .o-topic-lock, .o-access-badge, .o-level-lock, .o-topic-level') || (row.hasAttribute('data-restricted-topic') ? '等级受限' : undefined),
       tags: Array.from(row.querySelectorAll('.o-post-tags .o-tag')).map(text).filter(Boolean),
       tagLinks: Array.from(row.querySelectorAll<HTMLAnchorElement>('.o-post-tags a.o-tag[href]')).flatMap(tag => {

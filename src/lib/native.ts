@@ -50,7 +50,7 @@ export function showContentLink(path: string): void {
   } catch { notify('链接格式不正确。'); }
 }
 
-export async function copyText(value: string): Promise<void> {
+export async function copyText(value: string, fallback: 'link' | 'text' = 'link'): Promise<void> {
   try {
     if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value);
     else {
@@ -61,6 +61,7 @@ export async function copyText(value: string): Promise<void> {
     }
     notify('已复制');
   } catch {
+    if (fallback === 'text') { notify('未能复制，请长按文字手动复制。'); return; }
     window.dispatchEvent(new CustomEvent('openorigin:content-link', { detail: { url: value } }));
     notify('可长按链接选择并复制。');
   }

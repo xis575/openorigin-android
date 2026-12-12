@@ -1,12 +1,20 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from 'konsta/react';
-import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronRight, CircleAlert, LoaderCircle, LogIn, Mail, RefreshCw, Send, ShieldCheck, UserRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronRight, CircleAlert, LoaderCircle, LogIn, Mail, Send, ShieldCheck, UserRound } from 'lucide-react';
 import type { HomeData } from '../lib/forum';
 import { loadMessageThread, markVisibleThreadRead, MessageThreadError, sendThreadMessage, verifyMessageRecipient, type MessageThreadData, type RecipientConfirmation } from '../lib/message-thread';
+import { usePullRefresh } from './PullRefresh';
 import './MessageThread.css';
 
 export interface MessageThreadProps {
   path: string; user: HomeData['user']; onBack: () => void; onLogin: () => void; onOpenFull: (path: string) => void; active?: boolean;
+}
+
+function MessageAvatar({ url }: { url?: string }) {
+  const [failed, setFailed] = useState<string>();
+  return <span className="oo-thread-avatar" aria-hidden="true">{url && failed !== url
+    ? <img src={url} alt="" referrerPolicy="no-referrer" loading="lazy" onError={() => setFailed(url)} />
+    : <UserRound size={19} />}</span>;
 }
 
 export default function MessageThread({ path, user, onBack, onLogin, onOpenFull, active = true }: MessageThreadProps) {
@@ -70,10 +78,16 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
     draftOwner.current = identity;
   }, [user?.profileUrl]);
 
+  useLayoutEffect(() => {
+    setThread(null);
+    setLoadError('');
+    setLoading(Boolean(user));
+  }, [currentPath, user?.profileUrl]);
+
   useEffect(() => {
     const controller = new AbortController();
     const current = ++generation.current;
-    setThread(null); setLoadError(''); setActionError(''); setConfirmation(null); setNeedsReload(false); setCooldown(0);
+    setLoadError(''); setActionError(''); setConfirmation(null); setNeedsReload(false); setCooldown(0);
     if (!user) { setLoading(false); return () => controller.abort(); }
     setLoading(true);
     loadMessageThread(currentPath, controller.signal).then((result) => {
@@ -81,7 +95,9 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
       setThread(result);
       if (!uidEdited.current) { initialUid.current = result.recipient.uid; setUid(result.recipient.uid); }
     }).catch((error) => {
-      if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : '会话暂未能加载。');
+      if (controller.signal.aborted) return;
+      if (error instanceof MessageThreadError && error.code !== 'network') setThread(null);
+      setLoadError(error instanceof Error ? error.message : '会话暂未能加载。');
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => { controller.abort(); actionController.current?.abort(); };
   }, [currentPath, revision, user?.profileUrl]);
@@ -109,7 +125,7 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
 
   async function run<T>(kind: NonNullable<typeof busy>, work: (signal: AbortSignal) => Promise<T>, success: (result: T) => void) {
     if (!user) { onLogin(); return; }
-    if (inFlight.current || needsReload || cooldown > 0 || !thread) return;
+    if (inFlight.current || needsReload || cooldown > 0 || loading || loadError || !thread) return;
     inFlight.current = true;
     setBusy(kind); setActionError(''); setNotice('');
     const controller = new AbortController();
@@ -160,25 +176,48 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
   const count = Array.from(body).length;
   const maximum = thread?.send.maxLength || 2000;
   const checking = thread?.recipient.mode === 'uid' && !confirmation;
-  const disabled = Boolean(busy) || needsReload || cooldown > 0 || loading;
+  const disabled = Boolean(busy || loadError) || needsReload || cooldown > 0 || loading;
+  const retry = () => { if (!inFlight.current && !loading) setRevision(value => value + 1); };
+  const pull = usePullRefresh({
+    enabled: active && !guest && !busy && !leave,
+    refreshing: loading && Boolean(thread),
+    onRefresh: retry,
+  });
   const showOtherActions = thread?.status === 'ready' && (!thread.send.enabled || (thread.historyUnavailable && thread.recipient.mode !== 'uid') || (!thread.read.enabled && thread.messages.some(message => message.unread && !message.mine)));
 
   return <section className="oo-thread" ref={screen} aria-label="私信会话">
-    <header className="oo-thread-toolbar"><button type="button" aria-label="返回消息" onClick={requestBack}><ArrowLeft size={23} /></button><div><strong>{thread?.title || '私信会话'}</strong><small>{thread?.recipient.uid ? `UID ${thread.recipient.uid}` : 'openorigin'}</small></div><button type="button" aria-label="刷新会话" disabled={Boolean(busy) || loading} onClick={() => setRevision((value) => value + 1)}><RefreshCw size={20} className={loading ? 'oo-spin' : ''} /></button></header>
+    <header className="oo-thread-toolbar">
+      <button type="button" aria-label="返回消息" onClick={requestBack}><ArrowLeft size={23} /></button>
+      <div><strong>{thread?.title || '私信会话'}</strong>
+        {thread?.recipient.uid && <small>UID {thread.recipient.uid}</small>}
+      </div>
+    </header>
     {guest ? <div className="oo-thread-state"><LogIn size={37} strokeWidth={1.5} /><h1>登录后查看私信</h1><p>使用社区账号继续会话。</p><Button rounded inline onClick={onLogin}>登录账号<ArrowRight size={17} /></Button></div> : <>
-      <div ref={viewport} className="oo-thread-history" data-thread-path={thread?.sourcePath} aria-label="私信记录" aria-busy={loading}>
-        {loading ? <div className="oo-thread-loading" role="status"><LoaderCircle size={24} className="oo-spin" /><span>正在加载会话</span></div> : loadError || !thread || thread.status === 'unsupported' ? <div className="oo-thread-state"><Mail size={36} strokeWidth={1.5} /><h1>会话暂未能读取</h1><p>{loadError || '消息或收件人信息暂时不可用，请刷新后重试。'}</p><Button rounded tonal onClick={() => onOpenFull(currentPath)}>其他可用操作<ArrowRight size={17} /></Button></div> : <>
-          {thread.historyLinks.length > 0 && <nav className="oo-thread-paging" aria-label="会话记录分页">{thread.historyLinks.map((link) => <button type="button" key={link.path} disabled={Boolean(busy)} onClick={() => { scrollToLatest.current = false; setCurrentPath(link.path); }}>{link.label}<ChevronRight size={14} /></button>)}</nav>}
-          {thread.historyUnavailable && <div className="oo-thread-history-hint"><p>{thread.recipient.mode === 'uid' ? '填写对方 UID，核验身份后开始私信。' : '部分历史记录暂未能读取，可以刷新重试。'}</p></div>}
+      <div ref={viewport} {...pull.bindings} className="oo-thread-history" data-thread-path={thread?.sourcePath} aria-label="私信记录" aria-busy={loading}>
+        {pull.indicator}
+        {loading && !thread ? <div className="oo-thread-loading" role="status"><LoaderCircle size={24} className="oo-spin" /><span>正在加载会话</span></div> : !thread || thread.status === 'unsupported' ? <div className="oo-thread-state" role="alert">
+          <Mail size={36} strokeWidth={1.5} /><h1>会话暂未能读取</h1>
+          <p>{loadError || '消息或收件人信息暂时不可用。'}</p>
+          <Button rounded tonal onClick={() => onOpenFull(currentPath)}>其他可用操作<ArrowRight size={17} /></Button>
+          <Button inline rounded disabled={loading} onClick={retry}>重试</Button>
+        </div> : <>
+          {thread.historyLinks.length > 0 && <nav className="oo-thread-paging" aria-label="会话记录分页">{thread.historyLinks.map((link) => <button type="button" key={link.path} disabled={Boolean(busy) || loading} onClick={() => { scrollToLatest.current = false; setCurrentPath(link.path); }}>{link.label}<ChevronRight size={14} /></button>)}</nav>}
+          {thread.historyUnavailable && <div className="oo-thread-history-hint"><p>{thread.recipient.mode === 'uid' ? '填写对方 UID，核验身份后开始私信。' : '部分历史记录暂未能读取。'}</p></div>}
           {thread.emptyText && <p className="oo-thread-empty">{thread.emptyText}</p>}
+          {!loadError && !actionError && (thread.emptyText || (thread.historyUnavailable && thread.recipient.mode !== 'uid')) &&
+            <div className="oo-thread-paging"><button type="button" disabled={Boolean(busy) || loading} onClick={retry}>重新加载</button></div>}
           {thread.messages.map((message) => <article key={message.id} data-thread-message-id={message.id} className={`oo-thread-message${message.mine ? ' is-mine' : ''}`}>
-            <span className="oo-thread-avatar" aria-hidden="true">{message.avatar ? <img src={message.avatar} alt="" referrerPolicy="no-referrer" loading="lazy" /> : <UserRound size={19} />}</span><div><header>{message.author && <span>{message.author}</span>}{message.time && <time>{message.time}</time>}</header><p data-thread-message-body>{message.body}</p>{message.unread && !message.mine && <small>未读</small>}</div>
+            <MessageAvatar url={message.avatar} /><div><header>{message.author && <span>{message.author}</span>}{message.time && <time>{message.time}</time>}</header><p data-thread-message-body>{message.body}</p>{message.unread && !message.mine && <small>未读</small>}</div>
           </article>)}
         </>}
       </div>
-      {actionError && <div className="oo-thread-error" role="alert"><div><CircleAlert size={17} /><p>{actionError}{cooldown > 0 && <span> {cooldown} 秒后可重试</span>}</p></div><button type="button" disabled={Boolean(busy)} onClick={() => setRevision((value) => value + 1)}>{needsReload ? '刷新核对结果' : '重新加载会话'}</button></div>}
+      {loadError && thread?.status === 'ready' && <div className="oo-thread-error" role="alert">
+        <div><CircleAlert size={17} /><p>{loadError}</p></div>
+        <button type="button" onClick={retry}>重试</button>
+      </div>}
+      {actionError && <div className="oo-thread-error" role="alert"><div><CircleAlert size={17} /><p>{actionError}{cooldown > 0 && <span> {cooldown} 秒后可重试</span>}</p></div><button type="button" disabled={Boolean(busy)} onClick={retry}>{needsReload ? '刷新核对结果' : '重新加载会话'}</button></div>}
       {notice && <p className="oo-thread-notice" role="status"><Check size={16} />{notice}</p>}
-      {!loading && thread?.status === 'ready' && <>
+      {thread?.status === 'ready' && <>
         {thread.read.enabled && <div className="oo-thread-read-tools"><button type="button" disabled={disabled || !thread.messages.some((message) => message.unread && !message.mine)} onClick={readVisible}><CheckCheck size={16} />{busy === 'read' ? '核对中' : '将当前可见消息标为已读'}</button></div>}
         {thread.send.enabled ? <form className="oo-thread-compose" aria-label="发送私信" onSubmit={submit}>
           {thread.recipient.mode === 'uid' && <label className="oo-thread-uid"><span>收件人 UID</span><input aria-label="收件人 UID" inputMode="numeric" autoComplete="off" placeholder="填写对方的 UID" value={uid} readOnly={!thread.recipient.uidEditable} disabled={Boolean(busy)} onChange={(event) => { uidEdited.current = true; setUid(event.target.value); setConfirmation(null); setActionError(''); }} /></label>}

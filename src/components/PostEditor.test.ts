@@ -113,6 +113,64 @@ describe('编辑器返回：读取可取消，提交和未保存输入仍受保�
     expect(fetchMock.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true);
   });
 
+  it('读取失败和提交冲突各只提供一次重读，核对后选用服务器内容才解除保护', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce(html())
+      .mockResolvedValueOnce(new Response('{"error":"版本冲突"}', { status: 409, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(html());
+    const props = await mount();
+    const reloads = () => Array.from(host.querySelectorAll('button')).filter(item => item.textContent?.startsWith('重新读取'));
+    expect(reloads()).toHaveLength(1);
+    await click('重新读取');
+    await enterDraft('未发布文字');
+    const scroll = host.querySelector<HTMLElement>('.oo-editor-scroll')!;
+    scroll.scrollTop = 650;
+    await click('发布帖子');
+    expect(reloads()).toHaveLength(1);
+    expect(scroll.scrollTop).toBe(0);
+    await click('重新读取并核对');
+    expect(reloads()).toHaveLength(0);
+    expect(button('发布帖子').disabled).toBe(true);
+    await click('使用服务器内容');
+    expect(reloads()).toHaveLength(1);
+    expect(button('发布帖子').disabled).toBe(false);
+    await back('toolbar');
+    expect(props.onBack).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
+  });
+
+  it.each(['toolbar', 'android'] as const)('%s：核对期间返回也需确认，继续编辑后可还原原稿', async method => {
+    fetchMock.mockResolvedValueOnce(html()).mockResolvedValueOnce(html());
+    const props = await mount();
+    await enterDraft('本地文字');
+    await click('重新读取');
+    await back(method);
+    expect(props.onBack).not.toHaveBeenCalled();
+    await click('继续编辑');
+    await click('恢复我的输入');
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="正文"]')!.value).toBe('本地文字');
+    expect(button('发布帖子').disabled).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('重读遇到登录页与无表单时不提供无效恢复，原账号登录后重试仍能取回输入', async () => {
+    const page = (source: string) => new Response(source, { headers: { 'Content-Type': 'text/html' } });
+    fetchMock.mockResolvedValueOnce(html()).mockResolvedValueOnce(page('<body data-page="login"></body>'))
+      .mockResolvedValueOnce(page('<main>暂时无法编辑</main>')).mockResolvedValueOnce(html());
+    const props = await mount();
+    await enterDraft('重登后保留');
+    await click('重新读取');
+    expect(host.textContent).not.toContain('恢复我的输入');
+    await click('登录后继续');
+    expect(props.onLogin).toHaveBeenCalledOnce();
+    await mount({ user: null });
+    await mount(props);
+    expect(host.textContent).not.toContain('恢复我的输入');
+    await click('重新读取');
+    await click('恢复我的输入');
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="正文"]')!.value).toBe('重登后保留');
+    expect(fetchMock.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true);
+  });
+
   it('发布请求进行中，系统返回不离开、不取消提交，待服务器确认后正常跳转', async () => {
     const pending = deferred<Response>();
     fetchMock.mockResolvedValueOnce(html()).mockReturnValueOnce(pending.promise);
@@ -178,5 +236,84 @@ describe('编辑器返回：读取可取消，提交和未保存输入仍受保�
     expect(event?.ooHandledByScreen).toBeUndefined();
     expect(props.onBack).not.toHaveBeenCalled();
     expect(signal.aborted).toBe(false);
+  });
+});
+
+describe('移动发帖选项使用论坛原始控件', () => {
+  const compose = (reorder = false) => {
+    const boards = ['<input class="o-tag-board" type="radio" id="b3" name="tag_board" value="3" checked><label for="b3">开源作品<span>12</span></label>',
+      '<label><input class="o-tag-board" type="radio" name="tag_board" value="11">模型 2<span>10</span></label>'];
+    if (reorder) boards.reverse();
+    const metadata = `<label>参与全站活动：第 01 期 · 学习征集 勾选后本帖自动参赛。<input type="checkbox" name="campaign" value="site"></label>
+      <div hidden data-compose-event-sec="11"><label><input type="checkbox" name="campaign" value="model" disabled>参与「模型 2」板块活动：模型比赛 勾选后本帖自动参赛。</label></div>
+      <label>简介 选填 · 最多 200 字。公开帖和等级帖的简介可被访客和搜索引擎看到。<textarea name="summary" maxlength="200"></textarea></label>
+      <div data-tag-picker>${boards.join('')}
+        <div class="o-tag-group" data-tag-section="3" data-board-name="开源作品"><label><input type="checkbox" name="tags[]" data-tag-section="3" value="a" checked>项目</label></div>
+        <div class="o-tag-group" data-tag-section="11" data-board-name="模型 2"><label><input type="checkbox" name="tags[]" data-tag-section="11" value="b">权重</label></div>
+      </div>
+      <label>可见性<select name="visibility"><option value="public">公开</option><option value="author_only">仅作者</option><option value="staff" disabled>管理</option></select></label>`;
+    return new Response(editorHtml.replace('<label>正文', metadata + '<label>正文'), { headers: { 'Content-Type': 'text/html' } });
+  };
+  async function choice(value: string) {
+    const label = host.querySelector<HTMLInputElement>(`input[value="${value}"]`)?.closest('label');
+    expect(label, value).toBeDefined();
+    await act(async () => label!.click());
+  }
+
+  it('标题回车进入简介，输入法确认不劫持，均不自动提交', async () => {
+    fetchMock.mockResolvedValueOnce(compose());
+    await mount();
+    const title = host.querySelector<HTMLInputElement>('input[name="title"]')!;
+    title.focus();
+    const key = (isComposing: boolean) => new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing });
+    const ime = key(true);
+    await act(async () => { title.dispatchEvent(ime); });
+    expect(ime.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(title);
+    const enter = key(false);
+    await act(async () => { title.dispatchEvent(enter); });
+    expect(enter.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(host.querySelector('textarea[name="summary"]'));
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('显示板块名称、活动状态和简介说明，切换后只提交当前可选字段', async () => {
+    fetchMock.mockResolvedValueOnce(compose()).mockResolvedValueOnce(json({ location: '/msg?id=42' }));
+    await mount();
+    expect(host.textContent).not.toContain('开源作品12');
+    expect(host.textContent).toContain('模型 2');
+    expect(host.textContent).not.toContain('模型比赛');
+    expect(host.textContent).not.toContain('权重');
+    expect(host.querySelector('.oo-editor-summary-field')?.textContent).toContain('搜索引擎');
+    expect(host.querySelector('.oo-editor-header')?.textContent).not.toContain('重新读取');
+    await choice('11');
+    expect(host.textContent).toContain('模型比赛');
+    expect(host.querySelector('input[value="a"]')).toBeNull();
+    await choice('model');
+    expect(host.querySelector('input[value="model"]')?.closest('label')?.textContent).toContain('已选择');
+    await choice('b');
+    expect(button('管理').disabled).toBe(true);
+    await click('仅作者');
+    expect(button('仅作者').getAttribute('aria-pressed')).toBe('true');
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await click('发布帖子');
+    const data = fetchMock.mock.calls[1][1]?.body as FormData;
+    expect(data.get('tag_board')).toBe('11');
+    expect(data.getAll('campaign')).toEqual(['model']);
+    expect(data.getAll('tags[]')).toEqual(['b']);
+    expect(data.get('visibility')).toBe('author_only');
+  });
+
+  it('重新读取后按选项真实值恢复，不能按新版列表位置选错板块', async () => {
+    fetchMock.mockResolvedValueOnce(compose()).mockResolvedValueOnce(compose(true));
+    await mount(); await choice('11'); await choice('b');
+    await click('重新读取'); await click('恢复我的输入');
+    expect(host.querySelector<HTMLInputElement>('input[value="11"]')?.checked).toBe(true);
+    expect(host.querySelector<HTMLInputElement>('input[value="b"]')?.checked).toBe(true);
+    await choice('3');
+    expect(host.querySelector<HTMLInputElement>('input[value="a"]')?.checked).toBe(false);
+    await back('android');
+    expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(fetchMock.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true);
   });
 });

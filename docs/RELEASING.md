@@ -2,7 +2,13 @@
 
 应用从 `release.config.json` 指定仓库的最新正式 GitHub Release 检查更新。仓库源码更新不会直接触发客户端下载；需要发布带 APK 的正式 Release。
 
-## 1.4.3 已正式发布
+## 1.5.0 / 18
+
+正式签名使用本地私有配置，包名 link.openorigin.app。发布 tag v1.5.0 指向通过 Source checks 的源码提交；隔离分支 publish/v1.5.0 只用于上传已签名文件，不合并回 main。正式 Release 提供一个通用 APK 和对应 SHA-256 校验文件。
+
+发布后核对 latest 的标签、非草稿/非预发布状态、文件名、摘要及下载内容。用实际响应回放 1.4.3 → 1.5.0 可发现更新以及 1.5.0 已是最新。原生安装需单独验收。
+
+## 1.4.3 已正式发布（历史）
 
 [v1.4.3](https://github.com/xis575/openorigin-android/releases/tag/v1.4.3)为当前稳定正式版，`versionCode=10`。正式资产`openorigin-1.4.3-release.apk`与已验证本地候选完全相同：520773字节，SHA-256 `8820a25ec6a59adeb450ec93a08863a5936e1ddcf5b263d4ecc97c11f03b4af4`。GitHub latest和实际下载摘要已核对，App原有“设置 → 关于App → 检查更新”可获取本版。
 

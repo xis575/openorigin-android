@@ -1,3 +1,6 @@
+import { parseFootprints, type FootprintNode } from './footprints';
+import { calendarCells, checkinSummary, growthProgress, growthValue, type CheckinSummary, type CalendarCell } from './checkin';
+import { growthTimeline, type GrowthEntry } from './growth-timeline';
 import DOMPurify from 'dompurify';
 import { FORUM_ORIGIN, forumUrl } from './native';
 import { parseZipUnlockContexts, type ZipUnlockContext } from './coins';
@@ -13,21 +16,30 @@ export interface AppTopicCard {
   latestReply?: { text: string; detail?: string };
 }
 export type AppPageNode =
+  | ({ key: string } & FootprintNode)
+  | { key: string; kind: 'back'; label: string }
+  | { key: string; kind: 'member-id'; uid: string; name?: string; level?: string }
   | { key: string; kind: 'text' | 'heading'; runs: AppRun[]; level?: number; anchor?: string }
   | { key: string; kind: 'image'; src: string; alt: string; small?: boolean }
   | { key: string; kind: 'link'; label: string; href: string; external?: boolean; download?: boolean; filename?: string }
-  | { key: string; kind: 'group' | 'list' | 'details'; label?: string; children: AppPageNode[]; anchor?: string }
+  | { key: string; kind: 'group' | 'list' | 'details'; label?: string; children: AppPageNode[]; anchor?: string; message?: { unread: boolean; time?: string; unreadLabel?: string; href?: string } }
+  | { key: string; kind: 'growth-timeline'; entries: GrowthEntry[] }
   | { key: string; kind: 'tabs'; tabs: Array<{ label: string; children: AppPageNode[] }> }
   | { key: string; kind: 'table'; rows: AppRun[][][] }
   | { key: string; kind: 'form'; formKey: string }
   | { key: string; kind: 'discussion'; label: string; discussionKey: string }
-  | { key: string; kind: 'calendar'; label: string; calendarKey: string }
+  | { key: string; kind: 'calendar'; label: string; calendarKey: string; disabled?: boolean; inline?: boolean }
+  | { key: string; kind: 'calendar-panel'; initial?: string; children: AppPageNode[] }
+  | { key: string; kind: 'calendar-grid'; cells: CalendarCell[] }
+  | { key: string; kind: 'calendar-nav'; children: AppPageNode[] }
+  | { key: string; kind: 'checkin'; summary: CheckinSummary; children: AppPageNode[] }
+  | { key: string; kind: 'growth-value'; label: string; value: string; meter?: { value: number; max: number } }
   | { key: string; kind: 'zip'; label: string; context: ZipUnlockContext }
   | { key: string; kind: 'profile'; name: string; level?: string; avatar?: string; meta: AppRun[][]; bio: AppRun[]; children: AppPageNode[] }
   | { key: string; kind: 'topic-card'; topic: AppTopicCard; children: AppPageNode[] }
   | { key: string; kind: 'metric-list'; entries: Array<{ metric: AppTopicCard['metrics'][number]; children: AppPageNode[] }>; children: AppPageNode[] }
   | { key: string; kind: 'reply-card'; title: string; href: string; excerpt: string; excerptHref?: string; badge?: string; time?: string; timeDetail?: string; children: AppPageNode[] }
-  | { key: string; kind: 'navigation'; variant: 'statistics' | 'profile-tabs' | 'pagination'; label: string; items: AppNavigationItem[]; children: AppPageNode[] }
+  | { key: string; kind: 'navigation'; variant: 'statistics' | 'profile-tabs' | 'pagination' | SectionKind; label: string; items: AppNavigationItem[]; children: AppPageNode[] }
   | { key: string; kind: 'unavailable'; label: string; reason: string };
 export interface AppPageField {
   name: string; label: string; type: string; initial: string | boolean | string[];
@@ -88,12 +100,17 @@ function runs(node: Node, base: string, flags: Partial<AppRun> = {}): AppRun[] {
 }
 function label(control: Element, form: HTMLFormElement): string {
   const explicit = control.id ? Array.from(form.querySelectorAll('label[for]')).find((item) => item.getAttribute('for') === control.id) : null;
-  return text(explicit) || control.getAttribute('aria-label') || text(control.closest('label')) || control.getAttribute('placeholder') || control.getAttribute('name') || '填写内容';
+  const labelText = (node: Element | null | undefined) => {
+    const copy = node?.cloneNode(true) as Element | undefined;
+    copy?.querySelectorAll('select,textarea,input,button').forEach(child => child.remove());
+    return text(copy);
+  };
+  return labelText(explicit) || control.getAttribute('aria-label') || labelText(control.closest('label')) || control.getAttribute('placeholder') || control.getAttribute('name') || '填写内容';
 }
 function controls(form: HTMLFormElement): AppPageField[] {
   const parsed = Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input[name],textarea[name],select[name]')).filter((control) => !(control instanceof HTMLInputElement && ['hidden', 'submit', 'button', 'reset', 'image'].includes(control.type))).map((control) => {
     const type = control instanceof HTMLTextAreaElement ? 'textarea' : control instanceof HTMLSelectElement ? 'select' : control.type;
-    const options = control instanceof HTMLSelectElement ? Array.from(control.options).map((option) => ({ value: option.value, label: text(option), disabled: option.disabled })) : undefined;
+    const options = control instanceof HTMLSelectElement ? Array.from(control.options).map((option) => ({ value: option.value, label: text(option), disabled: option.disabled || !!option.closest('optgroup[disabled]') })) : undefined;
     const initial = control instanceof HTMLSelectElement && control.multiple ? Array.from(control.selectedOptions).map((option) => option.value) : control instanceof HTMLInputElement && ['checkbox', 'radio'].includes(control.type) ? control.checked : type === 'password' || type === 'file' ? '' : control.value;
     const help = control.getAttribute('aria-describedby')?.split(/\s+/).map((id) => text(form.ownerDocument.getElementById(id))).filter(Boolean).join(' ');
     return { name: control.name, label: label(control, form), type, initial, required: control.required, disabled: control.matches(':disabled'), readOnly: 'readOnly' in control && control.readOnly, placeholder: control.getAttribute('placeholder') || undefined, help: help || undefined,
@@ -150,7 +167,8 @@ function register(page: AppPageData, secret: PageSecret, form: HTMLFormElement, 
     const confirmation = button?.getAttribute('data-confirm') || form.getAttribute('data-confirm') || (/删除|撤销|解除|注销|支付|兑换|购买/.test(buttonLabel) || protocol === 'checkout' ? `确认执行“${buttonLabel || '此操作'}”？` : undefined);
     const override = button?.hasAttribute('formaction') || button?.hasAttribute('formmethod');
     buttonSecrets[buttonKey] = { ...(button?.name ? { name: button.name, value: button.value } : {}), confirmation };
-    const originalDisabled = Boolean(button?.matches(':disabled')) && !fields.some((field) => !field.disabled && field.type !== 'hidden');
+    const originalDisabled = protocol === 'daily-checkin' && !!form.closest('[data-checkin-signed="1"]') ||
+      Boolean(button?.matches(':disabled')) && !fields.some((field) => !field.disabled && field.type !== 'hidden');
     return { key: buttonKey, label: buttonLabel || '提交', disabled: Boolean(reason || originalDisabled || override), ...(reason || originalDisabled || override ? { reason: reason || (override ? '该按钮使用独立提交地址，当前未识别其完整协议。' : button?.getAttribute('title') || '当前账号或页面未允许此操作。') } : {}), confirmation };
   });
   const checkedValues: Record<string, string> = {};
@@ -164,6 +182,164 @@ function register(page: AppPageData, secret: PageSecret, form: HTMLFormElement, 
   buttons.forEach((button) => { buttonSecrets[button.key].disabled = button.disabled; buttonSecrets[button.key].reason = button.reason; });
   page.forms.push(result);
   return result;
+}
+
+type SectionKind = 'account' | 'notice' | 'filters';
+const sectionLabels = { account: '账户导航', notice: '消息分类', filters: '阅读状态' };
+const noticeLabel = /^(全部通知|回复与提及|收到的喜欢|作者动态|系统通知|站务通知|私信|通知偏好)(?:\s*[（(]?([0-9][\d,，]*\+?)[）)]?)?$/;
+
+const pageNumber = /^第\s*[1-9]\d*\s*页$/;
+const noticeBody = 'article,.o-message-item,.o-message-body,.o-content,blockquote,pre,form,details';
+function targetKey(target: string) {
+  const url = new URL(target, FORUM_ORIGIN);
+  url.searchParams.sort();
+  return url.href;
+}
+
+// Only group neighbouring site links. A form, a download or unrelated text
+// ends a run and is still handled by the normal page walker.
+function sectionNavigation(main: Element, page: AppPageData, ignored: WeakSet<Element>, key: () => string) {
+  const groups = new Map<Element, AppPageNode>();
+  const source = new URL(page.sourcePath, FORUM_ORIGIN);
+  if (!['/account', '/notice', '/appeal', '/governance', '/wardrobe'].includes(source.pathname)) return groups;
+  source.searchParams.sort();
+  const links = new Map<Element, { variant: SectionKind; item: AppNavigationItem; target: URL }>();
+  for (const link of main.querySelectorAll('a[href]')) {
+    if (link.closest('form,.o-mobile-nav,.o-header,.o-site-footer,.o-message-item,.o-message-body,.o-content,[hidden],[aria-hidden="true"],[download],[data-download-ready],[data-ob-zip-dl]') ||
+        link.querySelector('button,select,input,textarea,img:not([aria-hidden="true"])')) continue;
+    const dest = href(link.getAttribute('href'), page.sourcePath);
+    if (!dest || dest.external) continue;
+    const target = new URL(dest.href, FORUM_ORIGIN);
+    const visible = runs(link, page.sourcePath).map(run => run.text).join('').replace(/\s+/g, ' ').trim();
+    const notice = visible.match(noticeLabel);
+    const label = notice?.[1] || visible;
+    if (link.closest('.o-pagination') && (source.pathname !== '/notice' || label !== '通知偏好')) continue;
+    if (!label || label.length > 24) continue;
+    let variant: SectionKind;
+    if (source.pathname === '/notice' && target.pathname === '/notice' && /^(全部|只看未读)$/.test(label)) variant = 'filters';
+    else if (source.pathname === '/notice' && ['/notice', '/account'].includes(target.pathname) && notice) variant = 'notice';
+    else if (['/account', '/appeal', '/governance', '/wardrobe'].includes(target.pathname) &&
+        (link.closest('.o-account-nav') || source.pathname === '/account' && /^(我的成长|O币\s*钱包|我的邀请|处置与申诉|通知偏好)$/.test(label))) variant = 'account';
+    else continue;
+    const parent = link.parentElement;
+    const element = parent?.matches('li,div,span,p') && !parent.id && parent.childElementCount === 1 && text(parent) === text(link) ? parent : link;
+    const active = '[aria-current="page"],[aria-current="true"],[aria-selected="true"],.is-active,.active,.is-current';
+    const current = link.matches(active) || element.matches(active);
+    const disabled = Boolean(link.closest('[aria-disabled="true"],.is-disabled,.disabled'));
+    target.searchParams.sort();
+    links.set(element, { variant, item: { label, value: notice?.[2], href: dest.href, current, disabled }, target });
+  }
+  const preferences = new Set<string>();
+  for (const [first, entry] of links) {
+    if (ignored.has(first) || first.closest('.o-pagination')) continue;
+    const siblings = [first];
+    for (let sibling = first.nextSibling; sibling; sibling = sibling.nextSibling) {
+      if (sibling.nodeType === 8 || sibling.nodeType === 3 && !text(sibling)) continue;
+      if (!(sibling instanceof Element) || links.get(sibling)?.variant !== entry.variant) break;
+      siblings.push(sibling);
+    }
+    if (siblings.length < 2) continue;
+    const entries = siblings.map(element => links.get(element)!);
+    const items = entries.map(candidate => candidate.item);
+    if (!items.some(item => item.current)) {
+      const exact = entries.find(candidate => candidate.target.href === source.href);
+      if (exact) exact.item.current = true;
+      else {
+        // A category URL may be combined with separate read-state or paging parameters.
+        const matches = entries.filter(({ target }) => target.pathname === source.pathname && target.hash === source.hash && target.search &&
+          Array.from(target.searchParams).every(([name, value]) => source.searchParams.get(name) === value));
+        if (matches.length === 1) matches[0].item.current = true;
+      }
+    }
+    if (entry.variant === 'notice') {
+      for (const { item, target } of entries) {
+        if (item.label === '通知偏好' && !item.disabled && !item.current) preferences.add(target.href);
+      }
+    }
+    siblings.slice(1).forEach(element => ignored.add(element));
+    groups.set(first, { key: key(), kind: 'navigation', variant: entry.variant, label: sectionLabels[entry.variant], items, children: [] });
+  }
+  // Inline paragraphs are rendered as a single set of runs, so skipping only
+  // the anchor in walk() would leave the duplicate preference link visible.
+  if (preferences.size) for (const [element, { item, target }] of links) {
+    if (item.label !== '通知偏好' || item.disabled || item.value || !preferences.has(target.href) ||
+        groups.has(element) || ignored.has(element) || element.closest(noticeBody)) continue;
+    const paragraph = element.closest('p');
+    if (paragraph) {
+      if (paragraph.id || paragraph.querySelector('button,input,select,textarea,img,[id]') || paragraph.querySelectorAll('a').length !== 1) continue;
+      const remainder = text(paragraph).replace('通知偏好', '').trim();
+      if (!remainder) paragraph.remove();
+      else if (pageNumber.test(remainder)) element.remove();
+    } else if (!element.id) {
+      const prose = Array.from(element.parentNode?.childNodes || []).some(sibling =>
+        sibling.nodeType === 3 && text(sibling) && !pageNumber.test(text(sibling)));
+      if (!prose) element.remove();
+    }
+  }
+  const title = main.querySelector('h1');
+  if (groups.size && title && !title.id && !title.closest('article,form,a') && !title.querySelector('a,button,input,select,textarea,img,[id]') && text(title) === page.title) {
+    ignored.add(title);
+    const kicker = title.previousElementSibling;
+    if (kicker?.matches('span,p,small,div') && !kicker.id && !kicker.children.length && text(kicker) === 'GROWTH & O-COIN WALLET') ignored.add(kicker);
+  }
+  return groups;
+}
+
+// Keep the ordinary walker for links, forms and explanatory text. Only replace
+// unambiguous settings-page controls, never execute the site's event handlers.
+function settingsControls(main: Element, page: AppPageData, nodes: Map<Element, AppPageNode>, ignored: WeakSet<Element>, key: () => string) {
+  if (page.title !== '个人设置' || new URL(page.sourcePath, FORUM_ORIGIN).pathname !== '/account') return;
+  const excluded = 'article,form,blockquote,pre,details,.o-content,[hidden],[aria-hidden="true"],[aria-disabled="true"],.disabled,:disabled';
+  const title = main.querySelector('h1');
+  if (title && !title.closest(excluded + ',a')) {
+    if (!title.id && !title.querySelector('a,button,input,select,textarea,img,[id]')) ignored.add(title);
+    const header = title.closest('.o-settings-heading,header');
+    const controls = header ? header.querySelectorAll('a,button') : [title.nextElementSibling];
+    const historyBack = /^(?:javascript:\s*)?(?:return\s+)?(?:window\.)?history\.(?:back\(\)|go\(-1\))\s*;?\s*(?:return\s+false;?)?$/i;
+    for (const control of controls) {
+      if (!control?.matches('a,button') || control.closest(excluded + ',[download],[data-download-ready],[data-ob-zip-dl],[aria-controls]')) continue;
+      const label = text(control) || control.getAttribute('aria-label') || '';
+      if (!/^(?:[←‹«]\s*)?返回(?:上一页)?$/.test(label)) continue;
+      const target = control.getAttribute('href')?.trim() || '';
+      const handler = control.getAttribute('onclick')?.trim() || '';
+      if (handler && !historyBack.test(handler)) continue;
+      const homeFallback = href(target, page.sourcePath)?.href === '/' && (/^[←‹«]/.test(label) || handler);
+      if (target === '#' || homeFallback || (/^javascript:/i.test(target) && historyBack.test(target)) || (!target && handler)) {
+        nodes.set(control, { key: key(), kind: 'back', label: '返回' });
+      }
+    }
+  }
+  const crumb = main.querySelector('.o-breadcrumb');
+  if (crumb && !crumb.id && !crumb.closest(excluded) && crumb.querySelectorAll('a').length === 1 &&
+      !crumb.querySelector('button,form,input,select,textarea,img,[id],[download],[data-download-ready]')) {
+    const home = crumb.querySelector('a')!;
+    if (href(home.getAttribute('href'), page.sourcePath)?.href === '/' && text(home) === 'O站' &&
+        /^O站\s*[/›>»]?\s*个人设置$/.test(text(crumb))) ignored.add(crumb);
+  }
+
+  for (const copy of main.querySelectorAll('button')) {
+    if (copy.closest(excluded + ',a,[aria-controls]') || !/^复制(?:\s*UID)?$/i.test(text(copy))) continue;
+    const row = copy.closest('.o-settings-login-id') || copy.closest('.o-settings-uid-actions')?.parentElement || copy.parentElement;
+    if (!row || row === main) continue;
+    const plain = (element: Element) => !element.closest(excluded + ',a,button') && !element.querySelector('a,button,form,img,input,textarea,select,[hidden],[aria-hidden="true"]');
+    const fields = Array.from(row.querySelectorAll('span,b,strong,code,.o-settings-label')).filter(item => !item.children.length && plain(item));
+    const labels = fields.filter(item => /^UID\s*[:：]?$/i.test(text(item)));
+    const values = fields.filter(item => /^\d+$/.test(text(item)));
+    if (labels.length !== 1 || values.length !== 1) continue;
+    const uid = text(values[0]);
+    if (['data-copy-uid', 'data-uid', 'data-copy-text'].some(attr => copy.hasAttribute(attr) && copy.getAttribute(attr) !== uid)) continue;
+    const identity = row.closest('.o-settings-identity') || row.parentElement;
+    const person = identity?.querySelector('.o-settings-person-name') || (identity !== main ? identity : null);
+    const name = person?.querySelector(person.matches('.o-settings-person-name') ? 'h2,:scope > strong' : ':scope > h2,:scope > strong');
+    const level = Array.from(person?.querySelectorAll('span,.o-level') || []).find(item => /^Lv\.?\s*\d+$/i.test(text(item)) && plain(item));
+    const member: Extract<AppPageNode, { kind: 'member-id' }> = { key: key(), kind: 'member-id', uid };
+    if (name && name !== values[0] && !name.id && level && !level.id && plain(name) && !name.contains(level) && text(name)) {
+      member.name = text(name); member.level = text(level);
+      ignored.add(name); ignored.add(level);
+    }
+    ignored.add(labels[0]); ignored.add(values[0]);
+    nodes.set(copy, member);
+  }
 }
 
 export function parseAppPage(html: string, path: string): AppPageData {
@@ -201,7 +377,13 @@ export function parseAppPage(html: string, path: string): AppPageData {
     const holder = doc.createElement('main');
     const candidates = Array.from(doc.querySelectorAll('[data-checkin-widget],[data-growth-total],[data-growth-badge],[data-growth-progress],[data-growth-history],[data-xp-task],[data-daily-login],[data-daily-checkin]')).map((node) => node.closest('[data-checkin-widget],.o-growth-header,.o-growth-section,.o-growth-stats,.o-growth-tasks') || node);
     const unique = Array.from(new Set(candidates)).filter((node, index, all) => !all.some((ancestor, other) => other !== index && ancestor.contains(node)));
-    for (const node of unique) holder.append(node.cloneNode(true));
+    const seen = new Set<string>();
+    for (const node of unique) {
+      // Some home layouts supply the identical widget for desktop and mobile.
+      if (seen.has(node.outerHTML)) continue;
+      seen.add(node.outerHTML);
+      holder.append(node.cloneNode(true));
+    }
     main = holder; page.title = '签到成长';
     if (!holder.childElementCount) { page.issues.push('当前首页未提供签到或成长上下文，请登录后刷新。'); if (doc.querySelector('a.o-login,form[action="/actions/login"]')) page.status = 'login_required'; return page; }
   }
@@ -210,6 +392,10 @@ export function parseAppPage(html: string, path: string): AppPageData {
   let sequence = 0;
   const ignored = new WeakSet<Element>();
   const key = () => `node-${sequence++}`;
+  const sections = sectionNavigation(main, page, ignored, key);
+  settingsControls(main, page, sections, ignored, key);
+  const footprints = parseFootprints(main, sourcePath);
+  if (footprints.size) page.title = '我的足迹';
   const containsControls = (element: Element | null) => Boolean(element && (element.matches('form,button,input,select,textarea') || element.querySelector('form,button,input,select,textarea')));
   const metricModel = (element: Element) => {
     const detail = element.getAttribute('title')?.trim() || element.getAttribute('aria-label')?.trim() || '';
@@ -243,12 +429,63 @@ export function parseAppPage(html: string, path: string): AppPageData {
     if (/delete/.test(protocol)) { model.buttons[0].confirmation = `确认${title}？删除后无法恢复。`; secret.forms.get(model.key)!.buttons[model.buttons[0].key].confirmation = model.buttons[0].confirmation; }
     return { key: key(), kind: 'form', formKey: model.key };
   }
+  const pageUrl = new URL(sourcePath, FORUM_ORIGIN);
+  const isAccount = pageUrl.pathname === '/account';
+  const calendarFragment = isAccount && pageUrl.searchParams.get('view') === 'app-calendar';
+  const isolatedTotal = checkinOnly && main.querySelectorAll('[data-checkin-widget]').length === 1
+    ? main.querySelector(':scope > [data-growth-total]') : null;
+  const total = isolatedTotal && growthValue(isolatedTotal);
+  if (isolatedTotal && total) ignored.add(isolatedTotal);
+  const isNotice = new URL(sourcePath, FORUM_ORIGIN).pathname === '/notice';
+  const noticeActions = new WeakSet<AppPageNode>();
+  const noticePager = (label: string): AppPageNode => ({
+    key: key(), kind: 'navigation', variant: 'pagination', label: '分页', items: [{ label, current: true }], children: [],
+  });
   function walk(node: Node, reveal = false): AppPageNode[] {
-    if (node.nodeType === 3) return node.textContent?.trim() ? [{ key: key(), kind: 'text', runs: [{ text: node.textContent.trim() }] }] : [];
+    if (node.nodeType === 3) {
+      const value = node.textContent?.trim();
+      if (isNotice && value && pageNumber.test(value) && !node.parentElement?.closest(noticeBody + ',.o-pagination')) return [noticePager(value)];
+      return value ? [{ key: key(), kind: 'text', runs: [{ text: value }] }] : [];
+    }
     if (!(node instanceof Element) || ignored.has(node) || node.matches('script,style,noscript,template,iframe,object,embed,canvas,output,.o-mobile-nav,.o-header,.o-site-footer')) return [];
     if (node.getAttribute('aria-hidden') === 'true' && !node.matches('.w-avatar-art,.w-title-art')) return [];
     if (node.hasAttribute('hidden') && !reveal && !node.matches('[data-rank-panel],[data-event-rules-box]')) return [];
+    const footprint = footprints.get(node);
+    if (footprint) return [{ ...footprint, key: key() }];
+    const section = sections.get(node);
+    if (section) return [section];
     const anchor = node.id || undefined;
+    if (isNotice && !anchor && (node.matches('.o-pagination') || node.matches('p,span') && !node.closest('.o-pagination')) && !node.closest(noticeBody) &&
+        !node.querySelector('a,button,input,select,textarea,img,[id],[hidden],[aria-hidden="true"]') && pageNumber.test(text(node))) {
+      return [noticePager(text(node))];
+    }
+    if (checkinOnly && node.matches('[data-checkin-widget]')) {
+      const summary = checkinSummary(node, ignored);
+      if (total) summary.experience = total.value;
+      const children = Array.from(node.childNodes).flatMap(child => walk(child, reveal));
+      return [{ key: key(), kind: 'checkin', summary, children }];
+    }
+    if (checkinOnly || isAccount) {
+      const metric = growthValue(node) ?? growthProgress(node);
+      if (metric) return [{ key: key(), kind: 'growth-value', ...metric }];
+      if (node.matches('.o-calendar-grid')) {
+        const cells = calendarCells(node);
+        if (cells) return [{ key: key(), kind: 'calendar-grid', cells }];
+      }
+      if (node.matches('.o-calendar-nav')) {
+        return [{ key: key(), kind: 'calendar-nav', children: Array.from(node.childNodes).flatMap(child => walk(child, reveal)) }];
+      }
+      if (node.matches('[data-checkin-calendar]') && !calendarFragment && !node.hasAttribute('data-calendar-lazy')) {
+        return [{ key: key(), kind: 'calendar-panel', children: Array.from(node.childNodes).flatMap(child => walk(child, reveal)) }];
+      }
+    }
+    const timeline = checkinOnly || isAccount ? growthTimeline(node, sourcePath) : undefined;
+    if (timeline) {
+      const heading = node.firstElementChild;
+      const children = heading?.matches('h1,h2,h3,h4,h5,h6') ? walk(heading, reveal) : [];
+      children.push({ key: key(), kind: 'growth-timeline', entries: timeline });
+      return [{ key: key(), kind: 'group', anchor, children }];
+    }
     if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/user' && node.matches('.o-pf-hero')) {
       const name = node.querySelector('.o-pf-name-row h1'), level = node.querySelector('.o-pf-name-row .o-level');
       const avatar = node.querySelector('.o-pf-avatar'), meta = node.querySelector('.o-pf-meta-row'), bio = node.querySelector('.o-pf-bio');
@@ -342,6 +579,15 @@ export function parseAppPage(html: string, path: string): AppPageData {
       if (items.length && !controls.some(containsControls)) {
         controls.forEach(element => ignored.add(element));
         const children = Array.from(node.childNodes).flatMap(child => walk(child, reveal));
+        if (isNotice && !items.some(item => item.current)) {
+          const marker = children.find(child => child.kind === 'text' && !child.anchor &&
+            !child.runs.some(run => run.href) && pageNumber.test(child.runs.map(run => run.text).join('').trim()));
+          if (marker?.kind === 'text') {
+            const next = items.findIndex(item => item.direction === 'next');
+            items.splice(next < 0 ? items.length : next, 0, { label: marker.runs.map(run => run.text).join('').trim(), current: true });
+            children.splice(children.indexOf(marker), 1);
+          }
+        }
         const label = node.getAttribute('aria-label') || '分页';
         if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/user' && profilePagination?.label === label) {
           const signature = (item: AppNavigationItem) => JSON.stringify([item.direction || item.label.replace(/[‹«←›»→\s]/g, ''), item.current ? 'current' : item.disabled ? 'disabled' : item.href || 'display']);
@@ -358,13 +604,26 @@ export function parseAppPage(html: string, path: string): AppPageData {
     if (node.matches('[data-calendar-month],[data-checkin-calendar][data-calendar-lazy]')) {
       const month = node.getAttribute('data-calendar-month') || node.getAttribute('data-calendar-lazy') || '';
       if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month) || !csrfValid(secret.csrf)) return [{ key: key(), kind: 'unavailable', label: '签到日历', reason: '日历月份或校验上下文缺失，请刷新签到数据。' }];
-      const calendarKey = `calendar-${month}`; secret.calendars.set(calendarKey, month);
-      return [{ key: key(), kind: 'calendar', label: node.tagName === 'BUTTON' ? text(node) || month : `查看 ${month} 签到日历`, calendarKey }];
+      const calendarKey = `calendar-${month}`;
+      const disabled = node.matches(':disabled,[aria-disabled="true"]');
+      if (!disabled) secret.calendars.set(calendarKey, month);
+      if (node.matches('[data-checkin-calendar]') && !calendarFragment) {
+        return [{ key: key(), kind: 'calendar-panel', initial: calendarKey, children: [] }];
+      }
+      return [{ key: key(), kind: 'calendar', label: text(node) || node.getAttribute('aria-label') || month, calendarKey, disabled, inline: calendarFragment || !!node.closest('[data-checkin-calendar]') }];
     }
     if (node.matches('form')) {
       const form = node as HTMLFormElement;
       const forced = form.matches('[data-feedback-form]') ? { protocol: 'feedback-create' as const, entries: [{ name: 'action', value: 'feedback_create' }], title: '提交建议' } : form.matches('[data-feedback-reply-form]') && positiveId(form.getAttribute('data-feedback-reply-form') || undefined) ? { protocol: 'feedback-reply' as const, entries: [{ name: 'action', value: 'feedback_reply_create' }, { name: 'item_id', value: form.getAttribute('data-feedback-reply-form')! }], title: '回复建议' } : undefined;
       const model = register(page, secret, form, forced);
+      if (isAccount && (form.matches('.o-settings-avatar-form') || form.querySelector('[data-avatar-auto-submit]') || model.buttons.some(button => button.label === '上传头像'))) {
+        const avatar = model.fields.find(field => field.type === 'file' && field.name === 'img');
+        if (avatar && avatar.label === avatar.name) avatar.label = '头像图片';
+        if (avatar && model.fields.length === 1 && model.buttons.length === 1 && model.buttons[0].label === '提交') {
+          model.buttons[0].label = '上传头像';
+          if (model.title === '提交') model.title = '上传头像';
+        }
+      }
       return [{ key: key(), kind: 'form', formKey: model.key }];
     }
     if (node.matches('[data-rank-card]')) {
@@ -404,6 +663,11 @@ export function parseAppPage(html: string, path: string): AppPageData {
       if (target && !node.hasAttribute('data-feedback-thread-toggle')) { ignored.add(target); return [{ key: key(), kind: 'details', label: text(node) || '展开说明', children: Array.from(target.childNodes).flatMap((child) => walk(child, true)) }]; }
       return text(node) ? [{ key: key(), kind: 'unavailable', label: text(node), reason: '此按钮的交互协议尚未识别，请刷新页面数据后重试。' }] : [];
     }
+    if (isNotice && !anchor && node.matches('p') && node.closest('.o-message-item') && !node.closest('.o-message-body,.o-content') &&
+        !containsControls(node) && !node.querySelector('img,[id]') && node.querySelectorAll('a').length === 1) {
+      const link = node.querySelector('a[href]');
+      if (link && text(link) === text(node) && /^查看通知\s*[→›»]?$/.test(text(link))) return walk(link, reveal);
+    }
     if (node.tagName === 'A') {
       const link = href(node.getAttribute('href'), sourcePath), label = text(node) || node.getAttribute('aria-label') || node.getAttribute('title');
       if (!link || !label) return [];
@@ -413,7 +677,10 @@ export function parseAppPage(html: string, path: string): AppPageData {
         return [{ key: key(), kind: 'unavailable', label, reason: '附件费用未能确认，请刷新附件信息后重试。' }];
       }
       const url = new URL(link.href, FORUM_ORIGIN);
-      return [{ key: key(), kind: 'link', label, ...link, download: node.hasAttribute('download') || node.hasAttribute('data-download-ready') || (url.pathname === '/attachment' && url.searchParams.get('dl') === '1'), filename: node.getAttribute('download') || undefined }];
+      const item: AppPageNode = { key: key(), kind: 'link', label, ...link, download: node.hasAttribute('download') || node.hasAttribute('data-download-ready') || (url.pathname === '/attachment' && url.searchParams.get('dl') === '1'), filename: node.getAttribute('download') || undefined };
+      if (isNotice && !link.external && !item.download && url.pathname === '/notice' && /^查看通知\s*[→›»]?$/.test(label) &&
+          !node.closest('form,.o-message-body,.o-content,[aria-disabled="true"],.disabled,.is-disabled')) noticeActions.add(item);
+      return [item];
     }
     if (node.tagName === 'IMG') {
       const source = href(node.getAttribute('src'), sourcePath);
@@ -426,6 +693,13 @@ export function parseAppPage(html: string, path: string): AppPageData {
     }
     if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/user' && node.matches('.o-flw-summary-bar') && !containsControls(node) && Array.from(node.querySelectorAll('*')).every(child => child.matches('span,strong,b,em,i,small,a,br,code,time,mark,s,del,u,sub,sup,abbr'))) return [{ key: key(), kind: 'text', runs: runs(node, sourcePath), anchor }];
     if (/^H[1-6]$/.test(node.tagName)) return [{ key: key(), kind: 'heading', runs: runs(node, sourcePath), level: Number(node.tagName[1]), anchor }];
+    if (isAccount && page.title === '个人设置' && node.matches('p,dt,dd') && Array.from(node.querySelectorAll('a,button,span,strong,b,code,.o-settings-label')).some(child =>
+        ignored.has(child) || sections.get(child)?.kind === 'back' || sections.get(child)?.kind === 'member-id')) {
+      return Array.from(node.childNodes).flatMap(child => walk(child, reveal));
+    }
+    if (footprints.size && node.matches('p') && Array.from(node.querySelectorAll('button,input,label')).some(child => footprints.has(child))) {
+      return Array.from(node.childNodes).flatMap(child => walk(child, reveal));
+    }
     if (node.matches('p,pre,blockquote,dt,dd')) return [{ key: key(), kind: 'text', runs: runs(node, sourcePath, node.tagName === 'PRE' ? { code: true } : {}), anchor }, ...Array.from(node.querySelectorAll('img,button,select[data-feedback-status-select]')).flatMap((child) => walk(child, reveal))];
     if (node.tagName === 'TABLE') return [{ key: key(), kind: 'table', rows: Array.from(node.querySelectorAll('tr')).map((row) => Array.from(row.querySelectorAll('th,td')).map((cell) => runs(cell, sourcePath))) }];
     if (node.tagName === 'DETAILS') return [{ key: key(), kind: 'details', label: text(node.querySelector(':scope > summary')) || '展开详情', children: Array.from(node.childNodes).filter((child) => !(child instanceof Element && child.tagName === 'SUMMARY')).flatMap((child) => walk(child, true)), anchor }];
@@ -433,13 +707,30 @@ export function parseAppPage(html: string, path: string): AppPageData {
     const children = Array.from(node.childNodes).flatMap((child) => walk(child, reveal));
     if (!children.length) return [];
     if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/user' && node.matches('section.o-pf-content') && !anchor && node.getAttributeNames().every(name => name === 'class') && Array.from(node.classList).every(name => ['panel', 'o-pf-content'].includes(name))) return children;
+    if (isNotice && node.matches('.o-message-item')) {
+      const unreadLabel = text(node.querySelector('.o-message-unread')) || undefined;
+      const unread = node.classList.contains('is-unread') || Boolean(unreadLabel);
+      const time = text(node.querySelector('time')) || undefined;
+      let messageHref: string | undefined;
+      const heading = children[0];
+      const actions = children.filter(item => noticeActions.has(item));
+      const action = actions[0];
+      if (heading.kind === 'heading' && heading.runs.length === 1 && !heading.anchor &&
+          actions.length === 1 && action.kind === 'link') {
+        const title = heading.runs[0];
+        if (title.text.trim() && (!title.href || targetKey(title.href) === targetKey(action.href))) {
+          messageHref = action.href;
+          children.splice(children.indexOf(action), 1);
+        }
+      }
+      return [{ key: key(), kind: 'group', children, anchor, message: { unread, time, unreadLabel, href: messageHref } }];
+    }
     if (node.matches('ul,ol')) return [{ key: key(), kind: 'list', children, anchor }];
     if (node.matches('li,article,section,.panel,.w-card,.o-ranks-card,.o-event-hero,.o-pf-hero')) return [{ key: key(), kind: 'group', children, anchor }];
     return children;
   }
   page.nodes = Array.from(main.childNodes).flatMap((node) => walk(node));
   if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/user') {
-    const targetKey = (target: string) => { const url = new URL(target, FORUM_ORIGIN); url.searchParams.sort(); return url.href; };
     const statistics = new Map<string, AppNavigationItem[]>();
     const collect = (nodes: AppPageNode[]) => {
       for (const node of nodes) {
@@ -481,6 +772,7 @@ export async function loadAppPage(path: string, signal?: AbortSignal): Promise<A
     return await timed(signal, async (requestSignal) => {
       const response = await fetch(requestPath(sourcePath), { credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', signal: requestSignal, headers: { Accept: 'text/html' } });
       if (response.status === 401) return { status: 'login_required', sourcePath, title: '登录后继续', nodes: [], forms: [], issues: [] };
+      if ([403, 404, 410].includes(response.status)) throw new AppPageError('页面已不可用或当前账号没有访问权限。');
       if (!response.ok) throw new AppPageError(`页面读取失败（${response.status}），请稍后重试。`, 'network');
       if (!response.headers.get('Content-Type')?.toLowerCase().includes('text/html')) throw new AppPageError('此入口返回了文件或未知数据，请从附件下载按钮重试。');
       const html = await response.text(); if (html.length > 5_000_000) throw new AppPageError('页面数据较大，请缩小筛选范围后重试。');
@@ -603,6 +895,7 @@ export async function loadAppPageCalendar(page: AppPageData, calendarKey: string
     const meta = document.createElement('meta'); meta.name = 'csrf-token'; meta.content = secret.csrf; document.head.append(meta);
     document.querySelector('main')!.innerHTML = payload.html;
     const parsed = parseAppPage(document.documentElement.outerHTML, '/account?view=app-calendar');
+    if (parsed.status !== 'ready') throw new AppPageError('没有读取到签到日历，请重试。', 'network');
     const childSecret = secrets.get(parsed)!;
     const formMap = new Map<string, string>();
     const forms = parsed.forms.map((form) => {

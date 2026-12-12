@@ -36,9 +36,22 @@ describe('钱包原生样式与交互', () => {
     await render(); expect(host.textContent).toContain('正在读取钱包'); expect(host.querySelector('.oo-wallet-balance')).toBeNull(); await click('button[aria-label="返回"]'); expect(onBack).toHaveBeenCalledTimes(1);
     await act(async () => complete(response(walletFixture({ empty: true })))); expect(host.textContent).toContain('暂时没有资金明细'); expect(host.querySelector('.oo-wallet-balance strong')?.textContent).toBe('123.45');
   });
+  it('同一账户刷新期间保留现有余额节点，成功后再替换金额', async () => {
+    await render();
+    const balance = host.querySelector('.oo-wallet-balance strong');
+    let complete!: (value: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    await click('button[aria-label="刷新钱包"]');
+    expect(host.querySelector('.oo-wallet-balance strong')).toBe(balance);
+    expect(balance?.textContent).toBe('123.45');
+    await act(async () => complete(response(walletFixture({ balance: '456.78' }))));
+    expect(host.querySelector('.oo-wallet-balance strong')?.textContent).toBe('456.78');
+  });
   it('HTTP失败清空旧金额并能刷新重试，登录过期有明确入口', async () => {
     await render(); fetchMock.mockResolvedValueOnce(response('', 503)); await click('button[aria-label="刷新钱包"]');
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('HTTP 503'); expect(host.querySelector('.oo-wallet-balance')).toBeNull(); expect(host.textContent).not.toContain('123.45');
+    expect(host.querySelector('[aria-label="刷新钱包"]')).toBeNull();
+    expect(host.querySelector('.oo-wallet-action')?.textContent).toBe('重新读取');
     fetchMock.mockResolvedValueOnce(response('', 401)); await click('.oo-wallet-action'); expect(host.textContent).toContain('登录后查看钱包'); await click('.oo-wallet-action'); expect(onLogin).toHaveBeenCalledTimes(1);
     fetchMock.mockResolvedValueOnce(response(walletFixture({ balance: '456.78' }))); await click('button[aria-label="刷新钱包"]'); expect(host.querySelector('.oo-wallet-balance strong')?.textContent).toBe('456.78');
   });

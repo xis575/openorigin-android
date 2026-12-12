@@ -52,6 +52,80 @@ describe('评论分页的实际解析与交互', () => {
     expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
   });
 
+  it('切回前台保留正在加载和已追加的讨论，不重复定位；仍可主动刷新', async () => {
+    await render();
+    let finish!: (value: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await act(async () => more().click());
+    const scroll = host.querySelector<HTMLElement>('.oo-reader-scroll')!;
+    scroll.scrollTop = 560;
+    const resume = () => act(async () => { window.dispatchEvent(new Event('openorigin:resume')); });
+    await resume();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => finish(response(page([2], undefined, true))));
+    await resume();
+    expect(rows()).toEqual(['reply-1', 'reply-2']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(HTMLElement.prototype.scrollTo).toHaveBeenCalledTimes(1);
+    expect(scroll.scrollTop).toBe(560);
+    const body = host.querySelector('.oo-reader-body');
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="更多帖子操作"]')!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>('.oo-reader-menu button')!.click());
+    expect(host.querySelector('.oo-reader-body')).toBe(body);
+    expect(rows()).toEqual(['reply-1', 'reply-2']);
+    expect(scroll.getAttribute('aria-busy')).toBe('true');
+    expect(HTMLElement.prototype.scrollTo).toHaveBeenCalledTimes(1);
+    await act(async () => finish(response(page([3]))));
+    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(rows()).toEqual(['reply-3']);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['过期', '拒绝'])('刷新期间冻结旧附件和追加讨论，权限%s后不再展示原帖内容', async failure => {
+    const attachment = '<section class="o-attachment-list"><div class="o-attach-card"><b class="o-attach-name">notes.zip</b><a class="o-attach-dl-btn" href="/attachment?id=42">查看附件</a></div></section>';
+    fetchMock.mockReset().mockResolvedValueOnce(response(memberPage([1], 2).replace('</article>', attachment + '</article>')));
+    await render(undefined, true);
+    const file = host.querySelector<HTMLButtonElement>('.oo-reader-attachment')!;
+    expect(file.disabled).toBe(false);
+    let finish!: (value: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="更多帖子操作"]')!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>('.oo-reader-menu button')!.click());
+    expect(host.textContent).toContain('正文');
+    expect(file.disabled).toBe(true);
+    expect(more().disabled).toBe(true);
+    expect(host.querySelector<HTMLButtonElement>('.oo-reader-reply-entry')!.disabled).toBe(true);
+    await act(async () => finish(failure === '过期' ? response('<body data-page="login"></body>') : new Response('', { status: 403 })));
+    expect(host.querySelector('.oo-reader-post')).toBeNull();
+    expect(rows()).toHaveLength(0);
+    expect(host.textContent).toContain(failure === '过期' ? '登录后继续阅读' : '403');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('同帖退出账号时不在重读期间展示之前的正文', async () => {
+    fetchMock.mockReset().mockResolvedValueOnce(response(memberPage([1])));
+    await render(undefined, true);
+    let finish!: (value: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await render();
+    expect(host.querySelector('.oo-reader-post')).toBeNull();
+    await act(async () => finish(response('<body data-page="login"></body>')));
+    expect(host.textContent).toContain('登录后继续阅读');
+  });
+
+  it('切回前台仍可恢复网络失败的帖子，恢复后不再重复请求', async () => {
+    fetchMock.mockReset().mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce(response(page([4])));
+    await render();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('网络');
+    await act(async () => { window.dispatchEvent(new Event('openorigin:resume')); });
+    expect(rows()).toEqual(['reply-4']);
+    await act(async () => { window.dispatchEvent(new Event('openorigin:resume')); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('加载失败在讨论区就地重试，保留已有讨论且不重读正文', async () => {
     await render();
     fetchMock.mockRejectedValueOnce(new TypeError('offline'));
@@ -106,9 +180,15 @@ describe('评论分页的实际解析与交互', () => {
     await act(async () => host.querySelector<HTMLButtonElement>('[data-reply-anchor="reply-2"] footer button')!.click());
     expect(host.querySelector('.oo-reader-quote-target')?.textContent).toContain('回复成员2');
     expect(textarea.value).toBe('已有未发表输入');
+    const originalBody = host.querySelector('.oo-reader-body');
+    let finish!: (value: Response) => void;
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, location: '/msg?id=42#reply-3' }), { headers: { 'Content-Type': 'application/json' } }))
-      .mockResolvedValueOnce(response(memberPage([1, 2, 3])));
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     await act(async () => host.querySelector<HTMLFormElement>('.oo-reader-action-panel form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(host.querySelector('.oo-reader-body')).toBe(originalBody);
+    await act(async () => finish(response(memberPage([1, 2, 3]))));
+    expect(rows()).toEqual(['reply-1', 'reply-2', 'reply-3']);
+    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(2);
     const writes = fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST');
     expect(writes).toHaveLength(1);
     const fields = writes[0][1]!.body as FormData;

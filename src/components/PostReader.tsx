@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ChangeEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ChangeEvent } from 'react';
 import { Button } from 'konsta/react';
 import { ArrowDown, ArrowLeft, ArrowRight, Bookmark, Check, ChevronRight, CircleAlert, Coins, Download, FileText, Heart, ImagePlus, LoaderCircle, LockKeyhole, LogIn, MessageCircle, MoreVertical, RefreshCw, Send, Share2, Star, UserRound, X } from 'lucide-react';
 import type { HomeData } from '../lib/forum';
@@ -92,7 +92,7 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
     else onBack();
   }
   function reloadReader() {
-    if (busyRef.current) return;
+    if (busyRef.current || loading) return;
     setRevision(value => value + 1);
   }
 
@@ -138,6 +138,14 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
     draftOwner.current = identity;
   }, [user?.profileUrl]);
 
+  // Keep the current article visible during a recheck, never across readers.
+  useLayoutEffect(() => {
+    setPost(null);
+    setLoading(true);
+    appliedReplyAnchor.current = '';
+    contentRef.current?.scrollTo({ top: 0 });
+  }, [path, user?.profileUrl]);
+
   useEffect(() => {
     const controller = new AbortController();
     const currentGeneration = ++generation.current;
@@ -146,10 +154,9 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
     moreController.current?.abort();
     moreController.current = null;
     setRepliesError(''); setRepliesNeedLogin(false);
-    setLoading(true); setLoadingMore(false); setError(''); setPost(null); setMenuOpen(false);
+    setLoading(true); setLoadingMore(false); setError(''); setMenuOpen(false);
     setZipDialog(null); setCoinContext(null);
     applyActionContext(null); setContextLoading(true); setActionError(''); setNeedsReload(false); setRetryAfter(0);
-    contentRef.current?.scrollTo({ top: 0 });
     const applyActions = (result: TopicActionContext) => {
       if (!controller.signal.aborted && generation.current === currentGeneration) {
         if (imageContext.current && !retainTopicReplyImages(imageContext.current, result)) {
@@ -167,9 +174,9 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
       catch (reason) { if (!controller.signal.aborted) setActionError(reason instanceof Error ? reason.message : '互动状态暂未加载。'); }
       finally { if (!controller.signal.aborted) setContextLoading(false); }
     }).catch((reason) => {
-      if (!controller.signal.aborted) { setError(reason instanceof Error ? reason.message : '帖子加载失败，请稍后重试。'); setContextLoading(false); }
+      if (!controller.signal.aborted) { appliedReplyAnchor.current = ''; setPost(null); setError(reason instanceof Error ? reason.message : '帖子加载失败，请稍后重试。'); setContextLoading(false); }
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => { controller.abort(); actionController.current?.abort(); };
+    return () => { controller.abort(); actionController.current?.abort(); moreController.current?.abort(); };
   }, [path, revision, user?.profileUrl]);
 
   useEffect(() => {
@@ -188,11 +195,15 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
     return () => { viewport?.removeEventListener('scroll', measure); window.removeEventListener('resize', measure); publish(false); };
   }, [active, loading, post, menuOpen, panel, leave, coinModal, zipDialog]);
 
+  // Android also resumes after sharing or picking a file. Preserve the reading
+  // position and paged replies, but recheck gates and pending payment dialogs.
+  const recheckOnResume = active && !loading && (post?.status !== 'ready' || Boolean(post.gate || coinModal || zipDialog));
   useEffect(() => {
+    if (!recheckOnResume) return;
     const resume = () => { if (!actionInFlight.current && !draftRef.current && !busyRef.current) setRevision((value) => value + 1); };
     window.addEventListener('openorigin:resume', resume);
-    return () => { window.removeEventListener('openorigin:resume', resume); moreController.current?.abort(); };
-  }, []);
+    return () => window.removeEventListener('openorigin:resume', resume);
+  }, [recheckOnResume]);
 
   useEffect(() => {
     if (!post || loading) return;
@@ -200,13 +211,12 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
     if (!hash) return;
     let name = hash;
     try { name = decodeURIComponent(hash); } catch { /* Preserve malformed fragments as literal text. */ }
-    const anchorKey = `${generation.current}:${name}`;
-    if (appliedReplyAnchor.current === anchorKey) return;
+    if (!pendingReplyAnchor.current && appliedReplyAnchor.current === name) return;
     const frame = requestAnimationFrame(() => {
-      if (name === 'post-comments' && repliesRef.current) { repliesRef.current.scrollIntoView({ block: 'start' }); appliedReplyAnchor.current = anchorKey; pendingReplyAnchor.current = ''; return; }
+      if (name === 'post-comments' && repliesRef.current) { repliesRef.current.scrollIntoView({ block: 'start' }); appliedReplyAnchor.current = name; pendingReplyAnchor.current = ''; return; }
       const anchor = Array.from(contentRef.current?.querySelectorAll('[data-reply-anchor], [data-reader-anchor]') || []).find((node) => node.getAttribute('data-reply-anchor') === name || node.getAttribute('data-reader-anchor') === name);
       anchor?.scrollIntoView({ block: 'start' });
-      if (anchor) { appliedReplyAnchor.current = anchorKey; pendingReplyAnchor.current = ''; }
+      if (anchor) { appliedReplyAnchor.current = name; pendingReplyAnchor.current = ''; }
     });
     return () => cancelAnimationFrame(frame);
   }, [post, loading, path]);
@@ -273,7 +283,7 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
   }
 
   async function moreReplies() {
-    if (!post?.nextRepliesUrl || moreController.current) return;
+    if (loading || !post?.nextRepliesUrl || moreController.current) return;
     const controller = new AbortController();
     const currentGeneration = generation.current;
     moreController.current = controller;
@@ -306,6 +316,7 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
   }
 
   function canAct(action: TopicAction) {
+    if (loading) return false;
     if (!user || actionContext?.status === 'login_required' || (actionContext && !actionContext.authenticated)) { onLogin(); return false; }
     if (actionInFlight.current || retryAfter > 0) return false;
     if (needsReload) { setActionError('请先刷新核对结果，再继续操作。'); return false; }
@@ -388,7 +399,7 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
   }
   async function imageAction(item: TopicReplyImage, remove: boolean) {
     const imageState = imageContext.current || actionContext;
-    if (!imageState || imageBusy || actionInFlight.current) return;
+    if (loading || !imageState || imageBusy || actionInFlight.current) return;
     setImageBusy(true); actionInFlight.current = true; setActionError('');
     const controller = new AbortController(); actionController.current = controller;
     const currentGeneration = generation.current;
@@ -404,17 +415,20 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
   }
   function selectImages(event: ChangeEvent<HTMLInputElement>) { const files = Array.from(event.target.files || []); event.target.value = ''; void addImages(files); }
 
+  const refreshing = loading && post?.status === 'ready';
   const interactionsDisabled = loading || Boolean(actionBusy) || imageBusy || coinBusy || zipBusy || retryAfter > 0 || (Boolean(user) && contextLoading);
   const selectedTarget = actionContext?.actions.reply.targets.find((target) => target.key === replyTarget);
   const rating = actionContext?.actions.rate;
 
   return <section className="oo-reader" aria-label={t("帖子阅读页")}>
-    <header className="oo-reader-toolbar"><button type="button" aria-label={t("返回")} disabled={Boolean(actionBusy) || imageBusy} onClick={requestBack}><ArrowLeft size={23} /></button><span>{t("帖子详情")}</span><button type="button" aria-label={t("分享帖子")} onClick={() => shareForumPage(post?.title || 'openorigin 帖子', path)}><Share2 size={21} /></button><button type="button" aria-label={t("更多帖子操作")} aria-expanded={menuOpen} onClick={() => setMenuOpen((value) => !value)}><MoreVertical size={22} /></button></header>
-    {menuOpen && <><button type="button" className="oo-reader-menu-scrim" aria-label={t("关闭更多操作")} onClick={() => setMenuOpen(false)} /><div className="oo-reader-menu"><button type="button" disabled={Boolean(actionBusy) || imageBusy} onClick={() => { setMenuOpen(false); reloadReader(); }}><RefreshCw size={18} />{t("刷新帖子")}</button><button type="button" onClick={() => { setMenuOpen(false); openAppPage(path); }}><FileText size={18} />{t("更多帖子操作")}</button></div></>}
+    <header className="oo-reader-toolbar"><button type="button" aria-label={t("返回")} disabled={Boolean(actionBusy) || imageBusy} onClick={requestBack}><ArrowLeft size={23} /></button><span>{t("帖子详情")}</span>{refreshing && <LoaderCircle size={17} className="oo-spin" role="status" aria-label={t("正在刷新")} />}<button type="button" aria-label={t("分享帖子")} onClick={() => shareForumPage(post?.title || 'openorigin 帖子', path)}><Share2 size={21} /></button><button type="button" aria-label={t("更多帖子操作")} aria-expanded={menuOpen} onClick={() => setMenuOpen((value) => !value)}><MoreVertical size={22} /></button></header>
+    {menuOpen && <><button type="button" className="oo-reader-menu-scrim" aria-label={t("关闭更多操作")} onClick={() => setMenuOpen(false)} /><div className="oo-reader-menu"><button type="button" disabled={loading || Boolean(actionBusy) || imageBusy} onClick={() => { setMenuOpen(false); reloadReader(); }}><RefreshCw size={18} />{t("刷新帖子")}</button><button type="button" onClick={() => { setMenuOpen(false); openAppPage(path); }}><FileText size={18} />{t("更多帖子操作")}</button></div></>}
 
-    <div ref={contentRef} className="oo-reader-scroll">
+    <div ref={contentRef} className="oo-reader-scroll" aria-busy={loading} onClickCapture={event => {
+      if (refreshing) { event.preventDefault(); event.stopPropagation(); }
+    }}>
       {error && <div className="oo-reader-error" role="alert"><CircleAlert size={18} /><span>{error}</span><button type="button" disabled={Boolean(actionBusy) || imageBusy} onClick={reloadReader}>{t("重试")}</button></div>}
-      {loading ? <div className="oo-reader-loading" role="status" aria-label={t("正在加载帖子")}><div className="oo-reader-skeleton-author"><span /><div><i /><i /></div></div><div className="oo-reader-skeleton-title" />{[0, 1, 2, 3, 4, 5].map((line) => <div className="oo-reader-skeleton-line" key={line} />)}</div> : post?.status === 'guest' ? <div className="oo-reader-state"><LogIn size={36} strokeWidth={1.5} /><h1>{t("登录后继续阅读")}</h1><p>{t("此内容需要使用社区账号查看。")}</p><Button rounded inline onClick={onLogin}>{t("登录账号")}<ArrowRight size={17} /></Button></div> : post?.status === 'ready' ? <>
+      {loading && !refreshing ? <div className="oo-reader-loading" role="status" aria-label={t("正在加载帖子")}><div className="oo-reader-skeleton-author"><span /><div><i /><i /></div></div><div className="oo-reader-skeleton-title" />{[0, 1, 2, 3, 4, 5].map((line) => <div className="oo-reader-skeleton-line" key={line} />)}</div> : post?.status === 'guest' ? <div className="oo-reader-state"><LogIn size={36} strokeWidth={1.5} /><h1>{t("登录后继续阅读")}</h1><p>{t("此内容需要使用社区账号查看。")}</p><Button rounded inline onClick={onLogin}>{t("登录账号")}<ArrowRight size={17} /></Button></div> : post?.status === 'ready' ? <>
         <article className="oo-reader-post"><div className="oo-reader-author-row"><ReaderAvatar name={post.author} src={post.avatar} onClick={post.authorUrl ? () => openForumPage(post.authorUrl!) : undefined} /><div><button type="button" className="oo-reader-author-name" disabled={!post.authorUrl} onClick={post.authorUrl ? () => openForumPage(post.authorUrl!) : undefined}>{post.author || 'openorigin'}</button><p>{post.published}{post.views && <><span> · </span>{post.views}</>}</p></div>{post.authorLevel && <span className="oo-reader-author-level">{post.authorLevel}</span>}</div>
           <h1>{post.title}</h1>
           {(post.category || post.tags.length > 0) && <div className="oo-reader-tags">{post.category && <button type="button" onClick={post.categoryUrl ? () => openForumPage(post.categoryUrl!) : undefined}>{post.category}<ChevronRight size={12} /></button>}{post.tags.map((tag) => <button type="button" key={tag.href} onClick={() => openForumPage(tag.href)}>#{tag.name}</button>)}</div>}
@@ -423,10 +437,10 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
           {post.bodyOmitted && <div className="oo-reader-discussion-notice"><p>{post.bodyOmitted.notice}</p><button type="button" onClick={() => openForumPage(post.bodyOmitted!.href)}>{t("查看主楼正文")}<ArrowRight size={15} /></button></div>}
           {coinContext && <CoinPanel key={path} context={coinContext} active={active && !zipDialog} onLogin={onLogin} onRefresh={reloadReader} onUpdate={setCoinContext} onWallet={() => openForumPage('/account?view=wallet')} onModalChange={setCoinModal} onBusyChange={setCoinBusy} />}
           {post.gate && <div className="oo-reader-gate"><LockKeyhole size={30} strokeWidth={1.5} /><h2>{post.gate.title}</h2><p>{post.gate.detail}</p>{post.gate.loginRequired && !user ? <Button rounded inline onClick={onLogin}>{t("登录账号")}</Button> : <Button rounded inline tonal onClick={() => openAppPage(path)}>{t("查看权限说明")}</Button>}</div>}
-          {post.attachments.length > 0 && <section className="oo-reader-attachments" aria-label={t("帖子附件")}><h2>{t("附件")}</h2>{post.attachments.map((attachment) => <button className="oo-reader-attachment" key={attachment.id} type="button" onClick={() => { const url = new URL(attachment.href, FORUM_ORIGIN); if (url.pathname === '/login') onLogin(); else if (!openZip(attachment.href)) { if (url.pathname === '/attachment' && url.searchParams.get('dl') === '1') downloadForumFile(attachment.href, attachment.name); else openAppPage(attachment.href); } }}><span className="oo-reader-file-icon"><FileText size={25} /></span><span><strong>{attachment.name}</strong>{attachment.detail && <small>{attachment.detail}</small>}{attachment.requiredLevel && !attachment.detail && <small>{attachment.requiredLevel}</small>}</span><Download size={20} /></button>)}</section>}
+          {post.attachments.length > 0 && <section className="oo-reader-attachments" aria-label={t("帖子附件")}><h2>{t("附件")}</h2>{post.attachments.map((attachment) => <button className="oo-reader-attachment" disabled={loading} key={attachment.id} type="button" onClick={() => { const url = new URL(attachment.href, FORUM_ORIGIN); if (url.pathname === '/login') onLogin(); else if (!openZip(attachment.href)) { if (url.pathname === '/attachment' && url.searchParams.get('dl') === '1') downloadForumFile(attachment.href, attachment.name); else openAppPage(attachment.href); } }}><span className="oo-reader-file-icon"><FileText size={25} /></span><span><strong>{attachment.name}</strong>{attachment.detail && <small>{attachment.detail}</small>}{attachment.requiredLevel && !attachment.detail && <small>{attachment.requiredLevel}</small>}</span><Download size={20} /></button>)}</section>}
         </article>
 
-        <section className="oo-reader-replies" ref={repliesRef} aria-label={t("帖子讨论")}><header><h2>{t("讨论")}</h2></header>{post.replies.map((reply) => <ReplyRow key={reply.id} reply={reply} onRichClick={richClick} onReply={() => beginReply(reply)} />)}{post.repliesNotice && <div className="oo-reader-discussion-notice"><p>{post.repliesNotice}</p>{post.commentsNeedLogin && !user && <Button rounded tonal inline onClick={onLogin}>{t("登录后参与讨论")}</Button>}</div>}{post.replies.length === 0 && !post.repliesNotice && <div className="oo-reader-discussion-notice"><p>{post.gate ? t("讨论与正文使用相同的访问权限。") : t("还没有讨论，写下第一条回复吧。")}</p>{!post.gate && <button type="button" onClick={() => beginReply()}>{t("参与讨论")}<ArrowRight size={15} /></button>}</div>}{repliesError && <div className="oo-reader-error" role="alert"><CircleAlert size={18} /><span>{repliesError}</span>{repliesNeedLogin && <button type="button" onClick={onLogin}>{t("登录后继续加载")}</button>}</div>}{post.nextRepliesUrl && <Button rounded tonal onClick={moreReplies} disabled={loadingMore} className="oo-reader-more-replies">{loadingMore ? <LoaderCircle size={16} className="oo-spin" /> : <ArrowDown size={16} />}{loadingMore ? t("正在加载") : repliesError ? t("重试加载讨论") : t("更多讨论")}</Button>}</section>
+        <section className="oo-reader-replies" ref={repliesRef} aria-label={t("帖子讨论")}><header><h2>{t("讨论")}</h2></header>{post.replies.map((reply) => <ReplyRow key={reply.id} reply={reply} onRichClick={richClick} onReply={() => beginReply(reply)} />)}{post.repliesNotice && <div className="oo-reader-discussion-notice"><p>{post.repliesNotice}</p>{post.commentsNeedLogin && !user && <Button rounded tonal inline onClick={onLogin}>{t("登录后参与讨论")}</Button>}</div>}{post.replies.length === 0 && !post.repliesNotice && <div className="oo-reader-discussion-notice"><p>{post.gate ? t("讨论与正文使用相同的访问权限。") : t("还没有讨论，写下第一条回复吧。")}</p>{!post.gate && <button type="button" onClick={() => beginReply()}>{t("参与讨论")}<ArrowRight size={15} /></button>}</div>}{repliesError && <div className="oo-reader-error" role="alert"><CircleAlert size={18} /><span>{repliesError}</span>{repliesNeedLogin && <button type="button" onClick={onLogin}>{t("登录后继续加载")}</button>}</div>}{post.nextRepliesUrl && <Button rounded tonal onClick={moreReplies} disabled={loading || loadingMore} className="oo-reader-more-replies">{loadingMore ? <LoaderCircle size={16} className="oo-spin" /> : <ArrowDown size={16} />}{loadingMore ? t("正在加载") : repliesError ? t("重试加载讨论") : t("更多讨论")}</Button>}</section>
       </> : !loading && <div className="oo-reader-state"><FileText size={35} strokeWidth={1.5} /><h1>{error ? t("帖子暂未加载") : t("在应用内继续阅读")}</h1><p>{t("可以重新读取帖子内容与当前账号可用的操作。")}</p><Button rounded tonal onClick={() => openAppPage(path)}>{t("更多帖子操作")}<ArrowRight size={17} /></Button></div>}
     </div>
 
@@ -437,7 +451,7 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
         {replyTarget && <div className="oo-reader-quote-target"><MessageCircle size={14} /><span>{selectedTarget?.label || t("原回复暂未加载，请刷新或重新选择回复对象。")}</span><button type="button" disabled={Boolean(actionBusy) || imageBusy} onClick={() => setReplyTarget('')}>{t("取消引用")}</button></div>}
         <textarea ref={textareaRef} onPaste={event => { const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/')); if (files.length) { if (!event.clipboardData.getData('text/plain')) event.preventDefault(); void addImages(files); } }} aria-label={t("回复内容")} placeholder={t("分享你的想法…")} value={replyText} onChange={(event) => setReplyText(event.target.value)} disabled={Boolean(actionBusy) || imageBusy} maxLength={actionContext?.actions.reply.maxLength} rows={4} />
         <input ref={imageInput} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" onChange={selectImages} />
-        {replyImages.length > 0 && <div className="oo-reader-reply-images" aria-label={t("回复图片")}>{replyImages.map(item => <article key={item.key}><img src={imagePreviews.current.get(item.key)} alt={item.name} /><div><span>{item.state === 'done' ? t("已上传") : item.state === 'uploading' ? t("上传中…") : item.state === 'failed' ? t("上传未确认") : t("等待上传")}</span>{item.error && <small>{item.error}</small>}<div>{item.state === 'failed' && <button type="button" disabled={imageBusy} onClick={() => void imageAction(item, false)}>{t("重试上传")}</button>}<button type="button" disabled={imageBusy} onClick={() => void imageAction(item, true)}>{t("移除图片")}</button></div></div></article>)}</div>}
+        {replyImages.length > 0 && <div className="oo-reader-reply-images" aria-label={t("回复图片")}>{replyImages.map(item => <article key={item.key}><img src={imagePreviews.current.get(item.key)} alt={item.name} /><div><span>{item.state === 'done' ? t("已上传") : item.state === 'uploading' ? t("上传中…") : item.state === 'failed' ? t("上传未确认") : t("等待上传")}</span>{item.error && <small>{item.error}</small>}<div>{item.state === 'failed' && <button type="button" disabled={loading || imageBusy} onClick={() => void imageAction(item, false)}>{t("重试上传")}</button>}<button type="button" disabled={loading || imageBusy} onClick={() => void imageAction(item, true)}>{t("移除图片")}</button></div></div></article>)}</div>}
         {replyImages.length > 0 && (imagesDetached || needsReload) && <div className="oo-reader-image-recovery"><p>{t("请核对最新讨论中是否已有这条回复。")}{canDiscardImages ? t("服务器已提供新图片草稿，可以清除上一组本地待发列表后重新选择。") : t("当前图片仍需由原草稿确认或移除，清空界面不会取消服务器上的待发图片。")}</p>{canDiscardImages && <button type="button" disabled={imageBusy} onClick={() => setDiscardImages(true)}>{t("清除本地待发图片")}</button>}</div>}
         <div className="oo-reader-compose-actions">{actionContext?.actions.reply.supportsImages && <button type="button" disabled={Boolean(actionBusy) || imageBusy || replyImages.length >= 4} onClick={() => imageInput.current?.click()}><ImagePlus size={19} />{t("添加图片")}</button>}<span>{replyText.length}{actionContext?.actions.reply.maxLength ? ` / ${actionContext.actions.reply.maxLength}` : ''}</span><Button rounded inline type="submit" disabled={interactionsDisabled || needsReload || (!replyText.trim() && !replyImages.length) || replyImages.some(item => item.state !== 'done') || Boolean(replyTarget && !selectedTarget)}>{actionBusy === 'reply' ? <LoaderCircle size={17} className="oo-spin" /> : <Send size={17} />}{actionBusy === 'reply' ? t("发表中") : t("发表")}</Button></div>
       </form> : <div className="oo-reader-rating"><p>{rating?.average !== undefined ? `${rating.average.toFixed(1)} 分 · ${rating.count || 0} 人评分` : t("选择你的评分")}</p><div className="oo-reader-stars" role="radiogroup" aria-label={t("评分星级")}>{[1, 2, 3, 4, 5].map((score) => <button key={score} type="button" role="radio" aria-checked={selectedScore === score} aria-label={`${score} 星`} disabled={Boolean(actionBusy) || imageBusy} onClick={() => setSelectedScore(score)}><Star size={31} fill={score <= selectedScore ? 'currentColor' : 'none'} /></button>)}</div><div className="oo-reader-rating-actions"><button type="button" disabled={Boolean(actionBusy) || !rating?.score} onClick={() => setSelectedScore(0)}>{t("撤销评分")}</button><span>{selectedScore ? `${selectedScore} 星` : t("未评分")}</span><Button rounded inline disabled={interactionsDisabled || needsReload || selectedScore === rating?.score} onClick={() => void submitAction('rate', { score: selectedScore })}>{actionBusy === 'rate' ? <LoaderCircle size={17} className="oo-spin" /> : <Check size={17} />}{t("确认评分")}</Button></div></div>}

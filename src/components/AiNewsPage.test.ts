@@ -53,11 +53,68 @@ describe('AI新闻页面流程', () => {
     expect(host.textContent).toContain('新页新闻'); expect(host.textContent).not.toContain('旧页新闻');
     expect((fetcher.mock.calls[0][1]!.signal as AbortSignal).aborted).toBe(true);
   });
+  it('慢刷新不替换已有卡片，断网仍可阅读，重试成功后更新内容', async () => {
+    await mount();
+    const card = host.querySelector('.oo-ai-news-card'), scroll = host.querySelector('.oo-ai-news-scroll')!;
+    scroll.scrollTop = 128;
+    let finish!: (value: Response) => void;
+    fetcher.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await act(async () => button('刷新新闻').click());
+    expect(scroll.getAttribute('aria-busy')).toBe('true');
+    expect(host.querySelector('.oo-ai-news-card')).toBe(card);
+    expect(button('刷新新闻').disabled).toBe(true);
+    await act(async () => finish(new Response('', { status: 503 })));
+    expect(host.querySelector('.oo-ai-news-card')).toBe(card);
+    expect(scroll.scrollTop).toBe(128);
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('503');
+    fetcher.mockResolvedValueOnce(response(newsArchive('恢复后的新闻')));
+    await act(async () => button('重新读取').click());
+    expect(host.textContent).toContain('恢复后的新闻');
+    expect(host.querySelector('[role=alert]')).toBeNull();
+  });
+  it('切回前台刷新保留原文和阅读位置，切换用户立即清空旧内容', async () => {
+    const path = '/ai-news?id=fixture-1';
+    fetcher.mockResolvedValueOnce(response(newsArticle()));
+    await mount({ path, user: { name: '甲', profileUrl: '/user?identity=a' } });
+    await act(async () => button('查看原文').click());
+    const body = host.querySelector('.oo-ai-news-body'), scroll = host.querySelector('.oo-ai-news-scroll')!;
+    scroll.scrollTop = 191;
+    let finish!: (value: Response) => void;
+    fetcher.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await act(async () => { window.dispatchEvent(new Event('openorigin:resume')); });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('.oo-ai-news-body')).toBe(body);
+    await act(async () => finish(response(newsArticle())));
+    expect(host.querySelector('.oo-ai-news-body')).toBe(body);
+    expect(body?.textContent).toContain('Original fixture body');
+    expect(scroll.scrollTop).toBe(191);
+    fetcher.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await mount({ path, user: { name: '乙', profileUrl: '/user?identity=b' } });
+    expect(host.querySelector('.oo-ai-news-body')).toBeNull();
+    await act(async () => finish(response(newsArticle())));
+    expect(host.textContent).toContain('合成译文正文');
+  });
+  it.each([401, 403, 404])('刷新明确返回 %i 时撤下旧内容', async status => {
+    await mount();
+    fetcher.mockResolvedValueOnce(new Response('', { status }));
+    await act(async () => button('刷新新闻').click());
+    expect(host.querySelector('.oo-ai-news-card')).toBeNull();
+    expect(host.querySelector('[role=alert]')).not.toBeNull();
+  });
   it('真实失败显示重试，空列表保持分类和搜索可用', async () => {
     fetcher.mockRejectedValueOnce(new TypeError('offline')); await mount(); expect(host.querySelector('[role="alert"]')?.textContent).toContain('暂时无法连接');
+    expect(host.querySelector('button[aria-label="刷新新闻"]')).toBeNull();
     await act(async () => button('重新读取').click()); expect(host.querySelectorAll('.oo-ai-news-card')).toHaveLength(1);
+    expect(fetcher).toHaveBeenCalledTimes(2); expect(button('刷新新闻').disabled).toBe(false);
     const doc = new DOMParser().parseFromString(newsArchive(), 'text/html'); doc.querySelector('.o-ainews-list')!.replaceChildren(); fetcher.mockResolvedValue(response(doc.documentElement.outerHTML));
     await mount({ path: '/ai-news?q=empty' }); expect(host.textContent).toContain('没有找到相关新闻'); expect(host.querySelector('input[type="search"]')).not.toBeNull();
+  });
+  it('登录失效时登录与刷新用途不同，均可操作', async () => {
+    fetcher.mockResolvedValueOnce(new Response('', { status: 401 })); await mount();
+    await act(async () => button('登录社区账号').click());
+    expect(onLogin).toHaveBeenCalledOnce(); expect(fetcher).toHaveBeenCalledTimes(1);
+    await act(async () => button('刷新新闻').click());
+    expect(fetcher).toHaveBeenCalledTimes(2); expect(host.querySelector('.oo-ai-news-card')).not.toBeNull();
   });
   it('译文原文切换无需请求；正文外链走已有链接交互，讨论与分享有真实目标', async () => {
     fetcher.mockResolvedValue(response(newsArticle())); await mount({ path: '/ai-news?id=fixture-1' });
