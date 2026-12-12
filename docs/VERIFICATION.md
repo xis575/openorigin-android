@@ -1,5 +1,11 @@
 # 更新验收记录
 
+## 1.5.0 正式发布结果
+
+- [源码检查](https://github.com/xis575/openorigin-android/actions/runs/49001839428)与[发布工作流](https://github.com/xis575/openorigin-android/actions/runs/49001996830)成功。v1.5.0 标签指向源码提交 `1fc9c4dcef9617d3401c1c19243bfff2c287b4f1`，发布分支与主分支分离。
+- GitHub latest 返回 v1.5.0，非草稿、非预发布。唯一 APK 的大小和 digest 与构建记录一致；重新下载的文件与本地签名包逐字节相同，附带的 SHA-256 文件及 4 张图片也逐项核对通过。
+- 使用上述实际响应回放应用检查逻辑，1.4.1 / 8、1.4.2 / 9、1.4.3 / 10 显示可更新；1.5.0 / 18 显示已是最新。版本桥接与 HTTP 回放为模拟；单独下载核对为真实网络请求，不代表原生下载器和安装器已实测。
+
 ## 1.5.0 / 18 构建与回归
 
 - 45 个测试文件、725 项 Vitest 通过；TypeScript、生产前端、Android 资源同步和离线 Gradle assembleRelease 通过。主 JS 包仍有 Vite 体积提示。
