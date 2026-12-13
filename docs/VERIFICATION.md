@@ -6,7 +6,9 @@
 - 62 个测试文件，883 项通过（npm test -- --maxWorkers=5）；构建、资源同步、Gradle assembleRelease 和 apksigner v2 验证通过。包名 link.openorigin.app，版本 1.5.4，versionCode 22，证书与 1.5.3 相同；APK 内 5 个资源与构建目录逐字节一致。
 - 本地 APK 585817 字节；SHA-256：`4528cdc121c990c864b01d9a895223b3b6d1853e3341640b7b31f3a15aa136d5`。
 - 离线检查 655/655：编辑器 87、设置 136、评论 98、板块与偏好 112、已读 34、移动端综合回归 188。六套回放的脚本哈希都与 APK 内 JS 一致。编辑页核对 edit_post、双版本、图片引用、修改说明、409 后恢复和 422 后重试；新帖核对上传、预览、保存草稿、发布失败后再提交。
-- 以上写操作使用合成数据与本地模拟响应。未对真实帖子提交修改，未实测实体手机安装，未对外发布此构建。
+- 编辑器回放使用合成数据和模拟响应，未通过手机端提交真实帖子，未实测真机覆盖安装。
+- [源码检查](https://github.com/xis575/openorigin-android/actions/runs/49119680038)和[正式发布](https://github.com/xis575/openorigin-android/actions/runs/49119822471)均通过。[v1.5.4](https://github.com/xis575/openorigin-android/releases/tag/v1.5.4) 为最新正式版，标签指向 4e0859a。公开下载的 APK 与 SHA-256 文件均与本地逐字节一致。
+- 使用公开 latest 响应回放四版更新逻辑：1.5.1、1.5.2、1.5.3 均提示 1.5.4，1.5.4 无重复提醒，手动检查与自动检查一致。论坛[原帖](https://openorigin.link/msg?id=1067)已同步摘要、升级说明和下载入口，回读确认 14 张图片及旧版本记录保留。
 
 ## 1.5.3 / 21 · 个人设置与评论操作
 

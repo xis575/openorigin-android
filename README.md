@@ -8,9 +8,9 @@ openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 A
 
 [下载与版本记录](https://github.com/xis575/openorigin-android/releases) · [报告问题](https://github.com/xis575/openorigin-android/issues) · [论坛](https://openorigin.link/)
 
-**最新正式版 1.5.3 · 构建 21**　[下载 Android APK](https://github.com/xis575/openorigin-android/releases/download/v1.5.3/openorigin-1.5.3-release.apk) · [更新说明与校验文件](https://github.com/xis575/openorigin-android/releases/tag/v1.5.3) · [论坛原帖](https://openorigin.link/msg?id=1067)
+**最新正式版 1.5.4 · 构建 22**　[下载 Android APK](https://github.com/xis575/openorigin-android/releases/download/v1.5.4/openorigin-1.5.4-release.apk) · [更新说明与校验文件](https://github.com/xis575/openorigin-android/releases/tag/v1.5.4) · [论坛原帖](https://openorigin.link/msg?id=1067)
 
-已安装正式版可直接覆盖安装。进入「我的 → 设置 → 关于 App → 检查更新」可立即检查，无需先安装 1.5.2。
+已安装正式版可直接覆盖安装。进入「我的 → 设置 → 关于 App → 检查更新」可立即检查，无需逐版安装。开启自动检查后，应用启动或回到前台时会定期检查新版本。
 
 ## 功能
 
@@ -25,6 +25,12 @@ openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 A
 - **关于 App**：当前版本、开源许可与 GitHub 仓库；检查正式 Release，下载后由安卓系统确认安装。
 
 论坛功能使用 App 界面承接。系统文件选择、分享和 APK 安装使用 Android 自带界面；帖子中的站外引用提供复制链接操作。
+
+## 1.5.4 · 手机端旧帖编辑与附件上传
+
+- 带图帖子现在可以直接改文字，不用重新上传原图。修改说明放在保存按钮上方，移除已发布的附件需再次确认。
+- 新附件上传后自动插入一次，不覆盖所选文字。修复上传成功却提示失败、调整图片对齐时误改其他引用、列表显示附件标记的问题。
+- 发生版本冲突时，先读取服务器最新内容，再选择「恢复我的输入」，核对后保存。详见[验证记录](docs/VERIFICATION.md)。
 
 ## 1.5.3 · 手机个人设置与逐条评论操作
 
