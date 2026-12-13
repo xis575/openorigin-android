@@ -8,6 +8,10 @@ openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 A
 
 [下载与版本记录](https://github.com/xis575/openorigin-android/releases) · [报告问题](https://github.com/xis575/openorigin-android/issues) · [论坛](https://openorigin.link/)
 
+**最新正式版 1.5.3 · 构建 21**　[下载 Android APK](https://github.com/xis575/openorigin-android/releases/download/v1.5.3/openorigin-1.5.3-release.apk) · [更新说明与校验文件](https://github.com/xis575/openorigin-android/releases/tag/v1.5.3) · [论坛原帖](https://openorigin.link/msg?id=1067)
+
+已安装正式版可直接覆盖安装。进入「我的 → 设置 → 关于 App → 检查更新」可立即检查，无需先安装 1.5.2。
+
 ## 功能
 
 - **社区浏览**：自动读取论坛全部板块（当前 13 个），展示介绍、帖子数与最近更新时间；最新、回复、24 小时新帖、24 小时热门、累计热度和精选排序。
