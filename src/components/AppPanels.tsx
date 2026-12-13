@@ -16,7 +16,7 @@ const tools = [
   { title: '私信', detail: '联系人与会话', Icon: Mail, path: '/notice?view=letters' },
   { title: '签到与成长', detail: '签到记录与账号成长', Icon: CalendarCheck, path: '/#app-checkin' },
   { title: '社区活动', detail: '活动介绍、投稿与榜单', Icon: Gift, path: '/events' },
-  { title: '用户排行', detail: '社区榜与新人榜', Icon: Trophy, path: '/?view=ranks' },
+  { title: '风云榜', detail: '月度热帖与 24 小时热议', Icon: Trophy, path: '/?view=ranks' },
   { title: '意见箱', detail: '反馈、讨论和处理进展', Icon: MessageCircle, path: '/#home-feedback' },
   { title: '邀请管理', detail: '查看并管理论坛邀请', Icon: UsersRound, path: '/account?view=invites' },
   { title: '衣橱', detail: '管理头像框与称号', Icon: Shirt, path: '/wardrobe' },

@@ -1,3 +1,6 @@
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import AuthPanel from '../components/AuthPanel';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthError, authRequestPath, loadLoginSession, parseGithubResponse, parseLoginPage, parseLoginResponse, refreshLoginCaptcha, startGithubLogin, submitPasswordLogin } from './auth';
 import { loadHome, type HomeData } from './forum';
@@ -48,6 +51,40 @@ describe('App 内登录的真实表单契约', () => {
     expect(session.identifierLabel).toBe('邮箱 / UID');
     expect(session.github?.hidden).toMatchObject({ purpose: 'signin', return_path: '/setup' });
     expect(new URL(session.captchaUrl, 'https://openorigin.link').searchParams.get('challenge')).toBe(challenge);
+  });
+
+  it.each([true, false])('找回账号仅在服务器提供独立表单时显示和启动：%s', async present => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const beginGithub = vi.fn();
+    vi.stubGlobal('OpenOriginAndroid', { beginGithub });
+    const page = present ? loginHtml : loginHtml.replace('value="recover"', 'value="unavailable"');
+    const url = 'https://github.com/login/oauth/authorize?client_id=fixture';
+    fetchMock.mockResolvedValueOnce(new Response(page, { headers: { 'Content-Type': 'text/html' } }))
+      .mockResolvedValueOnce(json({ ok: true, authorize_url: url }));
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(createElement(AuthPanel, { onClose: vi.fn(), onSuccess: vi.fn() })));
+      const button = Array.from(host.querySelectorAll('button')).find(item => item.textContent === '通过 GitHub 找回账号');
+      expect(host.textContent).toContain('使用 GitHub 登录');
+      expect(Boolean(button)).toBe(present);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      if (present) {
+        await act(async () => button!.click());
+        const body = fetchMock.mock.calls[1][1]?.body as FormData;
+        expect(Object.fromEntries(body.entries())).toEqual({ _csrf: csrf, purpose: 'recover', return_path: '/setup' });
+        expect(beginGithub).toHaveBeenCalledExactlyOnceWith(url);
+      } else {
+        await expect(startGithubLogin(parseLoginPage(page), undefined, 'recover')).rejects.toMatchObject({ code: 'invalid_page' });
+        expect(beginGithub).not.toHaveBeenCalled();
+        expect(fetchMock).toHaveBeenCalledOnce();
+      }
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
   });
 
   it('刷新验证码只更换 challenge，不修改原会话或提交请求', () => {

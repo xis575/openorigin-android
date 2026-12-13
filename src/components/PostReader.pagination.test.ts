@@ -29,26 +29,35 @@ beforeEach(() => {
   fetchMock.mockResolvedValueOnce(response(page([1], 2)));
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
-async function render(path = '/msg?id=42#post-comments', member = false) {
-  await act(async () => root.render(createElement(PostReader, { path, user: member ? { name: '合成账号', profileUrl: '/user?identity=fixture' } : null, onBack: vi.fn(), onLogin })));
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+async function render(path = '/msg?id=42#post-comments', member = false, active = true, online = true) {
+  await act(async () => root.render(createElement(PostReader, { path, active, online, user: member ? { name: '合成账号', profileUrl: '/user?identity=fixture' } : null, onBack: vi.fn(), onLogin })));
 }
-function more() { return host.querySelector<HTMLButtonElement>('.oo-reader-more-replies')!; }
+function approachTail() {
+  const root = host.querySelector<HTMLElement>('.oo-reader-scroll')!;
+  Object.defineProperties(root, {
+    clientHeight: { value: 550, configurable: true },
+    scrollHeight: { value: 1050, configurable: true },
+  });
+  root.scrollTop = 285;
+  root.dispatchEvent(new Event('scroll'));
+}
+const tail = () => host.querySelector('.oo-reader-replies .oo-feed-tail');
 const rows = () => Array.from(host.querySelectorAll('[data-reply-anchor]')).map(row => row.getAttribute('data-reply-anchor'));
 
 describe('评论分页的实际解析与交互', () => {
-  it('连续点击只加载一次，追加去重且不再跳回讨论顶部', async () => {
+  it('连续滚动只加载一次，追加去重且不再跳回讨论顶部', async () => {
     await render();
     expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
     let finish!: (value: Response) => void;
     fetchMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const firstRequests = fetchMock.mock.calls.length;
-    await act(async () => { more().click(); more().click(); });
+    await act(async () => { approachTail(); approachTail(); });
     expect(fetchMock.mock.calls.length - firstRequests).toBe(1);
     expect(fetchMock.mock.lastCall?.[0]).toBe('/forum/msg?id=42&reply_page=2');
     await act(async () => finish(response(page([1, 2], undefined, true))));
     expect(rows()).toEqual(['reply-1', 'reply-2']);
-    expect(more()).toBeNull();
+    expect(tail()).toBeNull();
     expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
   });
 
@@ -56,7 +65,7 @@ describe('评论分页的实际解析与交互', () => {
     await render();
     let finish!: (value: Response) => void;
     fetchMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-    await act(async () => more().click());
+    await act(async () => approachTail());
     const scroll = host.querySelector<HTMLElement>('.oo-reader-scroll')!;
     scroll.scrollTop = 560;
     const resume = () => act(async () => { window.dispatchEvent(new Event('openorigin:resume')); });
@@ -95,7 +104,8 @@ describe('评论分页的实际解析与交互', () => {
     await act(async () => host.querySelector<HTMLButtonElement>('.oo-reader-menu button')!.click());
     expect(host.textContent).toContain('正文');
     expect(file.disabled).toBe(true);
-    expect(more().disabled).toBe(true);
+    await act(async () => approachTail());
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(host.querySelector<HTMLButtonElement>('.oo-reader-reply-entry')!.disabled).toBe(true);
     await act(async () => finish(failure === '过期' ? response('<body data-page="login"></body>') : new Response('', { status: 403 })));
     expect(host.querySelector('.oo-reader-post')).toBeNull();
@@ -129,12 +139,14 @@ describe('评论分页的实际解析与交互', () => {
   it('加载失败在讨论区就地重试，保留已有讨论且不重读正文', async () => {
     await render();
     fetchMock.mockRejectedValueOnce(new TypeError('offline'));
-    await act(async () => more().click());
+    await act(async () => approachTail());
     const discussion = host.querySelector<HTMLElement>('.oo-reader-replies')!;
     expect(discussion.querySelector('[role="alert"]')?.textContent).toContain('网络');
     expect(rows()).toEqual(['reply-1']);
+    await act(async () => approachTail());
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     fetchMock.mockResolvedValueOnce(response(page([2], undefined, true)));
-    await act(async () => more().click());
+    await act(async () => discussion.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
     expect(fetchMock.mock.lastCall?.[0]).toBe('/forum/msg?id=42&reply_page=2');
     expect(rows()).toEqual(['reply-1', 'reply-2']);
     expect(discussion.querySelector('[role="alert"]')).toBeNull();
@@ -143,7 +155,7 @@ describe('评论分页的实际解析与交互', () => {
   it('分页时登录过期有明确登录入口，保留已经加载的正文和讨论', async () => {
     await render();
     fetchMock.mockResolvedValueOnce(response('<body data-page="login"><form action="/actions/login"></form></body>'));
-    await act(async () => more().click());
+    await act(async () => approachTail());
     const discussion = host.querySelector<HTMLElement>('.oo-reader-replies')!;
     expect(discussion.querySelector('[role="alert"]')?.textContent).toContain('登录');
     const login = Array.from(discussion.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent?.includes('登录后继续加载'));
@@ -158,7 +170,7 @@ describe('评论分页的实际解析与交互', () => {
     await render();
     let finish!: (value: Response) => void;
     fetchMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-    await act(async () => more().click());
+    await act(async () => approachTail());
     fetchMock.mockResolvedValueOnce(response(page([9])));
     await render('/msg?id=43');
     await act(async () => finish(response(page([2]))));
@@ -173,7 +185,7 @@ describe('评论分页的实际解析与交互', () => {
     await act(async () => host.querySelector<HTMLButtonElement>('.oo-reader-reply-entry')!.click());
     const textarea = host.querySelector<HTMLTextAreaElement>('[aria-label="回复内容"]')!;
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '已有未发表输入'); textarea.dispatchEvent(new Event('input', { bubbles: true })); });
-    await act(async () => more().click());
+    await act(async () => approachTail());
     expect(rows()).toEqual(['reply-1', 'reply-2']);
     expect(host.querySelector('.oo-reader-post')?.textContent).toContain('正文');
     expect(host.querySelector('.oo-reader-post')?.textContent).not.toContain('查看主楼正文');
@@ -204,11 +216,84 @@ describe('评论分页的实际解析与交互', () => {
     await act(async () => host.querySelector<HTMLButtonElement>('.oo-reader-reply-entry')!.click());
     const textarea = host.querySelector<HTMLTextAreaElement>('[aria-label="回复内容"]')!;
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '必须保留'); textarea.dispatchEvent(new Event('input', { bubbles: true })); });
-    await act(async () => more().click());
+    await act(async () => approachTail());
     expect(host.querySelector('.oo-reader-action-error')?.textContent).toContain('刷新核对');
     expect(textarea.value).toBe('必须保留');
     expect(host.querySelector<HTMLButtonElement>('.oo-reader-compose-actions button[type="submit"]')!.disabled).toBe(true);
     expect(fetchMock.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true);
+  });
+
+  it('可见页尾自动续页，重复页链接或锚点变化不会产生请求循环', async () => {
+    let enter = () => {};
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private cb: IntersectionObserverCallback, private opts: IntersectionObserverInit) {}
+      observe(target: HTMLElement) {
+        if (!target.matches('.oo-feed-tail')) return;
+        expect(this.opts.root).toBe(host.querySelector('.oo-reader-scroll'));
+        expect(this.opts.rootMargin).toBe('0px 0px 480px 0px');
+        enter = () => this.cb([{ target, isIntersecting: true } as unknown as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+      }
+      disconnect() {}
+    });
+    await render();
+    expect(host.textContent).not.toMatch(/加载更多|更多讨论/);
+    fetchMock.mockResolvedValueOnce(response(page([1, 2], 2, true).replace('#post-comments', '#another')));
+    await act(async () => { enter(); enter(); });
+    expect(rows()).toEqual(['reply-1', 'reply-2']);
+    expect(tail()).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('离线、被遮挡和后台停止续页，恢复后自动填满较短的页面', async () => {
+    await render(undefined, false, true, false);
+    await act(async () => approachTail());
+    await render(undefined, false, false, true);
+    await act(async () => approachTail());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockResolvedValueOnce(response(page([2], undefined, true)));
+    await render();
+    expect(rows()).toEqual(['reply-1', 'reply-2']);
+  });
+
+  it('只在讨论末页静默合并新回复，保留首楼、引用编辑框和滚动位置', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockReset().mockResolvedValueOnce(response(memberPage([1], 2)))
+      .mockResolvedValueOnce(response(memberPage([2], undefined, true)))
+      .mockResolvedValueOnce(response(memberPage([2, 3], undefined, true)));
+    await render(undefined, true);
+    await act(async () => approachTail());
+    const first = host.querySelector('.oo-reader-reply');
+    const root = host.querySelector<HTMLElement>('.oo-reader-scroll')!;
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-reply-anchor="reply-2"] footer button')!.click());
+    const textarea = host.querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '草稿'); textarea.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(rows()).toEqual(['reply-1', 'reply-2', 'reply-3']);
+    expect(fetchMock.mock.lastCall?.[0]).toBe('/forum/msg?id=42&reply_page=2');
+    expect(host.querySelector('.oo-reader-reply')).toBe(first);
+    expect(root.scrollTop).toBe(285);
+    expect(textarea.value).toBe('草稿');
+    expect(host.querySelector('.oo-reader-quote-target')?.textContent).toContain('回复成员2');
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('静默刷新失败不打断，自动退避；退后台后丢弃迟到响应', async () => {
+    vi.useFakeTimers();
+    let finish!: (value: Response) => void;
+    fetchMock.mockReset().mockResolvedValueOnce(response(page([1]))).mockRejectedValueOnce(new TypeError('offline'))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await render();
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await render(undefined, false, false);
+    expect(fetchMock.mock.lastCall?.[1]?.signal?.aborted).toBe(true);
+    await act(async () => finish(response(page([1, 2]))));
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(rows()).toEqual(['reply-1']);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('直接进入省略主楼的分页显示说明与真实首楼入口', async () => {

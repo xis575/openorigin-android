@@ -1,0 +1,17 @@
+/* Keep the title's wrapping, height and reading position unchanged. */
+.oo-cool-post.is-visited > .oo-cool-post-content h2 { color: var(--oo-secondary); }
+.oo-cool-post-header > .oo-feed-author { min-width: 0; }
+.oo-forum-topic .oo-forum-topic-open { display: flex; }
+.oo-topic-read {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  margin-inline-start: auto;
+  color: var(--oo-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.oo-topic-read svg { color: var(--oo-primary-strong); }

@@ -2,11 +2,13 @@ import { memo, useEffect, useState } from 'react';
 import { useUiText } from '../lib/ui-language';
 import { ChevronRight, LockKeyhole, MessageCircle, Share2, UserRound } from 'lucide-react';
 import type { Post } from '../lib/forum';
+import { ReadBadge, useTopicRead } from '../lib/visited';
 
 export interface FeedPostCardProps { post: Post; sectionName?: string; onOpen: (path: string, card?: HTMLElement | null) => void; onShare: (title: string, path: string) => void }
 
 function FeedPostCard({ post, sectionName = post.section, onOpen, onShare }: FeedPostCardProps) {
   const { t } = useUiText();
+  const visited = useTopicRead(post.id);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [coverFailed, setCoverFailed] = useState(false);
   useEffect(() => { setAvatarFailed(false); setCoverFailed(false); }, [post.avatar, post.cover]);
@@ -22,11 +24,13 @@ function FeedPostCard({ post, sectionName = post.section, onOpen, onShare }: Fee
       {subtitle && <small>{subtitle}</small>}
     </span>
   </>;
-  return <article className="oo-cool-post">
+  return <article className={`oo-cool-post${visited ? ' is-visited' : ''}`}>
     <header className="oo-cool-post-header">{authorUrl
       ? <button type="button" className="oo-feed-author" onClick={() => onOpen(authorUrl)}>{author}</button>
-      : author}</header>
-    <button type="button" className="oo-cool-post-content" onClick={event => onOpen(post.href, event.currentTarget.closest('article'))} aria-label={`${t('阅读：')}${post.title}`}><h2>{post.locked && <LockKeyhole size={15} />}{post.title}</h2>{post.cover && !coverFailed && <div className="oo-cool-post-media"><img src={post.cover} alt={t('帖子图片')} loading="lazy" referrerPolicy="no-referrer" onError={() => setCoverFailed(true)} /></div>}{post.summary && <p className="oo-cool-post-summary">{post.summary}</p>}</button>
+      : author}
+      {visited && <ReadBadge />}
+    </header>
+    <button type="button" className="oo-cool-post-content" onClick={event => onOpen(post.href, event.currentTarget.closest('article'))} aria-label={`${t('阅读：')}${post.title}${visited ? ' · ' + t('已读') : ''}`}><h2>{post.locked && <LockKeyhole size={15} />}{post.title}</h2>{post.cover && !coverFailed && <div className="oo-cool-post-media"><img src={post.cover} alt={t('帖子图片')} loading="lazy" referrerPolicy="no-referrer" onError={() => setCoverFailed(true)} /></div>}{post.summary && <p className="oo-cool-post-summary">{post.summary}</p>}</button>
     {post.tags.length > 0 && <div className="oo-cool-post-tags">{post.tags.slice(0, 4).map((tag) => { const link = post.tagLinks?.find((item) => item.name === tag); return link ? <button type="button" key={tag} onClick={() => onOpen(link.href)}>#{tag}</button> : <span key={tag}>#{tag}</span>; })}</div>}{post.locked && <div className="oo-cool-post-lock"><LockKeyhole size={12} />{post.locked}</div>}
     <footer className="oo-cool-post-footer">
       {(post.receivedCoins || post.views || post.likes) && <div className="oo-feed-metrics">

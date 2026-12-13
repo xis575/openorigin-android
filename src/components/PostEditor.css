@@ -63,15 +63,17 @@
 .oo-editor-body-bar small { margin-left: 7px; font-size: 10px; color: var(--oo-secondary); }
 .oo-editor-body-bar button { border: 0; min-height: 36px; padding: 5px 13px; background: transparent; color: var(--oo-secondary); font-size: 12px; border-radius: 18px; }
 .oo-editor-body-bar button.active { background: var(--oo-primary-soft); color: var(--oo-primary-strong); }
-.oo-editor-tools { display: flex; flex-wrap: wrap; border: 1px solid var(--oo-outline); border-radius: 7px 7px 0 0; padding: 3px; background: var(--oo-surface); }
-.oo-editor-tools button { display: grid; place-items: center; min-width: 40px; min-height: 40px; padding: 5px; border: 0; background: transparent; color: var(--oo-secondary); border-radius: 5px; }
+.oo-editor-tools { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--oo-outline); border-radius: 16px 16px 0 0; padding: 3px; background: var(--oo-surface); }
+.oo-editor-tools button { display: grid; place-items: center; min-width: 0; min-height: 44px; padding: 5px; border: 0; background: transparent; color: var(--oo-secondary); border-radius: 12px; }
+.oo-editor-tools button[aria-expanded="true"] { color: var(--oo-primary-strong); background: var(--oo-primary-soft); }
+@media (min-width: 660px) { .oo-editor-tools { grid-template-columns: repeat(14, minmax(0, 1fr)); } }
 .oo-editor-tools button:active { background: var(--oo-surface-high); color: var(--oo-primary-strong); }
-.oo-editor-body { display: block; width: 100%; min-height: 310px; padding: 13px 11px; border: 1px solid var(--oo-outline); border-top: 0; border-radius: 0 0 7px 7px; outline: none; background: var(--oo-surface); color: var(--oo-text); font: 14px/1.9 ui-monospace,SFMono-Regular,Consolas,monospace; resize: vertical; }
+.oo-editor-body { display: block; width: 100%; min-height: 310px; padding: 13px 11px; border: 1px solid var(--oo-outline); border-top: 0; border-radius: 0 0 16px 16px; outline: none; background: var(--oo-surface); color: var(--oo-text); font: 14px/1.9 ui-monospace,SFMono-Regular,Consolas,monospace; resize: vertical; }
 .oo-editor-body:focus { border-color: var(--oo-primary); }
-.oo-editor-format-options { position: relative; padding: 15px 12px; border: 1px solid var(--oo-outline); background: var(--oo-surface-high); }
+.oo-editor-format-options { position: relative; padding: 15px 14px; border: 1px solid var(--oo-outline); background: var(--oo-surface-high); }
 .oo-editor-format-options label { display: block; margin: 0 0 12px; font-size: 12px; line-height: 1.8; }
 .oo-editor-format-options label > span { display: block; color: var(--oo-secondary); }
-.oo-editor-format-options .oo-editor-close-options { position: absolute; right: 3px; top: 2px; display: grid; place-items: center; width: 34px; height: 34px; border: 0; background: transparent; color: var(--oo-secondary); }
+.oo-editor-format-options .oo-editor-close-options { position: absolute; right: 2px; top: 0; display: grid; place-items: center; width: 44px; height: 40px; border: 0; background: transparent; color: var(--oo-secondary); }
 .oo-editor-preview { min-height: 230px; padding: 13px; border: 1px solid var(--oo-outline); border-radius: 7px; background: var(--oo-surface); color: var(--oo-text); font-size: 14px; line-height: 1.9; overflow-wrap: anywhere; }
 .oo-editor-preview img { max-width: 100%; height: auto; border-radius: 5px; }
 .oo-editor-preview pre { overflow-x: auto; padding: 10px; background: var(--oo-surface-high); font-size: 12px; line-height: 1.7; }
@@ -105,3 +107,37 @@
 .oo-editor-dialog p { margin: 0 0 16px; font-size: 13px; line-height: 1.9; color: var(--oo-secondary); }
 .oo-editor-dialog > button { display: block; margin: 7px 0 0; width: 100%; }
 @media (min-width: 700px) { .oo-editor-scroll { padding-left: max(20px,calc((100% - 660px)/2)); padding-right: max(20px,calc((100% - 660px)/2)); } }
+
+.oo-editor-body[hidden] { display: none; }
+.oo-editor-body-bar { flex-wrap: wrap; gap: 4px; }
+.oo-editor-body-bar button { min-height: 42px; padding-inline: 10px; }
+.oo-style-trigger, .oo-style-panel button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 0; background: var(--oo-surface-high); color: var(--oo-text); padding: 5px; font-size: 13px; border-radius: 12px; min-height: 44px; }
+.oo-style-trigger { width: 100%; border-radius: 0; color: var(--oo-primary-strong); }
+.oo-style-trigger[aria-expanded=true] svg { transform: rotate(180deg); }
+.oo-style-panel { padding: 8px; background: var(--oo-surface); border-inline: 1px solid var(--oo-outline); }
+.oo-style-panel [role=group] { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; margin-bottom: 8px; }
+.oo-style-panel [aria-label="字号"] { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.oo-style-panel i { width: 13px; height: 13px; border-radius: 50%; background: currentColor; }
+.oo-style-panel > button { width: 100%; color: var(--oo-primary-strong); background: var(--oo-primary-soft); }
+.oo-style-panel p { margin: 7px 0; font-size: 13px; color: var(--oo-danger); }
+.oo-post-editor .o-text-red { color: #ae3443; }
+.oo-post-editor .o-text-amber { color: #8b5c12; }
+.oo-post-editor .o-text-green { color: #187252; }
+.oo-post-editor .o-text-blue { color: #1763bd; }
+.oo-post-editor .o-text-purple { color: #7850a3; }
+.dark .oo-post-editor .o-text-red { color: #f59ca8; }
+.dark .oo-post-editor .o-text-amber { color: #e4bc75; }
+.dark .oo-post-editor .o-text-green { color: #7ed7b1; }
+.dark .oo-post-editor .o-text-blue { color: #82b9ff; }
+.dark .oo-post-editor .o-text-purple { color: #c4a4ed; }
+.oo-editor-preview .o-text-small { font-size: .875rem; }
+.oo-editor-preview .o-text-normal { font-size: 1rem; }
+.oo-editor-preview .o-text-large { font-size: 1.2rem; }
+.oo-editor-preview .o-text-xlarge { font-size: 1.4rem; }
+.oo-editor-compare { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; }
+.oo-editor-compare .oo-editor-body, .oo-editor-compare .oo-editor-preview { min-height: 145px; height: clamp(145px,27vh,310px); overflow: auto; }
+.oo-preview-pane { min-width: 0; }
+@media (min-width: 680px) {
+  .oo-editor-compare { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .oo-editor-compare .oo-editor-body, .oo-editor-compare .oo-editor-preview { height: 45vh; min-height: 270px; }
+}

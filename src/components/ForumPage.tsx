@@ -6,6 +6,8 @@ import { useUiText } from '../lib/ui-language';
 import { CalendarGrid, CalendarPanel, CheckinCard } from './CheckinCards';
 import { FilePicker, MemberId } from './AccountControls';
 import ChoiceGroup from './ChoiceGroup';
+import { FeedbackCard, GuideSection } from './CommunityCards';
+import FootprintSearch from './FootprintSearch';
 import FootprintCard, { footprintPrompt } from './FootprintCard';
 import { FootprintError, submitFootprintAction, type FootprintAction } from '../lib/footprints';
 import { GrowthTimeline, NotificationCard } from './ActivityCards';
@@ -14,6 +16,9 @@ import { usePullRefresh } from './PullRefresh';
 import { FORUM_ORIGIN, notify } from '../lib/native';
 import { AppPageError, loadAppPage, loadAppPageCalendar, loadAppPageDiscussion, refreshAppPageCaptcha, submitAppPageForm, type AppPageData, type AppPageDiscussion, type AppPageField, type AppPageForm, type AppPageNode, type AppPageValues, type AppRun } from '../lib/app-page';
 import './ForumPage.css';
+import MemberRow from './MemberRow';
+import Wardrobe from './Wardrobe';
+import { EventEntry, EventOverview, RankEntry, RankTabs } from './CompetitionCards';
 import ZipUnlockDialog from './ZipUnlockDialog';
 import ForumPageTools from './ForumPageTools';
 import { submitZipUnlock, type ZipUnlockContext } from '../lib/coins';
@@ -22,11 +27,6 @@ import ForumTopicCard, { ForumAvatar, ForumTopicMetrics } from './ForumTopicCard
 export interface ForumPageProps { path: string; user: HomeData['user']; onBack: () => void; onLogin: () => void; onNavigate: (path: string) => void; onSelectSection?: (path: string) => void; onDownload: (path: string, fileName?: string) => void; active?: boolean }
 type PendingAction = Submit | { footprint: FootprintAction; confirmation: string };
 interface Submit { formKey: string; buttonKey: string; values: AppPageValues; confirmation?: string }
-
-function TabContent({ node, render }: { node: Extract<AppPageNode, { kind: 'tabs' }>; render: (nodes: AppPageNode[]) => ReactNode }) {
-  const [selected, setSelected] = useState(0);
-  return <div className="oo-forum-tabs"><div role="tablist">{node.tabs.map((tab, index) => <button type="button" key={`${index}-${tab.label}`} role="tab" aria-selected={selected === index} onClick={() => setSelected(index)}>{tab.label}</button>)}</div><div role="tabpanel">{render(node.tabs[selected]?.children || [])}</div></div>;
-}
 
 export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onSelectSection = onNavigate, onDownload, active = true }: ForumPageProps) {
   const { t } = useUiText();
@@ -50,6 +50,7 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
   const [zipResults, setZipResults] = useState<Record<string, ZipUnlockContext>>({});
   const [remote, setRemote] = useState<Record<string, { loading?: boolean; data?: AppPageDiscussion; error?: string; requested?: string }>>({});
   const scroll = useRef<HTMLDivElement>(null);
+  const keepSortPosition = useRef('');
   const screen = useRef<HTMLElement>(null);
   const action = useRef<AbortController | null>(null);
   const zipDownload = useRef<AbortController | null>(null);
@@ -74,7 +75,12 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
   const callbacks = useRef({ onBack, onLogin, onNavigate, onSelectSection, onDownload });
   callbacks.current = { onBack, onLogin, onNavigate, onSelectSection, onDownload };
 
-  useEffect(() => { setDrafts({}); setNotice(''); setDetails([]); setZipDialog(null); setZipResults({}); scroll.current?.scrollTo({ top: 0 }); }, [path]);
+  useEffect(() => {
+    setDrafts({}); setNotice(''); setDetails([]); setZipDialog(null); setZipResults({});
+    // Reordering the same event should not send the reader back above the podium.
+    if (keepSortPosition.current !== path) scroll.current?.scrollTo({ top: 0 });
+    keepSortPosition.current = '';
+  }, [path]);
   useEffect(() => {
     if (!identity) return;
     if (draftOwner.current && draftOwner.current !== identity) {
@@ -208,6 +214,11 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
       }
       setDrafts((previous) => { const next = { ...previous }; delete next[request.formKey]; return next; });
       setNotice(result.message); setNoticeConfirmed(true); setDetails(result.details || []);
+      if (result.location && page.nodes.some(node => node.kind === 'wardrobe') && new URL(result.location, FORUM_ORIGIN).pathname === '/wardrobe') {
+        if (result.location === path) setRevision(value => value + 1);
+        else callbacks.current.onSelectSection(result.location);
+        return;
+      }
       if (result.location) { const url = new URL(result.location, FORUM_ORIGIN); if (url.pathname === '/login') callbacks.current.onLogin(); else if (url.pathname === '/attachment' && url.searchParams.get('dl') === '1') callbacks.current.onDownload(result.location); else callbacks.current.onNavigate(result.location); } else setRevision((value) => value + 1);
     } catch (failure) {
       if (controller.signal.aborted || generation.current !== current || latestIdentity.current !== identity) return;
@@ -217,6 +228,7 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
         if (failure.loginRequired) callbacks.current.onLogin();
         scroll.current?.scrollTo({ top: 0, behavior: 'instant' });
       }
+      if (page.nodes.some(node => node.kind === 'wardrobe')) scroll.current?.scrollTo({ top: 0, behavior: 'instant' });
       if (failure instanceof AppPageError) { setNeedsReload(failure.requiresReload); if (failure.code === 'login_required') callbacks.current.onLogin(); }
     } finally { if (action.current === controller && generation.current === current) { inFlight.current = false; action.current = null; setBusy(null); } }
   }
@@ -300,17 +312,23 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
       <div className="oo-forum-form-actions">{form.buttons.map((button) => <div key={button.key}><Button rounded tonal type="submit" data-submit-key={button.key} disabled={blocked || Boolean(busy) || needsReload || button.disabled}>{busy === form.key && <LoaderCircle size={15} className="oo-spin" />}{button.label}</Button>{button.reason && button.reason !== form.reason && <small>{button.reason}</small>}</div>)}</div>
     </form>;
   }
-  function render(nodes: AppPageNode[]): ReactNode {
+  function render(nodes: AppPageNode[], filtered = false): ReactNode {
+    if (!filtered && nodes === page?.nodes && page.title === '我的足迹') {
+      return <FootprintSearch key={JSON.stringify([identity, page.sourcePath])} nodes={nodes} render={visible => render(visible, true)} />;
+    }
     return nodes.map((node, index) => {
       // Move the adjacent profile link into the account grid, preserving its original destination.
       const next = nodes[index + 1];
       // The fixed toolbar owns the settings back action, including draft protection.
       if (node.kind === 'back') return null;
+      if (node.kind === 'feedback-card') return <FeedbackCard key={node.key} data={node} open={navigate}>{render(node.children)}</FeedbackCard>;
+      if (node.kind === 'guide-section') return <GuideSection key={node.key} data={node} path={path}>{render(node.children)}</GuideSection>;
       if (node.kind === 'member-id') return accountStateCurrent ? <MemberId key={node.key} member={node} /> : null;
       if (node.kind === 'link' && node.label === '返回个人主页' && !node.external && !node.download && next?.kind === 'navigation' && next.variant === 'account') return null;
       if (node.kind === 'footprint-action' || node.kind === 'footprint-entry') return <FootprintCard key={node.key} node={node}
         blocked={!active || blocked || !!busy || needsReload || !accountStateCurrent} open={navigate}
         confirm={(footprint, title) => setConfirmation({ footprint, confirmation: footprintPrompt(footprint, title) })} />;
+      if (node.kind === 'member-row') return <MemberRow key={node.key} member={node} open={navigate}>{render(node.children)}</MemberRow>;
       if (node.kind === 'profile') return <section className="oo-forum-profile" key={node.key} aria-label={t("成员资料")}><header><ForumAvatar src={node.avatar} name={node.name} /><div><h2>{node.name}</h2>{node.level && <span className="oo-forum-level">{node.level}</span>}</div></header>{node.meta.length > 0 && <div className="oo-forum-profile-meta">{node.meta.map((field, index) => <span className="oo-forum-meta-field" key={index}>{index > 0 && <span className="oo-forum-meta-separator" aria-hidden="true">· </span>}{inline(field)}</span>)}</div>}{node.bio.length > 0 && <p className="oo-forum-profile-bio">{inline(node.bio)}</p>}{render(node.children)}</section>;
       if (node.kind === 'topic-card') return <ForumTopicCard key={node.key} topic={node.topic} onNavigate={navigate}>{render(node.children)}</ForumTopicCard>;
       if (node.kind === 'metric-list') return <div className="oo-forum-metric-list" key={node.key}><ForumTopicMetrics metrics={node.entries.map(entry => ({ ...entry.metric, content: render(entry.children) }))} />{render(node.children)}</div>;
@@ -325,7 +343,10 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
         const label = item.direction ? item.label.replace(/^[‹«←]\s*/, '').replace(/\s*[›»→]$/, '') : item.label;
         const content = <>{item.direction === 'previous' && <ArrowLeft size={16} aria-hidden="true" />}{item.value !== undefined && <strong>{item.value}</strong>}<span>{t(label)}</span>{item.direction === 'next' && <ArrowRight size={16} aria-hidden="true" />}</>;
         const shared = { className: item.current ? 'is-current' : undefined, 'aria-current': item.current ? 'page' as const : undefined };
-        return item.disabled ? <button type="button" key={index} disabled {...shared}>{content}</button> : item.href && !item.current ? <button type="button" key={index} {...shared} onClick={() => navigate(item.href!, true)}>{content}</button> : <span key={index} {...shared}>{content}</span>;
+        return item.disabled ? <button type="button" key={index} disabled {...shared}>{content}</button> : item.href && !item.current ? <button type="button" key={index} {...shared} onClick={() => {
+          if (node.variant === 'event-sorts' && !hasDraft) keepSortPosition.current = item.href!;
+          navigate(item.href!, true);
+        }}>{content}</button> : <span key={index} {...shared}>{content}</span>;
       })}</div>{render(node.children)}</nav>;
       if (node.kind === 'heading') return <h2 className={`oo-forum-heading level-${node.level || 2}`} key={node.key} data-page-anchor={node.anchor}>{inline(node.runs)}</h2>;
       if (node.kind === 'text' && !node.anchor && node.runs.length === 1 && !node.runs[0].href && node.runs[0].text === '个人中心' && index > 0 && nodes[index - 1].kind === 'link') {
@@ -369,7 +390,12 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
         return <section className={`oo-forum-${node.kind}${stack ? ' oo-notice-stack' : trail ? ' oo-trail-stack' : ''}`} key={node.key} data-page-anchor={node.anchor}>{render(node.children)}</section>;
       }
       if (node.kind === 'details') return <details className="oo-forum-details" key={node.key} data-page-anchor={node.anchor}><summary>{node.label}<ChevronRight size={15} /></summary><div>{render(node.children)}</div></details>;
-      if (node.kind === 'tabs') return <TabContent key={node.key} node={node} render={render} />;
+      if (node.kind === 'wardrobe') return <Wardrobe key={page?.sourcePath} data={node.data} render={render}
+        blocked={!active || blocked || Boolean(busy) || needsReload} open={navigate} />;
+      if (node.kind === 'rank-entry') return <RankEntry key={node.key} node={node} open={navigate}>{render(node.children)}</RankEntry>;
+      if (node.kind === 'event-entry') return <EventEntry key={node.key} node={node} open={navigate}>{render(node.children)}</EventEntry>;
+      if (node.kind === 'event-overview') return <EventOverview key={node.key} node={node}>{render(node.children)}</EventOverview>;
+      if (node.kind === 'tabs') return <RankTabs key={node.key} node={node} render={render} />;
       if (node.kind === 'table') return <div className="oo-forum-table" key={node.key}><table><tbody>{node.rows.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex}>{inline(cell)}</td>)}</tr>)}</tbody></table></div>;
       if (node.kind === 'form') return <div className="oo-form-slot" key={node.key}>{renderForm(node.formKey)}</div>;
       if (node.kind === 'checkin') return <CheckinCard key={node.key} summary={node.summary}>{render(node.children)}</CheckinCard>;

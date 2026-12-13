@@ -362,9 +362,10 @@ describe('App页面语义与权限', () => {
   it('意见箱只截取原块；真实讨论GET和返回对象生成App文字回复控件', async () => {
     const page = parseAppPage(feedback() + '<main><h1>不相关内容</h1></main>', '/#home-feedback');
     expect(JSON.stringify(page.nodes)).not.toContain('不相关内容');
-    fetchMock.mockResolvedValueOnce(json({ replies: [{ id: 17, content: '讨论内容', author_name: '测试用户', author_url: '/user?identity=actual-json-identity', created_label: '刚刚' }] }));
+    fetchMock.mockResolvedValueOnce(json({ replies: [{ id: 17, content: '讨论内容', author_name: '测试用户', reply_to_name: '被回复的人', author_url: '/user?identity=actual-json-identity', created_label: '刚刚' }] }));
     const discussion = await loadAppPageDiscussion(page, 'discussion-7');
     expect(String(fetchMock.mock.calls[0][0])).toContain('/?ajax=feedback_replies&id=7'); expect(fetchMock.mock.calls[0][1]?.method).toBeUndefined();
+    expect(JSON.stringify(discussion.nodes)).toContain('回复 @被回复的人');
     expect(discussion.forms[0].fields.find((field) => field.name === 'content')?.maxLength).toBe(300);
     fetchMock.mockResolvedValueOnce(json({ reply: { id: 18 }, message: '回复已确认' }));
     await submitAppPageForm(page, discussion.forms[0].key, { content: '回复内容', reply_to_id: '17' }, discussion.forms[0].buttons[0].key);

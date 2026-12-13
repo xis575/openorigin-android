@@ -1,5 +1,11 @@
 # 更新验收记录
 
+## 1.5.1 / 19 正式版构建
+
+- 正式包 link.openorigin.app，versionCode 从 18 提升到 19，最低 Android 8.0，targetSdk 35。APK V2 验证通过，证书 SHA-256 与 1.5.0 一致。通用 APK 共 563321 字节，SHA-256：`1e7e7c7fa1532657302628583b8b9e1a896edd0b72c6b4313d673f61e7e2fec2`。
+- 测试 53 文件 781 项通过；生产资源、Gradle release 成功，包内 5 个资源一致。320/390 CSS 像素 × 浅/深主题离线回放 188 项通过。另以模拟 Android 桥接、模拟未来版本分别检查首页提示、进入更新详情、禁用后重启、未自动下载。没有使用测试 Release 污染正式通道。
+- 预览版 APK 与正式版 APK 的标识及内容不同。真机安装、系统确认、真实登录写入未执行。
+
 ## 1.5.0 正式发布结果
 
 - [源码检查](https://github.com/xis575/openorigin-android/actions/runs/49001839428)与[发布工作流](https://github.com/xis575/openorigin-android/actions/runs/49001996830)成功。v1.5.0 标签指向源码提交 `1fc9c4dcef9617d3401c1c19243bfff2c287b4f1`，发布分支与主分支分离。

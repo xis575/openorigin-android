@@ -14,12 +14,16 @@ export interface TreasureItem {
 }
 export interface TreasureData { title?: string; periodLabel?: string; items: TreasureItem[] }
 export interface HomeData {
-  sections: Section[]; latest: Post[]; announcements: string[];
+  sections: Section[]; latest: Post[]; recentReplies?: Post[]; announcements: string[];
   events: Array<{ title: string; href: string }>;
   user: { name: string; avatar?: string; profileUrl: string; level?: string } | null;
   treasure?: TreasureData;
 }
-export interface PostPage { posts: Post[]; hasNext: boolean; nextUrl?: string }
+export interface FeedControls {
+  jump?: { current: number; max: number; path: string };
+  orderLinks?: Array<{ title: string; path: string; active: boolean }>;
+}
+export interface PostPage extends FeedControls { posts: Post[]; hasNext: boolean; nextUrl?: string }
 export interface ForumSearch { author?: string; level?: string; attach?: '1' | '0'; scope?: 'topics' | 'all' }
 export type ForumOrder = 'replies' | 'day' | 'hot' | 'heat' | 'featured';
 
@@ -155,6 +159,16 @@ export function parseHome(html: string): HomeData {
       author, time: meta.replace(author, '').replace(/^[\s·]+/, ''),
       avatar: safeImage(el.querySelector('img')?.getAttribute('src') || null), tags: [] }];
   });
+  const recentReplies = Array.from(doc.querySelectorAll('#home-replies a.o-latest-row[href]')).flatMap(row => {
+    const href = localPath(row.getAttribute('href'));
+    if (!href) return [];
+    const url = new URL(href, FORUM_ORIGIN), id = url.searchParams.get('id') || '';
+    const title = selectText(row, '.o-latest-title');
+    if (!title || url.pathname !== '/msg' || !/^[1-9]\d*$/.test(id)) return [];
+    return [{ id, href, title, tags: [], author: selectText(row, '.o-latest-reply-author').replace(/[：:]$/, ''),
+      time: selectText(row, '.o-latest-reply-time'), summary: selectText(row, '.o-latest-reply-text'),
+      avatar: safeImage(row.querySelector('img')?.getAttribute('src') || null) }];
+  });
   const account = doc.querySelector('details.o-account, .o-account');
   const profile = account?.querySelector<HTMLAnchorElement>('a[href*="/user?identity="]');
   const profileUrl = localPath(profile?.getAttribute('href') || null);
@@ -162,7 +176,7 @@ export function parseHome(html: string): HomeData {
   const loggedIn = doc.querySelector('[data-feedback-logged-in="1"]') || account;
 
   return {
-    sections: Array.from(new Map(sections.map(x => [x.id, x])).values()), latest,
+    sections: Array.from(new Map(sections.map(x => [x.id, x])).values()), latest, recentReplies,
     announcements: Array.from(doc.querySelectorAll('.o-home-notice-text')).map(text).filter(Boolean),
     events: Array.from(doc.querySelectorAll<HTMLAnchorElement>('.o-home-event-banner')).flatMap(el => {
       const href = localPath(el.getAttribute('href'));
@@ -253,7 +267,25 @@ export function parsePosts(html: string, path = '/?view=list'): PostPage {
   if (!posts.length && !doc.querySelector('.o-forum-empty')) throw new Error('帖子页面结构已变化，请打开社区全部功能继续访问。');
   let nextUrl = localPath(doc.querySelector('.o-pagination a[rel="next"]')?.getAttribute('href') || null, path);
   if (nextUrl && (!['/', '/search'].includes(new URL(nextUrl, FORUM_ORIGIN).pathname) || nextUrl === path)) nextUrl = undefined;
-  return { posts, hasNext: Boolean(nextUrl), nextUrl };
+  const source = new URL(path, FORUM_ORIGIN);
+  const controls: FeedControls = {};
+  const pageField = doc.querySelector<HTMLInputElement>('.o-pagination .o-page-jump input[type="number"][name="url"]:not(:disabled)');
+  const max = Number(pageField?.max), current = Number(pageField?.value || source.searchParams.get('url') || 1);
+  if (Number.isSafeInteger(max) && max > 1 && Number.isSafeInteger(current) && current >= 1 && current <= max) {
+    controls.jump = { max, current, path: source.pathname + source.search };
+  }
+  if (source.pathname === '/search') {
+    const links = Array.from(doc.querySelectorAll('.o-topic-tabs a[href]')).flatMap(anchor => {
+      const target = localPath(anchor.getAttribute('href'), path);
+      const title = text(anchor);
+      if (!title || !target) return [];
+      const url = new URL(target, FORUM_ORIGIN);
+      if (url.pathname !== '/search') return [];
+      return [{ path: target, title, active: url.searchParams.get('order') === source.searchParams.get('order') }];
+    });
+    if (links.length) controls.orderLinks = links;
+  }
+  return { posts, hasNext: Boolean(nextUrl), nextUrl, ...controls };
 }
 
 async function fetchHtml(path: string, signal?: AbortSignal): Promise<string> {

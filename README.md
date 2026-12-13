@@ -22,7 +22,16 @@ openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 A
 
 论坛功能使用 App 界面承接。系统文件选择、分享和 APK 安装使用 Android 自带界面；帖子中的站外引用提供复制链接操作。
 
-## 1.5.0 · 从连续刷帖到个人设置
+## 1.5.1 · 已读标记、连续讨论和自动检查更新
+
+**1.5.1 / versionCode 19** · [下载通用 APK](https://github.com/xis575/openorigin-android/releases/download/v1.5.1/openorigin-1.5.1-release.apk) · [发布说明](https://github.com/xis575/openorigin-android/releases/tag/v1.5.1) · [论坛原帖](https://openorigin.link/msg?id=1067)
+
+- 成功打开正文后立即标记已读，按账号或访客分别保留最近 600 篇。讨论和消息接近底部时自动续页；停在普通帖子列表顶部或讨论末尾时，前台定时检查新内容。
+- 增加长文目录、折叠、图片缩放、楼层分享与只看楼主。优化首页、活动、风云榜、反馈、衣橱、成员列表、足迹、AI 新闻和编辑器交互。
+- 1.5.0 等旧正式版可从「我的 → 设置 → 关于 App → 检查更新」升级。**从 1.5.1 起**，正式包启动或回前台时默认定期检查正式发布，发现新版在首页提示，可在关于页关闭。只自动检查，不自动下载或静默安装。
+- 预览版为独立应用，不能直接切换到正式通道。公开页面与登录后页面的验证边界见[预览核对表](docs/UI_AUDIT_19.md)。
+
+## 1.5.0 · 从连续刷帖到个人设置（历史）
 
 **1.5.0 / versionCode 18**，使用与 1.4.3 相同的正式签名。[下载通用 APK](https://github.com/xis575/openorigin-android/releases/download/v1.5.0/openorigin-1.5.0-release.apk) · [更新说明](https://github.com/xis575/openorigin-android/releases/tag/v1.5.0)
 
@@ -84,7 +93,7 @@ openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 A
 
 1.3.0 是首个提供应用内更新的版本。1.2.1 及更早版本需要先手动安装本版；后续可直接在 App 内下载更新。实际下载与覆盖安装的验证结果见 [更新验收记录](docs/VERIFICATION.md)。
 
-更新只在用户操作后下载，下载完成后使用 Android 系统安装。首个正式 Release 发布前，检查更新会显示暂无已发布版本。APK 必须与已安装应用同签名；完整说明见 [发布指南](docs/RELEASING.md)。
+更新只在用户操作后下载，下载完成后使用 Android 系统安装。手动检查不受自动检查开关影响。APK 必须与已安装应用同签名；完整说明见 [发布指南](docs/RELEASING.md)。
 
 运行要求：Android 8.0 或更新版本、Android System WebView 111 或更新版本。
 

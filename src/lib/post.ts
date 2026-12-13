@@ -8,11 +8,14 @@ export interface ReaderAttachment { id: string; name: string; href: string; deta
 export interface ReaderReply {
   id: string; author: string; authorUrl?: string; avatar?: string; time?: string; floor?: string;
   html: string; notice?: string; nested: boolean; href: string; likes?: string;
+  isAuthor?: boolean; pinned?: boolean;
+  share?: { path: string; excerpt?: string; level?: number };
 }
 export interface ReaderPost {
   status: 'ready' | 'guest' | 'unsupported'; sourcePath: string; id: string; title: string;
   author?: string; authorUrl?: string; avatar?: string; authorLevel?: string;
   published?: string; views?: string; category?: string; categoryUrl?: string;
+  followers?: ReaderTag;
   tags: ReaderTag[]; summary?: string; html: string;
   bodyOmitted?: { notice: string; href: string };
   gate?: { title: string; detail: string; loginRequired: boolean };
@@ -156,6 +159,20 @@ function parseAttachments(doc: Document, sourcePath: string): ReaderAttachment[]
   });
 }
 
+// Only a real floor control can authorize a permalink: reply_page and the
+// reader's synthetic fallback IDs are not stable links to an individual reply.
+function replyShare(header: Element | null | undefined, topicId: string, rowId: string): ReaderReply['share'] {
+  const button = header?.querySelector('button[data-share-reply]');
+  const path = button?.getAttribute('data-share-reply') || '';
+  const match = /^\/msg\?id=([1-9]\d*)&reply_focus=([1-9]\d*)(?:&nested_for=[1-9]\d*&nested_page=[1-9]\d*)?#((reply|hui)-([1-9]\d*))$/.exec(path);
+  if (!button || !match || match[1] !== topicId || match[3] !== rowId || (match[4] === 'reply' && match[2] !== match[5])) return;
+  const level = button.getAttribute('data-share-level') || '';
+  return {
+    path, level: /^\d+$/.test(level) ? Number(level) : undefined,
+    excerpt: level === '0' ? button.getAttribute('data-share-excerpt')?.trim().slice(0, 280) || undefined : undefined,
+  };
+}
+
 export function parsePost(html: string, path: string): ReaderPost {
   const sourcePath = readerPath(path);
   const id = new URL(sourcePath, FORUM_ORIGIN).searchParams.get('id')!;
@@ -173,6 +190,15 @@ export function parsePost(html: string, path: string): ReaderPost {
   result.author = text(byline) || undefined;
   result.authorUrl = localPath(byline?.getAttribute('href'), sourcePath);
   result.avatar = avatarUrl(card.querySelector('.o-op-byline-avatar img, .o-op-author-bar .o-topic-meta img.o-avatar-image')?.getAttribute('src') || null, sourcePath);
+  const followers = card.querySelector('.o-op-follower-pill');
+  const followerPath = localPath(followers?.getAttribute('href'), sourcePath);
+  if (followerPath && result.authorUrl && text(followers)) {
+    const url = new URL(followerPath, FORUM_ORIGIN);
+    const authorId = new URL(result.authorUrl, FORUM_ORIGIN).searchParams.get('identity');
+    if (authorId && url.pathname === '/user' && url.searchParams.get('identity') === authorId && url.searchParams.get('view') === 'followers') {
+      result.followers = { name: text(followers), href: followerPath };
+    }
+  }
   result.authorLevel = text(card.querySelector('.o-op-byline-name .o-level, .o-op-author-bar .o-level')) || undefined;
   result.published = text(card.querySelector('.o-op-byline-meta time')) || undefined;
   const meta = text(card.querySelector('.o-op-byline-meta, .o-post-submeta'));
@@ -228,8 +254,12 @@ export function parsePost(html: string, path: string): ReaderPost {
     const replyId = row.id || `reply-${index}`;
     const images = bodyColumn?.querySelector(':scope > .o-reply-images') || row.querySelector(':scope > .o-reply-images');
     const quote = bodyColumn?.querySelector(':scope > .o-quote');
+    const authorUrl = localPath(author?.getAttribute('href'), sourcePath);
     return [{
-      id: replyId, author: text(author) || '社区成员', authorUrl: localPath(author?.getAttribute('href'), sourcePath),
+      id: replyId, author: text(author) || '社区成员', authorUrl,
+      isAuthor: row.classList.contains('is-op-reply') || Boolean(authorUrl && authorUrl === result.authorUrl),
+      pinned: row.classList.contains('is-pinned'),
+      share: !notice && !gate ? replyShare(authorRow, id, row.id) : undefined,
       avatar: avatarUrl(row.querySelector(':scope > .o-reply-avatar-col img, :scope > .o-topic-meta img')?.getAttribute('src') || null, sourcePath),
       time: text(authorRow?.querySelector('time') || row.querySelector(':scope > .o-topic-meta time')) || undefined,
       floor: text(authorRow?.querySelector('.o-floor')) || undefined,
@@ -248,7 +278,14 @@ export function parsePost(html: string, path: string): ReaderPost {
   const nextPath = localPath(next?.getAttribute('href'), sourcePath);
   if (nextPath) {
     const nextUrl = new URL(nextPath, FORUM_ORIGIN);
-    if (nextUrl.pathname === '/msg' && nextUrl.searchParams.get('id') === id) result.nextRepliesUrl = nextPath;
+    // Follow only forward discussion pages. A hash, a reordered query, or
+    // a link back to the main post must never create a prefetch loop.
+    const current = Number(new URL(sourcePath, FORUM_ORIGIN).searchParams.get('reply_page') || '1');
+    const page = Number(nextUrl.searchParams.get('reply_page'));
+    if (nextUrl.pathname === '/msg' && nextUrl.searchParams.get('id') === id &&
+        nextUrl.searchParams.getAll('reply_page').length === 1 && Number.isSafeInteger(page) && page > current) {
+      result.nextRepliesUrl = nextPath;
+    }
   }
   return result;
 }

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import PostEditor from '../components/PostEditor';
-import { EditorError, alignEditorAsset, buildEditorData, cancelEditorUpload, canRetryEditorUpload, editorAssetToken, editorBumpDisabled, editorLength, formatEditorText, importEditorText, initialEditorValues, loadEditorPage, parseEditorPage, previewEditor, publishEditor, removeEditorAsset, sanitizeEditorPreview, saveEditorDraft, uploadEditorFile, withoutEditorAsset, type EditorContext, type EditorUploadProgress, type EditorValues } from './editor';
+import { EditorError, alignEditorAsset, buildEditorData, cancelEditorUpload, canRetryEditorUpload, editorAssetToken, editorBumpDisabled, editorLength, editorLinkTarget, styleEditorText, formatEditorText, importEditorText, initialEditorValues, loadEditorPage, parseEditorPage, previewEditor, publishEditor, removeEditorAsset, sanitizeEditorPreview, saveEditorDraft, uploadEditorFile, withoutEditorAsset, type EditorContext, type EditorUploadProgress, type EditorValues } from './editor';
 
 // Synthetic forms and mocked requests exercise the published community.js contract.
 // This suite never uploads, saves a draft, or publishes to the live forum.
@@ -133,6 +133,24 @@ describe('图片、文本附件与 Markdown', () => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock); const file = new File(['hello'], 'note.md'); Object.defineProperty(file, 'arrayBuffer', { value: async () => new TextEncoder().encode('导入正文😀').buffer }); expect(await importEditorText(file)).toBe('导入正文😀');
     const invalid = new File(['bad'], 'note.txt'); Object.defineProperty(invalid, 'arrayBuffer', { value: async () => new Uint8Array([255, 255]).buffer }); await expect(importEditorText(invalid)).rejects.toThrow('UTF-8'); expect(fetchMock).not.toHaveBeenCalled();
   });
+  it('分段补齐现有空行而不删除选区，正文缩进不改变代码或列表', () => {
+    expect(formatEditorText('上\n下', 1, 3, 'paragraph')).toEqual({ value: '上\n\n下', start: 3, end: 4 });
+    expect(formatEditorText('上\n\n下', 1, 1, 'paragraph')).toEqual({ value: '上\n\n下', start: 3, end: 3 });
+    const indented = formatEditorText('段落\n  正文', 6, 7, 'proseIndent');
+    expect(indented).toEqual({ value: '段落\n\u3000\u3000正文', start: 6, end: 7 });
+    expect(formatEditorText(indented.value, 6, 7, 'proseIndent')).toEqual(indented);
+    for (const text of ['- 项目', '1. 有序项', '## 标题', '\x60\x60\x60ts\ncode']) {
+      expect(() => formatEditorText(text, text.length, text.length, 'proseIndent')).toThrow('普通正文');
+    }
+    expect(() => formatEditorText('a'.repeat(40000), 0, 0, 'paragraph')).toThrow('40000');
+  });
+
+  it('编辑已有链接时保留句末标点，图片不是普通链接', () => {
+    expect(editorLinkTarget('见 https://example.test/a(b))。', 8, 8)).toEqual({ start: 2, end: 27, label: '', url: 'https://example.test/a(b)' });
+    expect(editorLinkTarget('![图](https://example.test/p.png)', 2, 2).url).toBe('');
+    expect(editorLinkTarget('说明', 0, 2)).toEqual({ start: 0, end: 2, label: '说明', url: '' });
+  });
+
   it('格式工具操作真实选区，代码 fence 足够长，链接转义括号', () => {
     const bold = formatEditorText('你好世界', 2, 4, 'bold'); expect(bold).toEqual({ value: '你好**世界**', start: 4, end: 6 });
     expect(formatEditorText('abc```xyz', 0, 9, 'code', { language: 'typescript' }).value).toBe('````typescript\nabc```xyz\n````');
@@ -273,5 +291,29 @@ describe('板块标签与活动约束', () => {
     expect(draft.getAll('tags[]')).toEqual(['xyz']);
     expect(draft.getAll('ev')).toEqual(['two']);
     expect(draft.has('activity')).toBe(false);
+  });
+});
+
+describe('字色和字号仅写入论坛支持的正文格式', () => {
+  it('同一选区调整字号与字色，不反复嵌套；可部分解除和全部清除', () => {
+    const red = styleEditorText('内容', 0, 2, { color: 'red' });
+    const large = styleEditorText(red.value, red.start, red.end, { size: 'large' });
+    expect(large.value).toBe('[size=large][color=red]内容[/color][/size]');
+    expect(styleEditorText(large.value, large.start, large.end, { color: 'blue' }).value)
+      .toBe('[size=large][color=blue]内容[/color][/size]');
+    const caret = large.value.indexOf('容');
+    expect(styleEditorText(large.value, caret, caret, { color: 'default' }).value).toBe('[size=large]内容[/size]');
+    expect(styleEditorText(large.value, caret, caret, 'clear').value).toBe('内容');
+    expect(styleEditorText(red.value, red.value.indexOf('容'), red.value.indexOf('容') + 1, 'clear').value)
+      .toBe('[color=red]内[/color]容');
+  });
+  it('跨行保留行内和围栏代码，拒绝空选区、纯代码和超长输入', () => {
+    const code = '\x60\x60\x60js\n[color=red]代码[/color]\n\x60\x60\x60';
+    const source = '甲\x60a\x60乙\n' + code + '\n丙';
+    expect(styleEditorText(source, 0, source.length, { size: 'small' }).value)
+      .toBe('[size=small]甲[/size]\x60a\x60[size=small]乙[/size]\n' + code + '\n[size=small]丙[/size]');
+    expect(() => styleEditorText(code, 0, code.length, { color: 'green' })).toThrow('选中');
+    expect(() => styleEditorText('正文', 1, 1, 'clear')).toThrow('选中');
+    expect(() => styleEditorText('a'.repeat(40000), 0, 1, { size: 'large' })).toThrow('40000');
   });
 });

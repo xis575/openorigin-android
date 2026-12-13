@@ -49,3 +49,23 @@
 .oo-about-app button:focus-visible, .oo-about-app summary:focus-visible { outline: 2px solid var(--oo-primary); outline-offset: 3px; }
 @media (min-width: 700px) { .oo-about-scroll { padding-left: max(20px,calc((100% - 520px)/2)); padding-right: max(20px,calc((100% - 520px)/2)); } }
 @media (max-width: 359px) { .oo-about-scroll { padding-left: 9px; padding-right: 9px; } .oo-about-card { padding: 14px; } }
+
+.oo-update-notice { display: flex; align-items: center; margin: 8px 12px; border-radius: 15px; background: var(--oo-primary-soft); color: var(--oo-primary-strong); }
+.oo-update-notice button, .oo-about-auto { display: flex; align-items: center; gap: 10px; min-height: 44px; border: 0; background: transparent; color: inherit; padding: 8px 12px; text-align: start; border-radius: inherit; }
+.oo-update-notice button:first-child { flex: 1; min-width: 0; font-size: 13px; }
+.oo-update-notice button:last-child { width: 44px; justify-content: center; }
+.oo-update-notice span { flex: 1; overflow-wrap: anywhere; }
+.oo-update-notice strong { font-size: 12px; font-weight: 600; }
+.oo-update-notice svg, .oo-update-notice strong { flex-shrink: 0; }
+.oo-update-notice button:active, .oo-about-auto:active { opacity: .7; }
+.oo-about-auto { width: 100%; padding: 6px 0 10px; justify-content: space-between; font-size: 14px; line-height: 1.6; }
+.oo-about-auto small { display: block; margin-top: 3px; color: var(--oo-secondary); font-size: 12px; line-height: 1.6; }
+.oo-about-auto i { flex-shrink: 0; width: 44px; height: 26px; border: 2px solid var(--oo-secondary); border-radius: 18px; display: flex; align-items: center; padding: 2px; }
+.oo-about-auto i::before { content: ''; width: 18px; height: 18px; border-radius: 50%; background: var(--oo-secondary); }
+.oo-about-auto[aria-checked=true] i { border-color: var(--oo-primary); background: var(--oo-primary); }
+.oo-about-auto[aria-checked=true] i::before { background: white; transform: translateX(18px); }
+.oo-about-auto[aria-checked=true]:dir(rtl) i::before { transform: translateX(-18px); }
+@media (prefers-reduced-motion: no-preference) {
+  .oo-about-auto i::before { transition: transform 160ms ease; }
+  .oo-about-auto i { transition: background-color 160ms ease, border-color 160ms ease; }
+}

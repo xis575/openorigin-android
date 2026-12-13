@@ -1,17 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ChangeEvent } from 'react';
 import { Button } from 'konsta/react';
-import { ArrowDown, ArrowLeft, ArrowRight, Bookmark, Check, ChevronRight, CircleAlert, Coins, Download, FileText, Heart, ImagePlus, LoaderCircle, LockKeyhole, LogIn, MessageCircle, MoreVertical, RefreshCw, Send, Share2, Star, UserRound, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUp, Link2, Bookmark, Check, ChevronRight, CircleAlert, Coins, Download, FileText, Heart, ImagePlus, LoaderCircle, LockKeyhole, LogIn, MessageCircle, MoreVertical, RefreshCw, Send, Share2, Star, UserRound, X } from 'lucide-react';
 import type { HomeData } from '../lib/forum';
-import { FORUM_ORIGIN, openForumPage, openAppPage, shareForumPage, showContentLink, downloadForumFile } from '../lib/native';
+import { FORUM_ORIGIN, copyText, forumUrl, openForumPage, openAppPage, shareForumPage, showContentLink, downloadForumFile } from '../lib/native';
 import { loadPost, type ReaderPost, type ReaderReply } from '../lib/post';
 import { CommunityActionError, loadTopicActionContext, mergeTopicReplyTargets, performTopicAction, addTopicReplyImages, uploadTopicReplyImage, removeTopicReplyImage, retainTopicReplyImages, replyImagesUseDifferentDraft, type TopicReplyImage, type TopicAction, type TopicActionContext, type TopicActionFields } from '../lib/community-actions';
 import { useUiText } from '../lib/ui-language';
+import FeedTail from './FeedTail';
+import { useQuietRefresh } from '../lib/use-quiet-refresh';
+import { useMarkTopicRead } from '../lib/visited';
 import './PostReader.css';
+import { ReadingTools, ReplyShareSheet, ImageViewer, readerGallery, type ReaderGallery } from './ReaderTools';
 import CoinPanel from './CoinPanel';
 import ZipUnlockDialog from './ZipUnlockDialog';
 import { CoinError, submitZipUnlock, type CoinContext, type ZipUnlockContext } from '../lib/coins';
 
-interface PostReaderProps { path: string; user: HomeData['user']; active?: boolean; onBack: () => void; onLogin: () => void }
+interface PostReaderProps { path: string; user: HomeData['user']; active?: boolean; online?: boolean; onBack: () => void; onLogin: () => void }
 
 function ReaderAvatar({ name, src, onClick }: { name?: string; src?: string; onClick?: () => void }) {
   const { t } = useUiText();
@@ -20,21 +24,47 @@ function ReaderAvatar({ name, src, onClick }: { name?: string; src?: string; onC
   return <button className="oo-reader-avatar" type="button" onClick={onClick} disabled={!onClick} aria-label={name ? `查看${name}的主页` : t("作者头像")}>{src && !failed ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : name ? name.slice(0, 1) : <UserRound size={19} />}</button>;
 }
 
-function ReplyRow({ reply, onRichClick, onReply }: { reply: ReaderReply; onRichClick: (event: MouseEvent<HTMLElement>) => void; onReply: () => void }) {
+function ReplyRow({ reply, highlighted, onRichClick, onReply, onShare }: {
+  reply: ReaderReply; highlighted: boolean; onRichClick: (event: MouseEvent<HTMLElement>) => void;
+  onReply: () => void; onShare: () => void;
+}) {
   const { t } = useUiText();
-  return <article className={`oo-reader-reply${reply.nested ? ' is-nested' : ''}`} data-reply-anchor={reply.id}>
+  const labels = [reply.isAuthor && t('楼主'), reply.pinned && t('置顶')].filter(Boolean).join(' · ');
+  return <article className={`oo-reader-reply${reply.nested ? ' is-nested' : ''}${highlighted ? ' is-reply-target' : ''}`} data-reply-anchor={reply.id}>
     <ReaderAvatar name={reply.author} src={reply.avatar} onClick={reply.authorUrl ? () => openForumPage(reply.authorUrl!) : undefined} />
-    <div className="oo-reader-reply-main"><header><button type="button" onClick={reply.authorUrl ? () => openForumPage(reply.authorUrl!) : undefined} disabled={!reply.authorUrl}>{reply.author}</button><span>{reply.floor}</span></header>{reply.html && <div className="oo-reader-body oo-reader-reply-body" onClick={onRichClick} dangerouslySetInnerHTML={{ __html: reply.html }} />}{reply.notice && <p className="oo-reader-reply-notice">{reply.notice}</p>}<footer><time>{reply.time}</time><button type="button" onClick={onReply}><MessageCircle size={14} />{t("回复")}</button>{reply.likes && <span><Heart size={14} />{reply.likes}</span>}</footer></div>
+    <div className="oo-reader-reply-main">
+      <header>
+        <button type="button" onClick={reply.authorUrl ? () => openForumPage(reply.authorUrl!) : undefined} disabled={!reply.authorUrl}>{reply.author}</button>
+        {labels && <span className="oo-reply-label">{labels}</span>}
+        {reply.share && reply.floor
+          ? <button type="button" className="oo-reply-floor" aria-label={t('复制评论链接') + ' ' + reply.floor}
+            onClick={() => void copyText(forumUrl(reply.share!.path))}><Link2 size={14}/>{reply.floor}</button>
+          : <span>{reply.floor}</span>}
+      </header>
+      {reply.html && <div className="oo-reader-body oo-reader-reply-body" onClick={onRichClick} dangerouslySetInnerHTML={{ __html: reply.html }} />}
+      {reply.notice && <p className="oo-reader-reply-notice">{reply.notice}</p>}
+      <footer><time>{reply.time}</time>
+        <button type="button" onClick={onReply}><MessageCircle size={14} />{t("回复")}</button>
+        {reply.share && <button type="button" aria-label={t('分享评论') + ' ' + (reply.floor || reply.author)} onClick={onShare}><Share2 size={14} />{t('分享')}</button>}
+        {reply.likes && <span><Heart size={14} />{reply.likes}</span>}
+      </footer>
+    </div>
   </article>;
 }
 
-export default function PostReader({ path, user, active = true, onBack, onLogin }: PostReaderProps) {
+export default function PostReader({ path, user, active = true, online = true, onBack, onLogin }: PostReaderProps) {
   const { t } = useUiText();
   const [post, setPost] = useState<ReaderPost | null>(null);
+  const loadedFor = useRef<string | undefined>(undefined);
+  useMarkTopicRead(active && loadedFor.current === user?.profileUrl && post?.status === 'ready' &&
+    !post.gate && !post.bodyOmitted && post.html?.trim() ? post.id : undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState<boolean | ReaderReply | ReaderGallery>(false);
+  const [bodyCollapsed, setBodyCollapsed] = useState(false);
+  const [authorOnly, setAuthorOnly] = useState(false);
+  const [highlight, setHighlight] = useState('');
   const [loadingMore, setLoadingMore] = useState(false);
   const [repliesError, setRepliesError] = useState('');
   const [repliesNeedLogin, setRepliesNeedLogin] = useState(false);
@@ -69,6 +99,7 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
   const readingRef = useRef<HTMLDivElement>(null);
   const repliesRef = useRef<HTMLElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const lastDiscussionPage = useRef(path);
   const moreController = useRef<AbortController | null>(null);
   const actionController = useRef<AbortController | null>(null);
   const actionInFlight = useRef(false);
@@ -155,6 +186,7 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
     moreController.current = null;
     setRepliesError(''); setRepliesNeedLogin(false);
     setLoading(true); setLoadingMore(false); setError(''); setMenuOpen(false);
+    setBodyCollapsed(false); setAuthorOnly(false); setHighlight('');
     setZipDialog(null); setCoinContext(null);
     applyActionContext(null); setContextLoading(true); setActionError(''); setNeedsReload(false); setRetryAfter(0);
     const applyActions = (result: TopicActionContext) => {
@@ -169,6 +201,8 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
     };
     loadPost(path, controller.signal).then(async (result) => {
       if (controller.signal.aborted) return;
+      loadedFor.current = user?.profileUrl;
+      lastDiscussionPage.current = path;
       setPost(result); setCoinContext(result.coinContext || null);
       try { applyActions(result.actionContext || await loadTopicActionContext(path, controller.signal)); }
       catch (reason) { if (!controller.signal.aborted) setActionError(reason instanceof Error ? reason.message : '互动状态暂未加载。'); }
@@ -181,7 +215,7 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
 
   useEffect(() => {
     const body = readingRef.current;
-    const eligible = active && !loading && post?.status === 'ready' && !post.gate && Boolean(post.readingTopicId) && !menuOpen && !panel && !leave && !coinModal && !zipDialog;
+    const eligible = active && !bodyCollapsed && !loading && post?.status === 'ready' && !post.gate && Boolean(post.readingTopicId) && !menuOpen && !panel && !leave && !coinModal && !zipDialog;
     const publish = (visible: boolean) => window.dispatchEvent(new CustomEvent('openorigin:reading', { detail: { topicId: eligible ? post?.readingTopicId : null, visible: eligible && visible } }));
     if (!eligible || !body) { publish(false); return; }
     if (typeof IntersectionObserver !== 'undefined') {
@@ -193,7 +227,7 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
     measure(); contentRef.current?.addEventListener('scroll', measure, { passive: true }); window.addEventListener('resize', measure);
     const viewport = contentRef.current;
     return () => { viewport?.removeEventListener('scroll', measure); window.removeEventListener('resize', measure); publish(false); };
-  }, [active, loading, post, menuOpen, panel, leave, coinModal, zipDialog]);
+  }, [active, loading, post?.status, post?.gate, post?.readingTopicId, post?.html, bodyCollapsed, menuOpen, panel, leave, coinModal, zipDialog]);
 
   // Android also resumes after sharing or picking a file. Preserve the reading
   // position and paged replies, but recheck gates and pending payment dialogs.
@@ -216,10 +250,19 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
       if (name === 'post-comments' && repliesRef.current) { repliesRef.current.scrollIntoView({ block: 'start' }); appliedReplyAnchor.current = name; pendingReplyAnchor.current = ''; return; }
       const anchor = Array.from(contentRef.current?.querySelectorAll('[data-reply-anchor], [data-reader-anchor]') || []).find((node) => node.getAttribute('data-reply-anchor') === name || node.getAttribute('data-reader-anchor') === name);
       anchor?.scrollIntoView({ block: 'start' });
-      if (anchor) { appliedReplyAnchor.current = name; pendingReplyAnchor.current = ''; }
+      if (anchor) {
+        if (anchor.hasAttribute('data-reply-anchor')) setHighlight(name);
+        appliedReplyAnchor.current = name; pendingReplyAnchor.current = '';
+      }
     });
     return () => cancelAnimationFrame(frame);
   }, [post, loading, path]);
+
+  useEffect(() => {
+    if (!highlight) return;
+    const timer = window.setTimeout(() => setHighlight(''), 2400);
+    return () => clearTimeout(timer);
+  }, [highlight]);
 
   useEffect(() => {
     if (!toast) return;
@@ -241,6 +284,10 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
 
   async function richClick(event: MouseEvent<HTMLElement>) {
     const target = event.target as Element;
+    if (target.closest('img')) {
+      const gallery = readerGallery(event.currentTarget, target);
+      if (gallery) { event.preventDefault(); setMenuOpen(gallery); return; }
+    }
     const copy = target.closest('[data-reader-copy]');
     if (copy) {
       event.preventDefault();
@@ -260,6 +307,11 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
     event.preventDefault();
     const url = new URL(raw, FORUM_ORIGIN);
     if (url.origin === FORUM_ORIGIN) {
+      if (url.pathname === '/msg' && url.searchParams.get('id') === post?.id && /^#(?:reply|hui)-[1-9]\d*$/.test(url.hash)) {
+        const id = url.hash.slice(1);
+        const row = repliesRef.current?.querySelector<HTMLElement>('[data-reply-anchor="' + id + '"]');
+        if (row) { row.scrollIntoView({ block: 'start' }); setHighlight(id); return; }
+      }
       if (url.pathname === '/login') onLogin();
       else if (!openZip(url.pathname + url.search)) {
         if (url.pathname === '/attachment' && url.searchParams.get('dl') === '1') downloadForumFile(url.pathname + url.search);
@@ -282,8 +334,46 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
     return true;
   }
 
+  const discussionActive = active && online && !loading && post?.status === 'ready' && !post.gate &&
+    !menuOpen && !coinModal && !zipDialog && !leave && !discardImages &&
+    !actionBusy && !imageBusy && !coinBusy && !zipBusy;
+  useEffect(() => {
+    if (!discussionActive && moreController.current) {
+      moreController.current.abort();
+      moreController.current = null;
+      setLoadingMore(false);
+    }
+  }, [discussionActive]);
+
+  function applyDiscussion(next: ReaderPost, quiet: boolean) {
+    if (!post || next.id !== post.id || next.status !== 'ready' || next.gate) return;
+    const keys = new Set(post.replies.map(reply => reply.id));
+    const additions = next.replies.filter(reply => {
+      if (keys.has(reply.id)) return false;
+      keys.add(reply.id);
+      return true;
+    });
+    if (quiet && !additions.length && next.nextRepliesUrl === post.nextRepliesUrl && next.repliesNotice === post.repliesNotice) return;
+    const currentActions = actionContextRef.current;
+    if (additions.length && user && currentActions?.actions.reply.enabled) {
+      try {
+        if (!next.actionContext) throw new CommunityActionError('讨论权限暂未能核对。未发表输入仍保留，请刷新后重新选择回复对象。', { code: 'context_expired', requiresReload: true });
+        applyActionContext(mergeTopicReplyTargets(currentActions, next.actionContext));
+      } catch (reason) {
+        setNeedsReload(true); setActionError(reason instanceof Error ? reason.message : '讨论权限已变化，请刷新核对。未发表输入仍保留。');
+      }
+    }
+    // Preserve the post, already rendered rows, composer and original action
+    // fields. A silent read may itself reveal the start of a new page.
+    setPost(previous => previous && previous.id === next.id ? {
+      ...previous, replies: [...previous.replies, ...additions],
+      repliesNotice: next.repliesNotice, commentsNeedLogin: next.commentsNeedLogin,
+      nextRepliesUrl: next.nextRepliesUrl,
+    } : previous);
+  }
+
   async function moreReplies() {
-    if (loading || !post?.nextRepliesUrl || moreController.current) return;
+    if (!discussionActive || !post?.nextRepliesUrl || moreController.current || busyRef.current) return;
     const controller = new AbortController();
     const currentGeneration = generation.current;
     moreController.current = controller;
@@ -292,28 +382,26 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
       const next = await loadPost(post.nextRepliesUrl, controller.signal);
       if (controller.signal.aborted || generation.current !== currentGeneration) return;
       if (next.status === 'guest' || next.commentsNeedLogin) { setRepliesError('登录状态已失效，请登录后继续加载讨论。'); setRepliesNeedLogin(true); return; }
-      if (next.status !== 'ready') { setRepliesError('更多讨论暂未能读取，请重试。'); return; }
-      const currentActions = actionContextRef.current;
-      if (user && currentActions?.actions.reply.enabled) {
-        try {
-          if (!next.actionContext) throw new CommunityActionError('讨论权限暂未能核对。未发表输入仍保留，请刷新后重新选择回复对象。', { code: 'context_expired', requiresReload: true });
-          applyActionContext(mergeTopicReplyTargets(currentActions, next.actionContext));
-        } catch (reason) {
-          setNeedsReload(true); setActionError(reason instanceof Error ? reason.message : '讨论权限已变化，请刷新核对。未发表输入仍保留。');
-        }
-      }
-      setPost((previous) => {
-        if (!previous) return previous;
-        const keys = new Set(previous.replies.map((reply) => reply.id));
-        const additions = next.replies.filter((reply) => { if (keys.has(reply.id)) return false; keys.add(reply.id); return true; });
-        return { ...previous, replies: [...previous.replies, ...additions], nextRepliesUrl: next.nextRepliesUrl };
-      });
+      if (next.status !== 'ready' || next.gate || next.id !== post.id) { setRepliesError('更多讨论暂未能读取，请重试。'); return; }
+      lastDiscussionPage.current = post.nextRepliesUrl;
+      applyDiscussion(next, false);
     } catch (reason) {
       if (!controller.signal.aborted && generation.current === currentGeneration) setRepliesError(reason instanceof Error ? reason.message : '讨论加载失败，请稍后重试。');
     } finally {
       if (moreController.current === controller) { moreController.current = null; if (!controller.signal.aborted) setLoadingMore(false); }
     }
   }
+
+  const liveDiscussion = discussionActive && !post?.nextRepliesUrl && !loadingMore && !repliesError && !needsReload;
+  useQuietRefresh(liveDiscussion ? JSON.stringify([path, user?.profileUrl, revision]) : null, 15_000, async signal => {
+    const root = contentRef.current;
+    const nearEnd = () => root && root.scrollHeight - root.clientHeight - root.scrollTop <= 480;
+    if (!post || !nearEnd() || moreController.current || busyRef.current) return;
+    const next = await loadPost(lastDiscussionPage.current, signal);
+    if (signal.aborted || busyRef.current || moreController.current || !nearEnd()) return;
+    if (next.status !== 'ready' || next.id !== post.id || next.gate || (user && next.commentsNeedLogin)) return;
+    applyDiscussion(next, true);
+  });
 
   function canAct(action: TopicAction) {
     if (loading) return false;
@@ -419,28 +507,69 @@ export default function PostReader({ path, user, active = true, onBack, onLogin 
   const interactionsDisabled = loading || Boolean(actionBusy) || imageBusy || coinBusy || zipBusy || retryAfter > 0 || (Boolean(user) && contextLoading);
   const selectedTarget = actionContext?.actions.reply.targets.find((target) => target.key === replyTarget);
   const rating = actionContext?.actions.rate;
+  const topicPath = post?.status === 'ready' ? '/msg?id=' + post.id : path;
+  const canFilter = post?.replies.some(reply => reply.isAuthor) && post.replies.some(reply => !reply.isAuthor);
+  const filtering = authorOnly && canFilter;
 
   return <section className="oo-reader" aria-label={t("帖子阅读页")}>
-    <header className="oo-reader-toolbar"><button type="button" aria-label={t("返回")} disabled={Boolean(actionBusy) || imageBusy} onClick={requestBack}><ArrowLeft size={23} /></button><span>{t("帖子详情")}</span>{refreshing && <LoaderCircle size={17} className="oo-spin" role="status" aria-label={t("正在刷新")} />}<button type="button" aria-label={t("分享帖子")} onClick={() => shareForumPage(post?.title || 'openorigin 帖子', path)}><Share2 size={21} /></button><button type="button" aria-label={t("更多帖子操作")} aria-expanded={menuOpen} onClick={() => setMenuOpen((value) => !value)}><MoreVertical size={22} /></button></header>
-    {menuOpen && <><button type="button" className="oo-reader-menu-scrim" aria-label={t("关闭更多操作")} onClick={() => setMenuOpen(false)} /><div className="oo-reader-menu"><button type="button" disabled={loading || Boolean(actionBusy) || imageBusy} onClick={() => { setMenuOpen(false); reloadReader(); }}><RefreshCw size={18} />{t("刷新帖子")}</button><button type="button" onClick={() => { setMenuOpen(false); openAppPage(path); }}><FileText size={18} />{t("更多帖子操作")}</button></div></>}
+    <header className="oo-reader-toolbar"><button type="button" aria-label={t("返回")} disabled={Boolean(actionBusy) || imageBusy} onClick={requestBack}><ArrowLeft size={23} /></button><span>{t("帖子详情")}</span>{refreshing && <LoaderCircle size={17} className="oo-spin" role="status" aria-label={t("正在刷新")} />}<button type="button" aria-label={t("分享帖子")} onClick={() => shareForumPage(post?.title || 'openorigin 帖子', topicPath)}><Share2 size={21} /></button><button type="button" aria-label={t("更多帖子操作")} aria-expanded={menuOpen === true} onClick={() => setMenuOpen((value) => !value)}><MoreVertical size={22} /></button></header>
+    {menuOpen === true && <>
+      <button type="button" className="oo-reader-menu-scrim" aria-label={t("关闭更多操作")} onClick={() => setMenuOpen(false)} />
+      <div className="oo-reader-menu">
+        <button type="button" disabled={loading || Boolean(actionBusy) || imageBusy} onClick={() => { setMenuOpen(false); reloadReader(); }}><RefreshCw size={18} />{t("刷新帖子")}</button>
+        {post?.status === 'ready' && <>
+          <button type="button" onClick={() => { setMenuOpen(false); void copyText(forumUrl(topicPath)); }}><Link2 size={18}/>{t('复制帖子链接')}</button>
+          <button type="button" onClick={() => { setMenuOpen(false); contentRef.current?.scrollTo({ top: 0 }); }}><ArrowUp size={18}/>{t('回到顶部')}</button>
+        </>}
+        <button type="button" onClick={() => { setMenuOpen(false); openAppPage(path); }}><FileText size={18} />{t("更多帖子操作")}</button>
+      </div>
+    </>}
+    {typeof menuOpen !== 'boolean' && post && ('images' in menuOpen
+      ? <ImageViewer gallery={menuOpen} close={() => setMenuOpen(false)} />
+      : <ReplyShareSheet reply={menuOpen} title={post.title} close={() => setMenuOpen(false)} />)}
 
     <div ref={contentRef} className="oo-reader-scroll" aria-busy={loading} onClickCapture={event => {
       if (refreshing) { event.preventDefault(); event.stopPropagation(); }
     }}>
       {error && <div className="oo-reader-error" role="alert"><CircleAlert size={18} /><span>{error}</span><button type="button" disabled={Boolean(actionBusy) || imageBusy} onClick={reloadReader}>{t("重试")}</button></div>}
       {loading && !refreshing ? <div className="oo-reader-loading" role="status" aria-label={t("正在加载帖子")}><div className="oo-reader-skeleton-author"><span /><div><i /><i /></div></div><div className="oo-reader-skeleton-title" />{[0, 1, 2, 3, 4, 5].map((line) => <div className="oo-reader-skeleton-line" key={line} />)}</div> : post?.status === 'guest' ? <div className="oo-reader-state"><LogIn size={36} strokeWidth={1.5} /><h1>{t("登录后继续阅读")}</h1><p>{t("此内容需要使用社区账号查看。")}</p><Button rounded inline onClick={onLogin}>{t("登录账号")}<ArrowRight size={17} /></Button></div> : post?.status === 'ready' ? <>
-        <article className="oo-reader-post"><div className="oo-reader-author-row"><ReaderAvatar name={post.author} src={post.avatar} onClick={post.authorUrl ? () => openForumPage(post.authorUrl!) : undefined} /><div><button type="button" className="oo-reader-author-name" disabled={!post.authorUrl} onClick={post.authorUrl ? () => openForumPage(post.authorUrl!) : undefined}>{post.author || 'openorigin'}</button><p>{post.published}{post.views && <><span> · </span>{post.views}</>}</p></div>{post.authorLevel && <span className="oo-reader-author-level">{post.authorLevel}</span>}</div>
+        <article className="oo-reader-post"><div className="oo-reader-author-row"><ReaderAvatar name={post.author} src={post.avatar} onClick={post.authorUrl ? () => openForumPage(post.authorUrl!) : undefined} /><div><button type="button" className="oo-reader-author-name" disabled={!post.authorUrl} onClick={post.authorUrl ? () => openForumPage(post.authorUrl!) : undefined}>{post.author || 'openorigin'}</button><p>{post.published}{post.views && <><span> · </span>{post.views}</>}</p></div>{post.authorLevel && <span className="oo-reader-author-level">{post.authorLevel}</span>}{post.followers && <button type="button" className="oo-reader-followers" onClick={() => openForumPage(post.followers!.href)}>{post.followers.name}<ChevronRight size={14}/></button>}</div>
           <h1>{post.title}</h1>
           {(post.category || post.tags.length > 0) && <div className="oo-reader-tags">{post.category && <button type="button" onClick={post.categoryUrl ? () => openForumPage(post.categoryUrl!) : undefined}>{post.category}<ChevronRight size={12} /></button>}{post.tags.map((tag) => <button type="button" key={tag.href} onClick={() => openForumPage(tag.href)}>#{tag.name}</button>)}</div>}
           {post.summary && <p className="oo-reader-summary">{post.summary}</p>}
-          {post.html && <div ref={readingRef} className="oo-reader-body" onClick={richClick} dangerouslySetInnerHTML={{ __html: post.html }} />}
+          {post.html && !post.gate && <ReadingTools bodyRef={readingRef} html={post.html} collapsed={bodyCollapsed}
+            onCollapse={setBodyCollapsed} onDiscuss={() => repliesRef.current?.scrollIntoView({ block: 'start' })} />}
+          {post.html && <div ref={readingRef} hidden={bodyCollapsed} className="oo-reader-body" onClick={richClick} dangerouslySetInnerHTML={{ __html: post.html }} />}
           {post.bodyOmitted && <div className="oo-reader-discussion-notice"><p>{post.bodyOmitted.notice}</p><button type="button" onClick={() => openForumPage(post.bodyOmitted!.href)}>{t("查看主楼正文")}<ArrowRight size={15} /></button></div>}
           {coinContext && <CoinPanel key={path} context={coinContext} active={active && !zipDialog} onLogin={onLogin} onRefresh={reloadReader} onUpdate={setCoinContext} onWallet={() => openForumPage('/account?view=wallet')} onModalChange={setCoinModal} onBusyChange={setCoinBusy} />}
           {post.gate && <div className="oo-reader-gate"><LockKeyhole size={30} strokeWidth={1.5} /><h2>{post.gate.title}</h2><p>{post.gate.detail}</p>{post.gate.loginRequired && !user ? <Button rounded inline onClick={onLogin}>{t("登录账号")}</Button> : <Button rounded inline tonal onClick={() => openAppPage(path)}>{t("查看权限说明")}</Button>}</div>}
           {post.attachments.length > 0 && <section className="oo-reader-attachments" aria-label={t("帖子附件")}><h2>{t("附件")}</h2>{post.attachments.map((attachment) => <button className="oo-reader-attachment" disabled={loading} key={attachment.id} type="button" onClick={() => { const url = new URL(attachment.href, FORUM_ORIGIN); if (url.pathname === '/login') onLogin(); else if (!openZip(attachment.href)) { if (url.pathname === '/attachment' && url.searchParams.get('dl') === '1') downloadForumFile(attachment.href, attachment.name); else openAppPage(attachment.href); } }}><span className="oo-reader-file-icon"><FileText size={25} /></span><span><strong>{attachment.name}</strong>{attachment.detail && <small>{attachment.detail}</small>}{attachment.requiredLevel && !attachment.detail && <small>{attachment.requiredLevel}</small>}</span><Download size={20} /></button>)}</section>}
         </article>
 
-        <section className="oo-reader-replies" ref={repliesRef} aria-label={t("帖子讨论")}><header><h2>{t("讨论")}</h2></header>{post.replies.map((reply) => <ReplyRow key={reply.id} reply={reply} onRichClick={richClick} onReply={() => beginReply(reply)} />)}{post.repliesNotice && <div className="oo-reader-discussion-notice"><p>{post.repliesNotice}</p>{post.commentsNeedLogin && !user && <Button rounded tonal inline onClick={onLogin}>{t("登录后参与讨论")}</Button>}</div>}{post.replies.length === 0 && !post.repliesNotice && <div className="oo-reader-discussion-notice"><p>{post.gate ? t("讨论与正文使用相同的访问权限。") : t("还没有讨论，写下第一条回复吧。")}</p>{!post.gate && <button type="button" onClick={() => beginReply()}>{t("参与讨论")}<ArrowRight size={15} /></button>}</div>}{repliesError && <div className="oo-reader-error" role="alert"><CircleAlert size={18} /><span>{repliesError}</span>{repliesNeedLogin && <button type="button" onClick={onLogin}>{t("登录后继续加载")}</button>}</div>}{post.nextRepliesUrl && <Button rounded tonal onClick={moreReplies} disabled={loading || loadingMore} className="oo-reader-more-replies">{loadingMore ? <LoaderCircle size={16} className="oo-spin" /> : <ArrowDown size={16} />}{loadingMore ? t("正在加载") : repliesError ? t("重试加载讨论") : t("更多讨论")}</Button>}</section>
+        <section className="oo-reader-replies" ref={repliesRef} aria-label={t("帖子讨论")}>
+          <header><h2>{t("讨论")}</h2>
+            {canFilter && <button className="oo-reply-filter" type="button" aria-pressed={authorOnly} onClick={() => setAuthorOnly(value => !value)}>
+              <UserRound size={15}/>{t(authorOnly ? '全部讨论' : '只看楼主')}
+            </button>}
+          </header>
+          {filtering && post.nextRepliesUrl && <p className="oo-reply-limit">{t('仅筛选已加载的讨论')}</p>}
+          {post.replies.map(reply => (!filtering || reply.isAuthor) &&
+            <ReplyRow key={reply.id} reply={reply} highlighted={highlight === reply.id} onRichClick={richClick}
+              onShare={() => setMenuOpen(reply)} onReply={() => beginReply(reply)} />)}
+          {post.repliesNotice && <div className="oo-reader-discussion-notice"><p>{post.repliesNotice}</p>
+            {post.commentsNeedLogin && !user && <Button rounded tonal inline onClick={onLogin}>{t("登录后参与讨论")}</Button>}
+          </div>}
+          {post.replies.length === 0 && !post.repliesNotice && !post.nextRepliesUrl && <div className="oo-reader-discussion-notice">
+            <p>{post.gate ? t("讨论与正文使用相同的访问权限。") : t("还没有讨论，写下第一条回复吧。")}</p>
+            {!post.gate && <button type="button" onClick={() => beginReply()}>{t("参与讨论")}<ArrowRight size={15} /></button>}
+          </div>}
+          {repliesError ? <div className="oo-reader-error" role="alert">
+            <CircleAlert size={18} /><span>{repliesError}</span>
+            {repliesNeedLogin ? <button type="button" onClick={onLogin}>{t("登录后继续加载")}</button>
+              : <button type="button" disabled={!discussionActive || loadingMore} onClick={moreReplies}>{t("重试")}</button>}
+          </div> : post.nextRepliesUrl && !post.commentsNeedLogin && !post.gate &&
+            <FeedTail rootRef={contentRef} nextUrl={post.nextRepliesUrl} enabled={discussionActive && !filtering} loading={loadingMore} onLoad={moreReplies} />}
+        </section>
       </> : !loading && <div className="oo-reader-state"><FileText size={35} strokeWidth={1.5} /><h1>{error ? t("帖子暂未加载") : t("在应用内继续阅读")}</h1><p>{t("可以重新读取帖子内容与当前账号可用的操作。")}</p><Button rounded tonal onClick={() => openAppPage(path)}>{t("更多帖子操作")}<ArrowRight size={17} /></Button></div>}
     </div>
 

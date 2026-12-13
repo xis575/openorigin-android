@@ -68,6 +68,45 @@ async function enterDraft(value: string) {
   });
 }
 
+describe('手机端格式工具', () => {
+  it('按选区分段、缩进和撤销，不发送请求', async () => {
+    fetchMock.mockResolvedValueOnce(html());
+    await mount();
+    const body = host.querySelector<HTMLTextAreaElement>('textarea[name=content]')!;
+    body.setSelectionRange(3, 5);
+    await click('分段');
+    expect(body.value).toBe('服务器\n\n草稿');
+    body.setSelectionRange(5, 7);
+    await click('缩进两格');
+    expect(body.value).toBe('服务器\n\n\u3000\u3000草稿');
+    await click('撤销');
+    expect(body.value).toBe('服务器\n\n草稿');
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('在链接内打开工具，回填并替换整个链接；继续编辑正文后关闭旧面板', async () => {
+    fetchMock.mockResolvedValueOnce(html());
+    await mount();
+    const body = host.querySelector<HTMLTextAreaElement>('textarea[name=content]')!;
+    await enterDraft('参见[资料](https://example.test/a)。');
+    body.setSelectionRange(4, 4);
+    await click('链接');
+    const input = host.querySelector<HTMLInputElement>('.oo-editor-format-options input[type=url]')!;
+    expect(input.value).toBe('https://example.test/a');
+    expect(host.querySelector<HTMLInputElement>('.oo-editor-format-options input:not([type])')!.value).toBe('资料');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'https://example.test/b');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click('更新链接');
+    expect(body.value).toBe('参见[资料](https://example.test/b)。');
+    await click('链接');
+    await enterDraft('正文已修改');
+    expect(host.querySelector('.oo-editor-format-options')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+});
+
 describe('编辑器返回：读取可取消，提交和未保存输入仍受保护', () => {
   it.each(['toolbar', 'android'] as const)('%s：初次读取未完成时一次返回即可离开并取消请求，迟到响应不再更新页面', async method => {
     const pending = deferred<Response>();
@@ -315,5 +354,55 @@ describe('移动发帖选项使用论坛原始控件', () => {
     await back('android');
     expect(host.querySelector('[role="dialog"]')).not.toBeNull();
     expect(fetchMock.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true);
+  });
+});
+
+describe('对照编辑与格式面板', () => {
+  it('调整字色可以撤销；对照、预览共用同一结果，编辑时不自动请求', async () => {
+    fetchMock.mockResolvedValueOnce(html())
+      .mockResolvedValueOnce(json({ html: '<span class="o-text-red">服务端红字</span>' }))
+      .mockResolvedValueOnce(json({ html: '<p>第二次预览</p>' }));
+    await mount();
+    const body = host.querySelector<HTMLTextAreaElement>('.oo-editor-body')!;
+    body.setSelectionRange(0, 3);
+    await click('字色与字号');
+    await click('字色：红色');
+    expect(body.value).toBe('[color=red]服务器[/color]草稿');
+    await click('撤销');
+    expect(body.value).toBe('服务器草稿');
+    await click('重做');
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await click('对照');
+    expect(host.querySelector('.oo-editor-compare .oo-editor-body')).toBe(body);
+    expect(host.querySelector('.oo-editor-preview .o-text-red')?.textContent).toBe('服务端红字');
+    await click('预览');
+    expect(body.hidden).toBe(true);
+    await click('对照');
+    expect(body.hidden).toBe(false);
+    await enterDraft('更新但不自动发送');
+    expect(host.textContent).toContain('更新预览');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await click('对照');
+    expect(host.querySelector('.oo-editor-preview')?.textContent).toBe('第二次预览');
+    expect(body.value).toBe('更新但不自动发送');
+    expect(fetchMock.mock.calls.slice(1).map(([, opts]) => (opts?.body as FormData).get('action'))).toEqual(['preview', 'preview']);
+  });
+
+  it('空选区和预览失败都不丢正文，系统返回优先关闭样式面板', async () => {
+    fetchMock.mockResolvedValueOnce(html()).mockRejectedValueOnce(new Error('offline'));
+    const props = await mount();
+    await enterDraft('保留这段正文');
+    const body = host.querySelector<HTMLTextAreaElement>('.oo-editor-body')!;
+    body.setSelectionRange(0, 0);
+    await click('字色与字号');
+    await click('字号：大号');
+    expect(host.querySelector('.oo-style-panel [role=alert]')?.textContent).toContain('选中');
+    await back('android');
+    expect(host.querySelector('.oo-style-panel')).toBeNull();
+    expect(props.onBack).not.toHaveBeenCalled();
+    await click('对照');
+    expect(body.hidden).toBe(false);
+    expect(body.value).toBe('保留这段正文');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

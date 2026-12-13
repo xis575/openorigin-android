@@ -1,0 +1,85 @@
+.oo-rank-tabs, .oo-event-overview {
+  margin: 6px 0 12px; padding: 13px; background: var(--oo-surface); border-radius: 18px;
+}
+.oo-forum-group > .oo-rank-tabs { padding: 0; margin-bottom: 0; }
+.oo-rank-tabs > [role=tablist] {
+  display: flex; align-items: stretch; gap: 4px; padding: 4px;
+  background: var(--oo-surface-high); border-radius: 16px;
+}
+.oo-rank-tabs [role=tab] {
+  flex: 1; min-width: 0; min-height: 44px; padding: 6px; border: 0; border-radius: 12px;
+  color: var(--oo-secondary); font-size: 13px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere;
+}
+.oo-rank-tabs [role=tab][aria-selected=true] { background: var(--oo-surface); color: var(--oo-primary-strong); box-shadow: 0 2px 6px #0001; }
+.oo-rank-tabs [role=tab]:disabled { opacity: .55; }
+.oo-rank-tabs [role=tabpanel] > .oo-forum-text { margin: 15px 6px 4px; font-size: 12px; color: var(--oo-secondary); }
+.oo-rank-tabs [role=tabpanel] .oo-forum-list { margin: 0; grid-template-columns: minmax(0,1fr); }
+.oo-rank-entry + .oo-rank-entry { border-top: 1px solid var(--oo-outline); }
+.oo-rank-entry > button, .oo-event-entry > button {
+  display: flex; align-items: center; width: 100%; padding: 8px 4px; gap: 9px; min-height: 48px;
+  text-align: start; border: none; background: transparent; border-radius: 13px; color: var(--oo-text);
+  overflow-wrap: anywhere; line-height: 1.5;
+}
+.oo-rank-entry > button { min-height: 68px; padding-block: 13px; }
+.oo-rank-entry > button > svg, .oo-event-entry button > svg { color: var(--oo-secondary); flex: none; }
+.oo-rank-position {
+  flex: none; display: inline-grid; place-items: center; border-radius: 9px; padding: 2px 5px;
+  min-width: 26px; min-height: 26px; max-width: 26%; background: var(--oo-surface-high); color: var(--oo-secondary);
+  font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.oo-rank-position[data-place="1"] { background: #ffe1a1; color: #754600; }
+.oo-rank-position[data-place="2"] { background: #dce6f2; color: #374965; }
+.oo-rank-position[data-place="3"] { background: #ffd9bf; color: #823d18; }
+.oo-rank-copy, .oo-event-post > strong { min-width: 0; flex: 1; font-size: 15px; }
+.oo-rank-copy > strong, .oo-event-post > strong { font-weight: 620; }
+.oo-rank-entry .is-read strong, .oo-event-post.is-read strong { color: var(--oo-secondary); }
+.oo-rank-copy > span { display: flex; align-items: center; margin-top: 4px; gap: 6px; color: var(--oo-secondary); font-size: 12px; }
+.oo-rank-copy .oo-forum-avatar { width: 20px; height: 20px; }
+.oo-rank-copy .oo-forum-avatar svg { width: 15px; height: 15px; }
+.oo-rank-score { flex: none; max-width: 28%; color: var(--oo-primary-strong); font-size: 15px; font-variant-numeric: tabular-nums; }
+
+.oo-event-overview { padding: 16px; overflow-wrap: anywhere; }
+.oo-event-overview > header, .oo-event-overview > div {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 7px; color: var(--oo-secondary); font-size: 13px; margin-bottom: 8px;
+}
+.oo-event-overview > header > strong {
+  padding: 5px 9px; color: var(--oo-primary-strong); background: var(--oo-primary-soft); border-radius: 9px;
+}
+.oo-event-overview > .oo-forum-heading { margin: 12px 0 5px; font-size: 20px; line-height: 1.45; }
+.oo-event-overview > .oo-forum-text { color: var(--oo-secondary); line-height: 1.65; }
+.oo-event-overview > .oo-forum-link { min-height: 48px; background: var(--oo-primary); color: white; border: 0; border-radius: 15px; font-weight: 600; }
+.oo-event-overview > .oo-forum-link > .oo-hub-icon { flex: none; background: #ffffff25; color: inherit; }
+.oo-event-overview .oo-forum-details { margin-bottom: 0; border-radius: 14px; }
+.oo-event-overview .oo-forum-details > summary { min-height: 48px; font-size: 14px; font-weight: 600; }
+.oo-forum-navigation.is-event-scope > div, .oo-forum-navigation.is-event-sorts > div { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.oo-forum-navigation.is-event-scope > div > * { flex-direction: column; align-items: start; gap: 4px; padding: 12px; font-size: 12px; line-height: 1.45; text-align: start; }
+.oo-forum-navigation.is-event-scope > div > :only-child { grid-column: 1 / -1; }
+.oo-forum-navigation.is-event-scope strong { font-size: 14px; }
+.oo-forum-navigation.is-event-sorts > div > * { min-height: 46px; border-radius: 15px; font-weight: 600; }
+.oo-event-entry { padding: 10px 0; min-width: 0; overflow-wrap: anywhere; }
+.oo-event-entry + .oo-event-entry { border-top: 1px solid var(--oo-outline); }
+.oo-event-entry > header {
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: center; min-height: 38px; padding: 8px 11px;
+  background: var(--oo-primary-soft); color: var(--oo-primary-strong); border-radius: 12px; font-size: 13px;
+}
+.oo-event-entry > header > span { margin-inline-start: auto; font-weight: 600; }
+.oo-event-entry > p { margin: 0 4px 9px; color: var(--oo-secondary); font-size: 13px; line-height: 1.6; }
+.oo-event-entry > .oo-event-author { width: fit-content; max-width: 100%; color: var(--oo-primary-strong); font-size: 13px; }
+.oo-event-entry .oo-forum-avatar { width: 26px; height: 26px; }
+.oo-event-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 0 4px; font-size: 12px; color: var(--oo-secondary); }
+.oo-event-metrics > span { display: inline-flex; align-items: center; gap: 4px; }
+.oo-event-metrics svg { flex: none; }
+.oo-event-entry > .oo-forum-text { margin: 0; color: var(--oo-secondary); font-size: 12px; }
+.oo-event-entry button:active, .oo-rank-entry button:active { background: var(--oo-primary-soft); }
+@media (min-width: 420px) {
+  .oo-forum-navigation.is-event-sorts > div { grid-template-columns: repeat(auto-fit,minmax(84px,1fr)); }
+  .oo-forum-navigation.is-event-sorts > div > * { padding-inline: 6px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .oo-rank-tabs [role=tabpanel], .oo-event-overview details[open] > div { animation: oo-board-enter .17s cubic-bezier(.2,0,0,1); }
+  .oo-rank-tabs button, .oo-event-entry button, .oo-forum-navigation.is-event-sorts button, .oo-forum-navigation.is-event-scope button, .oo-event-overview summary > svg {
+    transition: transform .14s ease-out, background-color .14s ease-out, color .14s ease-out;
+  }
+  .oo-rank-tabs button:active, .oo-event-entry button:active, .oo-forum-navigation.is-event-sorts button:active, .oo-forum-navigation.is-event-scope button:active { transform: scale(.98); }
+}
+@keyframes oo-board-enter { from { opacity: .6; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }

@@ -119,6 +119,10 @@ describe('AI新闻页面流程', () => {
   it('译文原文切换无需请求；正文外链走已有链接交互，讨论与分享有真实目标', async () => {
     fetcher.mockResolvedValue(response(newsArticle())); await mount({ path: '/ai-news?id=fixture-1' });
     expect(host.textContent).toContain('合成译文正文'); const count = fetcher.mock.calls.length;
+    await act(async () => button('收起正文').click());
+    expect(host.querySelector<HTMLElement>('.oo-ai-news-body')?.hidden).toBe(true);
+    await act(async () => button('展开正文').click());
+    expect(host.querySelector<HTMLElement>('.oo-ai-news-body')?.hidden).toBe(false);
     await act(async () => button('登录后参与讨论').click()); expect(onLogin).toHaveBeenCalledExactlyOnceWith();
     await act(async () => button('查看原文').click()); expect(host.textContent).toContain('Original fixture body'); expect(fetcher).toHaveBeenCalledTimes(count);
     await act(async () => button('查看译文').click());

@@ -13,6 +13,7 @@ vi.mock('../lib/messages', async importOriginal => ({ ...await importOriginal<ty
 const path = '/notice?view=letters&conversation_ref=test-only';
 const user = { name: '模拟账号', profileUrl: '/user?identity=test-only' };
 let host: HTMLDivElement;
+let rootRef: { current: HTMLDivElement };
 let root: Root;
 let fetchMock = vi.fn();
 let cleanup: Array<() => void> = [];
@@ -51,7 +52,7 @@ beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.load.mockResolvedValue(context());
   mocks.inbox.mockResolvedValue({ status: 'ready', kind: 'letters', items: [] });
-  host = document.createElement('div'); document.body.append(host); root = createRoot(host); cleanup = [];
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host); rootRef = { current: host }; cleanup = [];
 });
 afterEach(async () => {
   for (const callback of cleanup) callback();
@@ -206,7 +207,7 @@ describe('发私信入口', () => {
     const events: CustomEvent[] = [];
     const listener = (event: Event) => { events.push(event as CustomEvent); event.preventDefault(); };
     window.addEventListener('openorigin:navigate', listener); cleanup.push(() => window.removeEventListener('openorigin:navigate', listener));
-    await act(async () => root.render(createElement(MessageCenter, { user, onLogin: vi.fn(), initialKind: 'letters' })));
+    await act(async () => root.render(createElement(MessageCenter, { rootRef, user, onLogin: vi.fn(), initialKind: 'letters' })));
     await click('发私信');
     expect(events).toHaveLength(1);
     expect(events[0].detail).toEqual({ path: 'https://openorigin.link/notice?view=letters', mode: 'page' });
@@ -214,22 +215,37 @@ describe('发私信入口', () => {
 
   it('调用者提供会话回调时保留该会话表单入口', async () => {
     const onOpenThread = vi.fn();
-    await act(async () => root.render(createElement(MessageCenter, { user, onLogin: vi.fn(), initialKind: 'letters', onOpenThread })));
+    await act(async () => root.render(createElement(MessageCenter, { rootRef, user, onLogin: vi.fn(), initialKind: 'letters', onOpenThread })));
     await click('发私信');
     expect(onOpenThread).toHaveBeenCalledExactlyOnceWith('/notice?view=letters');
   });
 });
 
 describe('消息列表请求隔离与分页重试', () => {
-  const mount = async (profile = user, refreshRevision = 0) => {
-    await act(async () => root.render(createElement(MessageCenter, { user: profile, onLogin: vi.fn(), refreshRevision })));
+  let enter: () => void;
+  beforeEach(() => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void, options: IntersectionObserverInit) {
+        expect(options.root).toBe(host);
+        enter = () => callback([{ isIntersecting: true }]);
+      }
+      observe(target: Element) { expect(target).toBe(host.querySelector('.oo-feed-tail')); }
+      disconnect() {}
+    });
+  });
+  const nextPage = () => act(async () => {
+    expect(host.querySelector('.oo-feed-tail')).not.toBeNull();
+    enter();
+  });
+  const mount = async (profile = user, refreshRevision = 0, active = true) => {
+    await act(async () => root.render(createElement(MessageCenter, { rootRef, active, user: profile, onLogin: vi.fn(), refreshRevision })));
   };
   const page = (title: string, nextUrl?: string, id = title) => ({
     kind: 'notifications', status: 'ready', sourcePath: '/notice', nextUrl,
     items: [{ id, title, body: '', href: '/msg?id=42', unread: false }],
   });
 
-  it('首屏失败时重试首页，恢复后快速连点加载更多只请求一次', async () => {
+  it('首屏失败时重试首页，恢复后页尾连续触发只请求一次', async () => {
     mocks.inbox.mockRejectedValueOnce(new Error('暂时离线'))
       .mockResolvedValueOnce(page('首屏通知', '/notice?page=2'))
       .mockResolvedValueOnce(page('下一页通知'));
@@ -237,8 +253,8 @@ describe('消息列表请求隔离与分页重试', () => {
     expect(host.querySelector('[role=alert]')?.textContent).toContain('暂时离线');
     expect(host.querySelector('[aria-label="刷新消息"]')).toBeNull();
     await click('重试');
-    const more = host.querySelector<HTMLButtonElement>('.oo-inbox-load-more')!;
-    await act(async () => { more.click(); more.click(); });
+    expect(host.textContent).not.toContain('加载更多');
+    await act(async () => { enter(); enter(); });
     expect(mocks.inbox.mock.calls.map(args => args[2])).toEqual([undefined, undefined, '/notice?page=2']);
     expect(host.textContent).toContain('下一页通知');
     await act(async () => { window.dispatchEvent(new Event('openorigin:resume')); });
@@ -247,10 +263,64 @@ describe('消息列表请求隔离与分页重试', () => {
     expect(host.querySelector('[aria-label="刷新消息"]')).toBeNull();
   });
 
+  it('离线、切后台或被覆盖时停止分页，恢复后重读同一游标，不接收迟到结果', async () => {
+    let finish!: (value: unknown) => void;
+    mocks.inbox.mockResolvedValueOnce(page('第一页', '/notice?page=2'))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce(page('有效第二页'));
+    await mount();
+    const pendingEnter = enter;
+    await nextPage();
+    expect(host.querySelector('.oo-feed-tail')?.textContent).toContain('加载中');
+    await mount(user, 0, false);
+    expect(mocks.inbox.mock.calls[1][1].aborted).toBe(true);
+    await act(async () => pendingEnter());
+    expect(mocks.inbox).toHaveBeenCalledTimes(2);
+    await mount();
+    await nextPage();
+    await act(async () => finish(page('失效第二页')));
+    expect(mocks.inbox.mock.calls.map(args => args[2])).toEqual([undefined, '/notice?page=2', '/notice?page=2']);
+    expect(host.textContent).toContain('有效第二页');
+    expect(host.textContent).not.toContain('失效第二页');
+    expect(host.querySelector('.oo-feed-tail')).toBeNull();
+  });
+
+  it('旧 WebView 通过滚动容器自动填充短列表；切换分区后取消旧请求', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    Object.defineProperty(host, 'clientHeight', { value: 640 });
+    Object.defineProperty(host, 'scrollHeight', { value: 520 });
+    let finish!: (value: unknown) => void;
+    mocks.inbox.mockResolvedValueOnce(page('通知', '/notice?page=2'))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ ...page('新站务'), kind: 'staff' });
+    await mount();
+    expect(mocks.inbox.mock.calls[1][2]).toBe('/notice?page=2');
+    await click('站务');
+    expect(mocks.inbox.mock.calls[1][1].aborted).toBe(true);
+    await act(async () => finish(page('过期通知')));
+    expect(host.textContent).toContain('新站务');
+    expect(host.textContent).not.toContain('过期通知');
+    expect(mocks.inbox).toHaveBeenCalledTimes(3);
+  });
+
+  it('旧 WebView 恢复前台并刷新时，不用刷新前的游标填充短列表', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    Object.defineProperty(host, 'clientHeight', { value: 640 });
+    mocks.inbox.mockResolvedValueOnce(page('旧首页', '/notice?page=2'))
+      .mockResolvedValueOnce(page('新首页'));
+    await mount(user, 0, false);
+    await act(async () => {
+      window.dispatchEvent(new Event('openorigin:resume'));
+      root.render(createElement(MessageCenter, { rootRef, active: true, user, onLogin: vi.fn() }));
+    });
+    expect(mocks.inbox.mock.calls.map(args => args[2])).toEqual([undefined, undefined]);
+    expect(host.textContent).toContain('新首页');
+  });
+
   it('首页消息 ID 与分页链接不变时复用后续页；刷新报错重试首页而非下一页', async () => {
     const complete = vi.fn();
     const render = async (refreshRevision: number) => {
-      await act(async () => root.render(createElement(MessageCenter, { user, onLogin: vi.fn(), refreshRevision, onRefreshComplete: complete })));
+      await act(async () => root.render(createElement(MessageCenter, { rootRef, user, onLogin: vi.fn(), refreshRevision, onRefreshComplete: complete })));
     };
     let finish!: (value: unknown) => void;
     mocks.inbox.mockResolvedValueOnce(page('原首屏', '/notice?page=2'))
@@ -260,8 +330,11 @@ describe('消息列表请求隔离与分页重试', () => {
       .mockResolvedValueOnce(page('更新', '/notice?page=2', '原首屏'))
       .mockResolvedValueOnce(page('第三页'));
     await render(0);
-    await click('加载更多');
+    await nextPage();
+    const previousEnter = enter;
     await render(1);
+    await act(async () => previousEnter());
+    expect(mocks.inbox).toHaveBeenCalledTimes(3);
     expect(complete).not.toHaveBeenCalled();
     expect(host.textContent).toContain('第二页');
     await act(async () => finish(page('更新', '/notice?page=2', '原首屏')));
@@ -272,7 +345,7 @@ describe('消息列表请求隔离与分页重试', () => {
     expect(host.textContent).toContain('刷新失败');
     expect(host.textContent).toContain('第二页');
     await click('重试');
-    await click('加载更多');
+    await nextPage();
     expect(mocks.inbox.mock.calls.map(args => args[2])).toEqual([undefined, '/notice?page=2', undefined, undefined, undefined, '/notice?page=3']);
     expect(host.textContent).toContain('第三页');
     expect(complete).toHaveBeenCalledTimes(2);
@@ -285,11 +358,11 @@ describe('消息列表请求隔离与分页重试', () => {
       .mockResolvedValueOnce({ ...page('X', '/notice?page=2'), items: items('X', 'A') })
       .mockResolvedValueOnce({ ...page('B', '/notice?page=3'), items: items('B', 'C') });
     await mount();
-    await click('加载更多');
+    await nextPage();
     await mount(user, 1);
     const titles = () => Array.from(host.querySelectorAll('.oo-inbox-row .oo-activity-title'), row => row.textContent);
     expect(titles()).toEqual(['X', 'A']);
-    await click('加载更多');
+    await nextPage();
     expect(mocks.inbox.mock.calls.at(-1)?.[2]).toBe('/notice?page=2');
     expect(titles()).toEqual(['X', 'A', 'B', 'C']);
   });
@@ -304,10 +377,10 @@ describe('消息列表请求隔离与分页重试', () => {
       .mockResolvedValueOnce(first)
       .mockResolvedValueOnce(page('恢复前台'));
     await mount();
-    await click('加载更多');
+    await nextPage();
     await mount(user, 1);
     expect(host.textContent).not.toContain('旧的第二页');
-    expect(Boolean(host.querySelector('.oo-inbox-load-more'))).toBe(Boolean(first.nextUrl));
+    expect(Boolean(host.querySelector('.oo-feed-tail'))).toBe(Boolean(first.nextUrl));
     await act(async () => { window.dispatchEvent(new Event('openorigin:resume')); });
     expect(host.textContent).toContain('恢复前台');
   });
@@ -320,11 +393,11 @@ describe('消息列表请求隔离与分页重试', () => {
       .mockResolvedValueOnce(page('旧第二页'))
       .mockResolvedValueOnce(feed('同一帖子上的新提醒'));
     await mount();
-    await click('加载更多');
+    await nextPage();
     await mount(user, 1);
     expect(host.textContent).toContain('同一帖子上的新提醒');
     expect(host.textContent).not.toContain('旧第二页');
-    expect(host.querySelector('.oo-inbox-load-more')).not.toBeNull();
+    expect(host.querySelector('.oo-feed-tail')).not.toBeNull();
   });
 
   it('忽略自身和已加载页面的后继链接，跳过锚点和参数顺序差异', async () => {
@@ -334,12 +407,12 @@ describe('消息列表请求隔离与分页重试', () => {
       .mockResolvedValueOnce({ ...page('第二条', '/notice?page=3'), sourcePath: second })
       .mockResolvedValueOnce({ ...page('第三条', '/notice?page=2&cursor=abc#bottom'), sourcePath: '/notice?page=3' });
     await mount();
-    expect(host.querySelector('.oo-inbox-load-more')).toBeNull();
+    expect(host.querySelector('.oo-feed-tail')).toBeNull();
     await mount(user, 1);
-    await click('加载更多');
-    await click('加载更多');
+    await nextPage();
+    await nextPage();
     expect(host.textContent).toContain('第三条');
-    expect(host.querySelector('.oo-inbox-load-more')).toBeNull();
+    expect(host.querySelector('.oo-feed-tail')).toBeNull();
     expect(mocks.inbox).toHaveBeenCalledTimes(4);
   });
 
@@ -349,8 +422,12 @@ describe('消息列表请求隔离与分页重试', () => {
       .mockRejectedValueOnce(new Error('网络中断'))
       .mockResolvedValueOnce(page('第三条'));
     await mount();
-    await click('加载更多');
-    await click('加载更多');
+    await nextPage();
+    const previousEnter = enter;
+    await nextPage();
+    expect(host.querySelector('.oo-feed-tail')).toBeNull();
+    await act(async () => previousEnter());
+    expect(mocks.inbox).toHaveBeenCalledTimes(3);
     expect(host.querySelector('[role=alert]')?.textContent).toContain('网络中断');
     expect(host.querySelector('[aria-label="刷新消息"]')).toBeNull();
     const list = host.querySelector('.oo-inbox-list')!;
@@ -367,7 +444,7 @@ describe('消息列表请求隔离与分页重试', () => {
       .mockResolvedValueOnce({ status: 'unsupported', items: [] })
       .mockResolvedValueOnce({ status: 'guest', items: [] });
     await mount();
-    await click('加载更多');
+    await nextPage();
     expect(host.textContent).toContain('已有通知');
     const navigate = vi.fn((event: Event) => event.preventDefault());
     window.addEventListener('openorigin:navigate', navigate, { once: true });
@@ -383,7 +460,7 @@ describe('消息列表请求隔离与分页重试', () => {
     mocks.inbox.mockResolvedValueOnce({ status: 'ready', items: [], emptyTitle: '暂无会话' })
       .mockResolvedValueOnce({ status: 'unsupported', items: [] })
       .mockResolvedValueOnce({ status: 'guest', items: [] });
-    await act(async () => root.render(createElement(MessageCenter, { user, onLogin: vi.fn(), initialKind: 'letters' })));
+    await act(async () => root.render(createElement(MessageCenter, { rootRef, user, onLogin: vi.fn(), initialKind: 'letters' })));
     expect(host.textContent).toContain('暂无会话');
     expect(host.querySelector('.oo-inbox-heading')?.textContent).toContain('发私信');
     await click('重新加载');

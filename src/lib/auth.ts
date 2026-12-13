@@ -17,6 +17,7 @@ export class AuthError extends Error {
   }
 }
 
+interface GithubForm { action: '/auth/github/start'; hidden: Readonly<Record<string, string>> }
 export interface LoginSession {
   action: '/actions/login';
   hidden: Readonly<Record<string, string>>;
@@ -24,7 +25,8 @@ export interface LoginSession {
   captchaRefreshPath: string;
   identifierLabel: string;
   identifierPlaceholder: string;
-  github?: { action: '/auth/github/start'; hidden: Readonly<Record<string, string>> };
+  github?: GithubForm;
+  githubRecovery?: GithubForm;
 }
 
 export interface LoginCredentials { identifier: string; password: string; verify: string }
@@ -81,21 +83,32 @@ export function parseLoginPage(html: string): LoginSession {
   }
   const captchaPath = sameOriginPath(captcha.getAttribute('src'), '/captcha');
   const refreshPath = sameOriginPath(captcha.getAttribute('data-captcha-refresh'), '/captcha');
-  const githubForm = Array.from(doc.querySelectorAll<HTMLFormElement>('form[data-github-form]')).find(candidate => candidate.querySelector<HTMLInputElement>('input[name="purpose"]')?.value === 'signin');
-  let github: LoginSession['github'];
-  if (githubForm && githubForm.method.toLowerCase() === 'post') {
-    const fields = hiddenFields(githubForm);
-    if (!hasCsrf(fields._csrf)) fields._csrf = hidden._csrf;
-    try {
-      sameOriginPath(githubForm.getAttribute('action'), '/auth/github/start');
-      github = { action: '/auth/github/start', hidden: fields };
-    } catch { /* A changed optional provider must not disable password login. */ }
+  // Never infer recovery support from the sign-in button. Each action needs
+  // its own enabled provider form and must keep its original hidden fields.
+  function provider(purpose: 'signin' | 'recover'): GithubForm | undefined {
+    for (const candidate of doc.querySelectorAll<HTMLFormElement>('form[data-github-form]')) {
+      if (candidate.method.toLowerCase() !== 'post' || candidate.closest('[hidden]') ||
+          candidate.querySelector('button:disabled, input[type=submit]:disabled')) continue;
+      const fields = hiddenFields(candidate);
+      if (fields.purpose !== purpose) continue;
+      try {
+        sameOriginPath(candidate.getAttribute('action'), '/auth/github/start');
+        if (!hasCsrf(fields._csrf)) {
+          if (purpose === 'recover') continue;
+          fields._csrf = hidden._csrf;
+        }
+        return { action: '/auth/github/start', hidden: fields };
+      } catch { /* A changed optional provider must not disable password login. */ }
+    }
   }
+  const github = provider('signin');
+  const githubRecovery = provider('recover');
   return {
     action: '/actions/login', hidden, captchaUrl: authRequestPath(captchaPath), captchaRefreshPath: refreshPath,
     identifierLabel: form.querySelector('[data-login-label]')?.textContent?.trim() || '邮箱 / UID',
     identifierPlaceholder: form.querySelector<HTMLInputElement>('input[name="identifier"]')?.placeholder || '邮箱或 UID',
     ...(github ? { github } : {}),
+    ...(githubRecovery ? { githubRecovery } : {}),
   };
 }
 
@@ -200,10 +213,11 @@ export async function submitPasswordLogin(session: LoginSession, credentials: Lo
   throw new AuthError('服务器已处理登录，但账号状态暂无法确认。请刷新登录状态后核对。', { code: 'uncertain' });
 }
 
-export async function startGithubLogin(session: LoginSession, signal?: AbortSignal): Promise<GithubLoginResult> {
-  if (!session.github) throw new AuthError('当前登录页没有提供 GitHub 登录，请重新加载。', { code: 'invalid_page' });
+export async function startGithubLogin(session: LoginSession, signal?: AbortSignal, purpose: 'signin' | 'recover' = 'signin'): Promise<GithubLoginResult> {
+  const form = purpose === 'recover' ? session.githubRecovery : session.github;
+  if (!form || form.hidden.purpose !== purpose) throw new AuthError('当前登录页没有提供此 GitHub 操作，请重新加载。', { code: 'invalid_page' });
   const body = new FormData();
-  for (const [key, value] of Object.entries(session.github.hidden)) body.set(key, value);
-  const response = await request(session.github.action, { method: 'POST', body, headers: { Accept: 'application/json' } }, signal);
-  return parseGithubResponse(response.status, await responsePayload(response), response.headers.get('Retry-After'), Object.values(session.github.hidden).filter(value => value.length > 8));
+  for (const [key, value] of Object.entries(form.hidden)) body.set(key, value);
+  const response = await request(form.action, { method: 'POST', body, headers: { Accept: 'application/json' } }, signal);
+  return parseGithubResponse(response.status, await responsePayload(response), response.headers.get('Retry-After'), Object.values(form.hidden).filter(value => value.length > 8));
 }

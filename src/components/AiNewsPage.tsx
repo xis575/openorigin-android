@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
-import { ArrowLeft, ArrowRight, BookOpen, CircleAlert, Eye, Languages, LoaderCircle, MessageCircle, Newspaper, RefreshCw, Search, Share2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, ChevronsUp, ChevronsDown, CircleAlert, Eye, Languages, LoaderCircle, MessageCircle, Newspaper, RefreshCw, Search, Share2 } from 'lucide-react';
 import type { HomeData } from '../lib/forum';
 import { aiNewsJumpPath, aiNewsSearchPath, aiNewsTargetKey, AiNewsError, loadAiNews, type AiNewsData, type AiNewsItem } from '../lib/ai-news';
 import { copyText, FORUM_ORIGIN, shareForumPage, showContentLink } from '../lib/native';
@@ -28,11 +28,12 @@ export default function AiNewsPage({ path, user, active = true, onBack, onLogin,
   const owner = `${path}\0${user?.profileUrl || ''}`;
   const [result, setResult] = useState<{ owner: string; loading: boolean; data?: AiNewsData; error?: AiNewsError }>({ owner: '', loading: true });
   const [revision, setRevision] = useState(0), [query, setQuery] = useState(''), [original, setOriginal] = useState(false), [formError, setFormError] = useState('');
+  const [folded, setFolded] = useState(false);
   const screen = useRef<HTMLElement>(null), scroll = useRef<HTMLDivElement>(null), navigationPending = useRef(false);
   const usable = () => active && !screen.current?.closest('[inert],[aria-hidden="true"]');
   const current = result.owner === owner, data = current ? result.data : undefined, error = current ? result.error : undefined, loading = !current || result.loading;
   useEffect(() => {
-    navigationPending.current = false; setOriginal(false); setFormError('');
+    navigationPending.current = false; setOriginal(false); setFolded(false); setFormError('');
     try { setQuery(new URL(path, FORUM_ORIGIN).searchParams.get('q') || ''); } catch { setQuery(''); }
     scroll.current?.scrollTo({ top: 0 });
   }, [owner, path]);
@@ -102,8 +103,11 @@ export default function AiNewsPage({ path, user, active = true, onBack, onLogin,
         {data.pagination.length > 0 && <nav className="oo-ai-news-pagination" aria-label={t('新闻分页')}>{data.pagination.map((item, index) => item.current ? <span aria-current="page" key={index}>{t(item.label)}</span> : item.href && !item.disabled ? <button type="button" key={index} onClick={() => go(item.href!)}>{item.direction === 'previous' && <ArrowLeft size={15} />}{t(item.label)}{item.direction === 'next' && <ArrowRight size={15} />}</button> : <button type="button" disabled key={index}>{t(item.label)}</button>)}</nav>}
         {data.jump && <form className="oo-ai-news-jump" aria-label={t('新闻跳页')} action={data.jump.action} method="get" onSubmit={jump}><label>{t('跳至页码')}<input name={data.jump.field} aria-label={t('跳至页码')} type="number" inputMode="numeric" min={data.jump.min} max={data.jump.max} defaultValue={data.jump.value} required /></label><button type="submit">{t(data.jump.label)}</button></form>}
       </> : article && content && <article className="oo-ai-news-article"><header><span className="oo-ai-news-article-category">{article.category}</span><h2>{content.title}</h2><p className="oo-ai-news-article-meta">{article.metadata}</p>{content.summary && <p className="oo-ai-news-article-summary">{content.summary}</p>}</header>
-        {(article.translationNotice || article.original) && <div className="oo-ai-news-language"><span><Languages size={16} aria-hidden="true" />{original ? t('原文') : article.translationNotice || t('译文')}</span>{article.original && <button type="button" aria-pressed={original} onClick={() => { if (usable()) setOriginal(value => !value); }}>{t(original ? '查看译文' : '查看原文')}</button>}</div>}
-        <div className="oo-reader-body oo-ai-news-body" onClick={richClick} dangerouslySetInnerHTML={{ __html: content.html }} />
+        {(article.translationNotice || article.original) && <div className="oo-ai-news-language"><span><Languages size={16} aria-hidden="true" />{original ? t('原文') : article.translationNotice || t('译文')}</span>{article.original && <button type="button" aria-pressed={original} onClick={() => { if (usable()) { setOriginal(value => !value); setFolded(false); } }}>{t(original ? '查看译文' : '查看原文')}</button>}</div>}
+        <button type="button" className="oo-news-fold" aria-expanded={!folded} aria-controls="oo-news-content" onClick={() => { if (usable()) setFolded(!folded); }}>
+          {folded ? <ChevronsDown size={17} /> : <ChevronsUp size={17} />}{t(folded ? '展开正文' : '收起正文')}
+        </button>
+        <div hidden={folded} id="oo-news-content" className="oo-reader-body oo-ai-news-body" onClick={richClick} dangerouslySetInnerHTML={{ __html: content.html }} />
         {article.tags.length > 0 && <nav className="oo-ai-news-tags" aria-label={t('资讯标签')}>{article.tags.map((tag, index) => <button type="button" key={index} onClick={() => tag.href && go(tag.href)}>{tag.label}</button>)}</nav>}
         {article.commentsNotice && <div className="oo-ai-news-comments-notice"><p>{article.commentsNotice}</p><button type="button" onClick={() => { if (usable()) onLogin(); }}>{t('登录后参与讨论')}</button></div>}
         {formError && <p className="oo-ai-news-error" role="alert">{formError}</p>}

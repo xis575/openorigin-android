@@ -148,8 +148,8 @@ describe('真实 App 页面历史：每次返回只退出一级', () => {
     expect(host.querySelector('[aria-label="社区功能"]')).toBeNull();
   });
 
-  it.each(['toolbar', 'android'] as const)('%s：我的 → 社区功能 → 用户排行，单次返回恢复功能目录', async method => {
-    await clickText('更多'); await clickText('用户排行', panel('社区功能'));
+  it.each(['toolbar', 'android'] as const)('%s：我的 → 社区功能 → 风云榜，单次返回恢复功能目录', async method => {
+    await clickText('更多'); await clickText('风云榜', panel('社区功能'));
     expect(panel('合成论坛页面').dataset.path).toBe('/?view=ranks');
     await back(method, '合成论坛页面');
     expect(location.hash).toBe('#tools'); expect(panel('社区功能')).toBeDefined();

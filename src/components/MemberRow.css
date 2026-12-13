@@ -1,0 +1,20 @@
+.oo-member-row {
+  padding: 5px; margin: 8px 0; border-radius: 16px; background: var(--oo-surface); color: var(--oo-text);
+}
+.oo-member-row > button:first-child {
+  display: flex; align-items: center; gap: 11px; min-height: 66px; width: 100%; padding: 10px;
+  border-radius: 12px; text-align: start; overflow-wrap: anywhere;
+}
+.oo-member-row .oo-forum-avatar { width: 44px; height: 44px; }
+.oo-member-row > button > svg { flex: none; color: var(--oo-secondary); }
+.oo-member-copy { flex: 1; display: grid; min-width: 0; gap: 4px; font-size: 13px; line-height: 1.45; }
+.oo-member-copy > span:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.oo-member-copy strong { font-size: 15px; font-weight: 650; }
+.oo-member-copy small { padding: 3px 6px; border-radius: 7px; font-size: 11px; color: var(--oo-primary-strong); background: var(--oo-primary-soft); }
+.oo-member-time { font-size: 12px; color: var(--oo-secondary); }
+.oo-member-row > .oo-form-slot .oo-forum-form { margin: 0 10px; padding: 6px 0; border: none; }
+.oo-member-row > button:first-child:active { background: var(--oo-primary-soft); }
+@media (prefers-reduced-motion: no-preference) {
+  .oo-member-row > button:first-child { transition: transform .13s ease-out, background-color .13s ease-out; }
+  .oo-member-row > button:first-child:active { transform: scale(.98); }
+}

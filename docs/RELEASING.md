@@ -2,7 +2,13 @@
 
 应用从 `release.config.json` 指定仓库的最新正式 GitHub Release 检查更新。仓库源码更新不会直接触发客户端下载；需要发布带 APK 的正式 Release。
 
-## 1.5.0 / 18 已正式发布
+## 1.5.1 / 19 · 自动检查更新
+
+使用正式应用 ID `link.openorigin.app` 和既有签名。独立预览工程不属于正式通道。通过源码 CI 后，用单独的 `publish/v1.5.1` 分支核对签名包摘要并创建正式 Release，标签指向源码提交，而非发布辅助分支。
+
+1.5.0 仍需手动检查一次。从 1.5.1 起，正式包默认在启动和回到前台等时机联网检查。成功后间隔 12 小时，失败至少等待 30 分钟；开关在「设置 → 关于 App」。下载和安装始终需要用户操作。验证记录见 [VERIFICATION.md](VERIFICATION.md)。
+
+## 1.5.0 / 18 已正式发布（历史）
 
 正式签名使用本地私有配置，包名 link.openorigin.app。发布 tag v1.5.0 指向通过 Source checks 的源码提交；隔离分支 publish/v1.5.0 只用于上传已签名文件，不合并回 main。正式 Release 提供一个通用 APK 和对应 SHA-256 校验文件。
 

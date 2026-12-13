@@ -1,4 +1,5 @@
 import { parseFootprints, type FootprintNode } from './footprints';
+import { parseWardrobe, type WardrobeData } from './wardrobe';
 import { calendarCells, checkinSummary, growthProgress, growthValue, type CheckinSummary, type CalendarCell } from './checkin';
 import { growthTimeline, type GrowthEntry } from './growth-timeline';
 import DOMPurify from 'dompurify';
@@ -17,6 +18,10 @@ export interface AppTopicCard {
 }
 export type AppPageNode =
   | ({ key: string } & FootprintNode)
+  | { key: string; kind: 'guide-section'; title: string; anchor: string; children: AppPageNode[] }
+  | { key: string; kind: 'feedback-card'; anchor: string; badge?: string; staff: boolean; author?: string; profile?: string;
+      time?: string; votes?: string; voteLogin?: string; children: AppPageNode[] }
+  | { key: string; kind: 'wardrobe'; data: WardrobeData }
   | { key: string; kind: 'back'; label: string }
   | { key: string; kind: 'member-id'; uid: string; name?: string; level?: string }
   | { key: string; kind: 'text' | 'heading'; runs: AppRun[]; level?: number; anchor?: string }
@@ -24,7 +29,10 @@ export type AppPageNode =
   | { key: string; kind: 'link'; label: string; href: string; external?: boolean; download?: boolean; filename?: string }
   | { key: string; kind: 'group' | 'list' | 'details'; label?: string; children: AppPageNode[]; anchor?: string; message?: { unread: boolean; time?: string; unreadLabel?: string; href?: string } }
   | { key: string; kind: 'growth-timeline'; entries: GrowthEntry[] }
-  | { key: string; kind: 'tabs'; tabs: Array<{ label: string; children: AppPageNode[] }> }
+  | { key: string; kind: 'tabs'; label?: string; tabs: Array<{ label: string; selected?: boolean; disabled?: boolean; children: AppPageNode[] }> }
+  | { key: string; kind: 'rank-entry'; position: string; name: string; href: string; avatar?: string; badges: string[]; score: string; children: AppPageNode[] }
+  | { key: string; kind: 'event-entry'; position: string; prize?: string; title: string; href?: string; excerpt?: string; author?: { name: string; href: string; avatar?: string }; metrics: Array<{ label: string; value: string }>; children: AppPageNode[] }
+  | { key: string; kind: 'event-overview'; status: string; scope: string; dates: string; children: AppPageNode[] }
   | { key: string; kind: 'table'; rows: AppRun[][][] }
   | { key: string; kind: 'form'; formKey: string }
   | { key: string; kind: 'discussion'; label: string; discussionKey: string }
@@ -35,11 +43,12 @@ export type AppPageNode =
   | { key: string; kind: 'checkin'; summary: CheckinSummary; children: AppPageNode[] }
   | { key: string; kind: 'growth-value'; label: string; value: string; meter?: { value: number; max: number } }
   | { key: string; kind: 'zip'; label: string; context: ZipUnlockContext }
+  | { key: string; kind: 'member-row'; href: string; name: string; avatar?: string; badges: string[]; bio?: string; time?: string; anchor?: string; children: AppPageNode[] }
   | { key: string; kind: 'profile'; name: string; level?: string; avatar?: string; meta: AppRun[][]; bio: AppRun[]; children: AppPageNode[] }
   | { key: string; kind: 'topic-card'; topic: AppTopicCard; children: AppPageNode[] }
   | { key: string; kind: 'metric-list'; entries: Array<{ metric: AppTopicCard['metrics'][number]; children: AppPageNode[] }>; children: AppPageNode[] }
   | { key: string; kind: 'reply-card'; title: string; href: string; excerpt: string; excerptHref?: string; badge?: string; time?: string; timeDetail?: string; children: AppPageNode[] }
-  | { key: string; kind: 'navigation'; variant: 'statistics' | 'profile-tabs' | 'pagination' | SectionKind; label: string; items: AppNavigationItem[]; children: AppPageNode[] }
+  | { key: string; kind: 'navigation'; variant: 'statistics' | 'profile-tabs' | 'pagination' | 'event-sorts' | 'event-scope' | SectionKind; label: string; items: AppNavigationItem[]; children: AppPageNode[] }
   | { key: string; kind: 'unavailable'; label: string; reason: string };
 export interface AppPageField {
   name: string; label: string; type: string; initial: string | boolean | string[];
@@ -58,7 +67,7 @@ export class AppPageError extends Error {
   constructor(message: string, code: AppPageError['code'] = 'unsupported', requiresReload = false, retryAfter?: number) { super(message); this.name = 'AppPageError'; this.code = code; this.requiresReload = requiresReload; this.retryAfter = retryAfter; }
 }
 interface Entry { name: string; value: string }
-type Protocol = 'get' | 'community' | 'settings' | 'html' | 'checkout' | 'github' | 'daily-checkin' | 'daily-makeup' | 'feedback-create' | 'feedback-vote' | 'feedback-delete' | 'feedback-reply' | 'feedback-reply-delete' | 'feedback-status' | 'unsupported';
+type Protocol = 'get' | 'wardrobe' | 'community' | 'settings' | 'html' | 'checkout' | 'github' | 'daily-checkin' | 'daily-makeup' | 'feedback-create' | 'feedback-vote' | 'feedback-delete' | 'feedback-reply' | 'feedback-reply-delete' | 'feedback-status' | 'unsupported';
 interface Descriptor { protocol: Protocol; endpoint: string; entries: Entry[]; fields: AppPageField[]; buttons: Record<string, { name?: string; value?: string; confirmation?: string; disabled?: boolean; reason?: string }>; csrfOverride: boolean; checkedValues: Record<string, string>; captchaRefresh?: string }
 interface PageSecret { csrf: string; forms: Map<string, Descriptor>; discussions: Map<string, { itemId: string; loggedIn: boolean }>; calendars: Map<string, string>; busy: boolean; stale: Set<string>; retryAt: number; sequence: number }
 const secrets = new WeakMap<AppPageData, PageSecret>();
@@ -141,7 +150,15 @@ function register(page: AppPageData, secret: PageSecret, form: HTMLFormElement, 
     fields.forEach((field) => { field.disabled = true; });
   }
   if (!reason) {
-    if ((form.getAttribute('method') || 'get').toLowerCase() === 'get' && !forced && !form.matches('[data-v2-form],[data-settings-form],[data-attachment-checkout],[data-github-form],[data-feedback-form],[data-feedback-reply-form]')) protocol = 'get';
+    if (form.hasAttribute('data-wardrobe-form') && !forced) {
+      // wardrobe.js posts exactly new FormData(form) to the action printed by the site.
+      if (new URL(page.sourcePath, FORUM_ORIGIN).pathname !== '/wardrobe' || !form.closest('[data-wardrobe]') ||
+          !form.getAttribute('action')?.trim() || !form.querySelector('button[type="submit"]') ||
+          !entries.some(entry => /^_?csrf(?:_token)?$/i.test(entry.name) && csrfValid(entry.value))) {
+        reason = '页面校验信息缺失或已过期，请刷新后重新核对。';
+      } else protocol = 'wardrobe';
+    }
+    else if ((form.getAttribute('method') || 'get').toLowerCase() === 'get' && !forced && !form.matches('[data-v2-form],[data-settings-form],[data-attachment-checkout],[data-github-form],[data-feedback-form],[data-feedback-reply-form]')) protocol = 'get';
     else if (forced) protocol = forced.protocol;
     else if (form.matches('[data-settings-form]')) protocol = 'settings';
     else if (form.matches('[data-attachment-checkout]')) protocol = 'checkout';
@@ -157,7 +174,7 @@ function register(page: AppPageData, secret: PageSecret, form: HTMLFormElement, 
     if (protocol === 'community' && value(entries, 'action') === 'dm_send') { protocol = 'unsupported'; reason = '私信需要先核验收件人，请返回消息会话发送。'; }
   }
   const csrfOverride = ['community', 'daily-checkin', 'daily-makeup', 'feedback-create', 'feedback-vote', 'feedback-delete', 'feedback-reply', 'feedback-reply-delete', 'feedback-status'].includes(protocol);
-  if (protocol !== 'get' && protocol !== 'unsupported' && !(csrfOverride ? csrfValid(secret.csrf) : csrfValid(value(entries, '_csrf')) || csrfValid(secret.csrf))) { protocol = 'unsupported'; reason = '页面校验信息缺失或已过期，请刷新后重新核对。'; }
+  if (protocol !== 'wardrobe' && protocol !== 'get' && protocol !== 'unsupported' && !(csrfOverride ? csrfValid(secret.csrf) : csrfValid(value(entries, '_csrf')) || csrfValid(secret.csrf))) { protocol = 'unsupported'; reason = '页面校验信息缺失或已过期，请刷新后重新核对。'; }
   const buttonElements = Array.from(form.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button[type="submit"],button:not([type]),input[type="submit"]'));
   const buttonSecrets: Descriptor['buttons'] = {};
   const buttons = (buttonElements.length ? buttonElements : [null]).map((button, index) => {
@@ -167,7 +184,8 @@ function register(page: AppPageData, secret: PageSecret, form: HTMLFormElement, 
     const confirmation = button?.getAttribute('data-confirm') || form.getAttribute('data-confirm') || (/删除|撤销|解除|注销|支付|兑换|购买/.test(buttonLabel) || protocol === 'checkout' ? `确认执行“${buttonLabel || '此操作'}”？` : undefined);
     const override = button?.hasAttribute('formaction') || button?.hasAttribute('formmethod');
     buttonSecrets[buttonKey] = { ...(button?.name ? { name: button.name, value: button.value } : {}), confirmation };
-    const originalDisabled = protocol === 'daily-checkin' && !!form.closest('[data-checkin-signed="1"]') ||
+    const originalDisabled = protocol === 'wardrobe' && !button?.matches('button[type="submit"]:not(:disabled):not([aria-disabled="true"])') ||
+      protocol === 'daily-checkin' && !!form.closest('[data-checkin-signed="1"]') ||
       Boolean(button?.matches(':disabled')) && !fields.some((field) => !field.disabled && field.type !== 'hidden');
     return { key: buttonKey, label: buttonLabel || '提交', disabled: Boolean(reason || originalDisabled || override), ...(reason || originalDisabled || override ? { reason: reason || (override ? '该按钮使用独立提交地址，当前未识别其完整协议。' : button?.getAttribute('title') || '当前账号或页面未允许此操作。') } : {}), confirmation };
   });
@@ -355,6 +373,17 @@ export function parseAppPage(html: string, path: string): AppPageData {
   const checkinOnly = new URL(sourcePath, FORUM_ORIGIN).pathname === '/' && new URL(sourcePath, FORUM_ORIGIN).hash === '#app-checkin';
   const managementOnly = new URL(sourcePath, FORUM_ORIGIN).pathname === '/msg';
   let main = feedbackOnly ? doc.querySelector('[data-feedback-box]') : doc.querySelector('main,#mian');
+  const pageUrl = new URL(sourcePath, FORUM_ORIGIN);
+  const isLeaderboard = pageUrl.pathname === '/' && (pageUrl.searchParams.get('view') === 'ranks' || pageUrl.hash === '#home-ranks');
+  // The current site serves the entire homepage for the old ranks URL. Do not
+  // import unrelated widgets or the feedback forms from outside the rank block.
+  if (isLeaderboard && main && !main.querySelector('[data-rank-card]')) {
+    const board = main.querySelector('.o-home-ranks');
+    if (board || main.matches('.o-home')) {
+      page.title = text(main.querySelector('#home-ranks')) || '风云榜';
+      main = board;
+    }
+  }
   if (managementOnly && main) {
     const holder = doc.createElement('main'), title = doc.createElement('h1'); title.textContent = '帖子管理与可用操作'; holder.append(title);
     const read = doc.createElement('a'); read.href = sourcePath; read.textContent = '返回 App 帖子阅读与回复'; holder.append(read);
@@ -429,8 +458,25 @@ export function parseAppPage(html: string, path: string): AppPageData {
     if (/delete/.test(protocol)) { model.buttons[0].confirmation = `确认${title}？删除后无法恢复。`; secret.forms.get(model.key)!.buttons[model.buttons[0].key].confirmation = model.buttons[0].confirmation; }
     return { key: key(), kind: 'form', formKey: model.key };
   }
-  const pageUrl = new URL(sourcePath, FORUM_ORIGIN);
   const isAccount = pageUrl.pathname === '/account';
+  const isEvent = pageUrl.pathname === '/events';
+  // Only known, non-action fragments are consumed. Sibling links and forms still go through walk().
+  function competitionLink(element: Element | null, route: string) {
+    if (!element || containsControls(element) || element.matches('[download],[data-download-ready],[data-ob-zip-dl],[id]') ||
+        element.closest('[aria-disabled="true"],.disabled,.is-disabled') || element.querySelector('[hidden],a,video,audio')) return;
+    const target = href(element.getAttribute('href'), sourcePath);
+    if (!target || target.external || new URL(target.href, FORUM_ORIGIN).pathname !== route) return;
+    const ids = new URL(target.href, FORUM_ORIGIN).searchParams.getAll('id');
+    if (route === '/msg' && (ids.length !== 1 || !positiveId(ids[0]))) return;
+    return target.href;
+  }
+  function competitionAvatar(element: Element) {
+    const image = href(element.querySelector('.o-avatar img')?.getAttribute('src'), sourcePath);
+    return image && new URL(image.href, FORUM_ORIGIN).href;
+  }
+  function positionOf(element: Element | null) {
+    return text(element) || element?.getAttribute('title')?.trim() || '';
+  }
   const calendarFragment = isAccount && pageUrl.searchParams.get('view') === 'app-calendar';
   const isolatedTotal = checkinOnly && main.querySelectorAll('[data-checkin-widget]').length === 1
     ? main.querySelector(':scope > [data-growth-total]') : null;
@@ -455,6 +501,32 @@ export function parseAppPage(html: string, path: string): AppPageData {
     const section = sections.get(node);
     if (section) return [section];
     const anchor = node.id || undefined;
+    if (pageUrl.pathname === '/about' && node.matches('.o-about-section')) {
+      const title = node.querySelector(':scope > h2[id]');
+      if (title && /^about-[a-z-]+$/.test(title.id) && !title.querySelector('button,a,form')) {
+        return [{ key: key(), kind: 'guide-section', title: text(title), anchor: title.id,
+          children: Array.from(node.childNodes).flatMap(child => child === title ? [] : walk(child, reveal)) }];
+      }
+    }
+    if (feedbackOnly && node.matches('li.o-feedback-item[data-feedback-item]') && anchor === 'feedback-' + node.getAttribute('data-feedback-item')) {
+      const badge = node.querySelector('.o-feedback-text [data-fb-badge]');
+      const author = node.querySelector('.o-feedback-meta a.o-feedback-author[href]');
+      const profile = href(author?.getAttribute('href') ?? null, sourcePath);
+      const time = node.querySelector('.o-feedback-meta time');
+      const replied = node.querySelector('.o-feedback-meta [data-fb-staff-replied]:not([hidden])');
+      const vote = node.querySelector(':scope > a.o-feedback-vote[href]');
+      const destination = href(vote?.getAttribute('href') ?? null, sourcePath);
+      const voteLogin = destination && !destination.external && new URL(destination.href, FORUM_ORIGIN).pathname === '/login' ? destination.href : undefined;
+      // Only consume known display fields. Authenticated vote/delete/status
+      // controls still pass through the original permission-aware form parser.
+      const authorPath = profile && !profile.external && new URL(profile.href, FORUM_ORIGIN).pathname === '/user' ? profile.href : undefined;
+      for (const item of [authorPath && author, time, replied, voteLogin && vote]) if (item) ignored.add(item);
+      const status = text(badge);
+      if (badge && !badge.querySelector('button,select,a,form')) badge.remove();
+      return [{ key: key(), kind: 'feedback-card', anchor, badge: status || undefined, staff: Boolean(replied),
+        author: authorPath ? text(author) : undefined, profile: authorPath, time: text(time) || undefined, voteLogin,
+        votes: voteLogin ? text(vote) : undefined, children: Array.from(node.childNodes).flatMap(child => walk(child, reveal)) }];
+    }
     if (isNotice && !anchor && (node.matches('.o-pagination') || node.matches('p,span') && !node.closest('.o-pagination')) && !node.closest(noticeBody) &&
         !node.querySelector('a,button,input,select,textarea,img,[id],[hidden],[aria-hidden="true"]') && pageNumber.test(text(node))) {
       return [noticePager(text(node))];
@@ -485,6 +557,34 @@ export function parseAppPage(html: string, path: string): AppPageData {
       const children = heading?.matches('h1,h2,h3,h4,h5,h6') ? walk(heading, reveal) : [];
       children.push({ key: key(), kind: 'growth-timeline', entries: timeline });
       return [{ key: key(), kind: 'group', anchor, children }];
+    }
+    if ((isAccount || pageUrl.pathname === '/user') && node.matches('article.o-ui-follow-person')) {
+      const heading = node.querySelector(':scope > div > h2');
+      const member = heading?.querySelector(':scope > a[href]');
+      const target = href(member?.getAttribute('href'), sourcePath);
+      const profile = target && !target.external ? new URL(target.href, FORUM_ORIGIN) : null;
+      const ids = profile?.searchParams.getAll('identity') || [];
+      if (member && heading && target && profile?.pathname === '/user' && ids.length === 1 && ids[0].trim() && text(member) &&
+          !member.matches('[download],[data-download-ready],[data-ob-zip-dl]') && !heading.id && !containsControls(heading) &&
+          heading.querySelectorAll('a').length === 1 && !heading.querySelector('img,[hidden],[aria-disabled="true"]') &&
+          Array.from(heading.childNodes).every(child => child === member || (child instanceof Element
+            ? child.matches('.o-level,.o-role,.o-cosmetic-title') : !text(child)))) {
+        const badges = Array.from(heading.children).filter(child => child !== member).map(text).filter(Boolean);
+        const avatar = node.querySelector(':scope > .o-avatar');
+        const image = href(avatar?.querySelector('img')?.getAttribute('src'), sourcePath);
+        const plain = (part: Element | null) => {
+          if (!part || part.id || containsControls(part) || part.querySelector('a,img,[id],[hidden]') || part.matches('[hidden]')) return;
+          ignored.add(part); return text(part);
+        };
+        const bio = plain(heading.parentElement!.querySelector(':scope > p'));
+        const time = plain(heading.parentElement!.querySelector(':scope > .o-flw-time'));
+        ignored.add(heading);
+        if (avatar && !containsControls(avatar) && !avatar.querySelector('a')) ignored.add(avatar);
+        // Only the identity is tappable. Keep all adjacent server actions outside the button.
+        return [{ key: key(), kind: 'member-row', name: text(member), href: target.href, badges, bio, time, anchor,
+          avatar: image ? new URL(image.href, FORUM_ORIGIN).href : undefined,
+          children: Array.from(node.childNodes).flatMap(child => walk(child, reveal)) }];
+      }
     }
     if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/user' && node.matches('.o-pf-hero')) {
       const name = node.querySelector('.o-pf-name-row h1'), level = node.querySelector('.o-pf-name-row .o-level');
@@ -626,15 +726,91 @@ export function parseAppPage(html: string, path: string): AppPageData {
       }
       return [{ key: key(), kind: 'form', formKey: model.key }];
     }
+    if (isLeaderboard && !anchor && node.matches('.o-rank-list > li')) {
+      const topic = node.querySelector('a.o-rank-main'), target = competitionLink(topic, '/msg');
+      const position = node.querySelector('.o-rank-no'), name = text(topic?.querySelector('.o-rank-title'));
+      if (topic && target && name && !containsControls(position) && !position?.querySelector('a')) {
+        const meta = text(topic.querySelector('.o-rank-meta'));
+        ignored.add(topic); if (position) ignored.add(position);
+        return [{ key: key(), kind: 'rank-entry', name, position: positionOf(position), href: target, avatar: competitionAvatar(topic),
+          badges: meta ? [meta] : [], score: '', children: Array.from(node.childNodes).flatMap(child => walk(child)) }];
+      }
+    }
+    if (isLeaderboard && !anchor && node.matches('li.o-ranks-row') && node.closest('[data-rank-panel]')) {
+      const member = node.querySelector('a.o-ranks-user'), medal = node.querySelector('.o-rank-medal');
+      const target = competitionLink(member, '/user');
+      const name = text(member?.querySelector('.o-ranks-user-line strong')), score = text(member?.querySelector('.o-ranks-score'));
+      if (member && target && name && score && !containsControls(medal) && !medal?.querySelector('a')) {
+        const badges = Array.from(member.querySelectorAll('.o-level,.o-role,.o-ranks-user-title'), text).filter(Boolean);
+        ignored.add(member); if (medal) ignored.add(medal);
+        return [{ key: key(), kind: 'rank-entry', position: positionOf(medal), name, href: target, avatar: competitionAvatar(member),
+          badges, score, children: Array.from(node.childNodes).flatMap(child => walk(child)) }];
+      }
+    }
+    if (isEvent && !anchor && node.matches('.o-event-hero')) {
+      const top = node.querySelector('.o-event-hero-top');
+      const status = text(top?.querySelector('.o-event-status'));
+      if (top && status && !containsControls(top) && !top.querySelector('a,img,[id],[hidden]')) {
+        const scope = text(top.querySelector('.o-event-sec-pill'));
+        const dates = text(top.querySelector('.o-event-dates')).replace(/\s*·\s*/g, ' · ');
+        ignored.add(top);
+        return [{ key: key(), kind: 'event-overview', status, scope, dates, children: Array.from(node.childNodes).flatMap(child => walk(child)) }];
+      }
+    }
+    if (isEvent && !anchor && node.matches('.o-event-sorts,.o-event-scope-chips')) {
+      const sorting = node.matches('.o-event-sorts');
+      const items: AppNavigationItem[] = Array.from(node.children).flatMap(item => {
+        const target = competitionLink(item, '/events');
+        if (!target || !item.matches(sorting ? 'a.o-event-sort-btn' : 'a.o-event-scope-chip') || !text(item)) return [];
+        const scope = item.querySelector('.o-event-scope-tag');
+        const label = Array.from(item.childNodes).filter(part => part !== scope).map(text).filter(Boolean).join(' · ');
+        return [{ label: label || text(item), value: label && scope ? text(scope) : undefined,
+          href: target, current: item.matches('.is-current,.is-active,[aria-selected="true"],[aria-current="page"]') }];
+      });
+      if (items.length && items.length === node.childElementCount) {
+        return [{ key: key(), kind: 'navigation', variant: sorting ? 'event-sorts' : 'event-scope',
+          label: sorting ? node.getAttribute('aria-label') || '排序方式' : node.parentElement?.getAttribute('aria-label') || '活动', items, children: [] }];
+      }
+    }
+    if (isEvent && !anchor && node.matches('li.o-event-row,article.o-podium-card')) {
+      const topic = node.querySelector('a.o-podium-topic,a.o-event-row-title,div.o-podium-topic.is-empty'), target = competitionLink(topic, '/msg');
+      const vacancy = topic?.matches('div.o-podium-topic.is-empty') && !topic.querySelector('a,button,form,input,select,textarea,img');
+      if (topic && (target || vacancy) && text(topic)) {
+        const take = (part: Element | null) => {
+          if (!part || part.matches('[id],[hidden]') || containsControls(part) || part.querySelector('a,img:not([aria-hidden="true"]),[id],[hidden]')) return '';
+          ignored.add(part);
+          return positionOf(part);
+        };
+        const position = take(node.querySelector('.o-podium-rank,.o-event-row-rank .o-rank-medal'));
+        const prize = take(node.querySelector('.o-podium-prize'));
+        const excerpt = take(node.querySelector('.o-event-row-excerpt'));
+        const member = node.querySelector('a.o-podium-author,a.o-event-row-author'), authorPath = competitionLink(member, '/user');
+        let author;
+        if (member && authorPath && text(member)) {
+          ignored.add(member);
+          author = { name: text(member), href: authorPath, avatar: competitionAvatar(member) };
+        }
+        const metrics = Array.from(node.querySelectorAll('.o-podium-metrics > span,.o-event-row-meta > .o-meta-chip,.o-event-row-title-line > .o-level')).flatMap(part => {
+          const value = take(part);
+          const label = part.matches('.o-metric-ob') ? '投币' : part.matches('.o-metric-star') ? '评分' : part.matches('.o-metric-like') ? '点赞'
+            : part.querySelector('.fa-comment-o') ? '回复' : part.querySelector('.fa-clock-o') ? '时间' : '';
+          return value ? [{ label, value }] : [];
+        });
+        ignored.add(topic);
+        return [{ key: key(), kind: 'event-entry', position, prize, title: text(topic), href: target, excerpt, author, metrics,
+          children: Array.from(node.childNodes).flatMap(child => walk(child)) }];
+      }
+    }
     if (node.matches('[data-rank-card]')) {
       const tabs = Array.from(node.querySelectorAll<HTMLElement>('[data-rank-tab]')).flatMap((tab) => {
         const panel = Array.from(node.querySelectorAll<HTMLElement>('[data-rank-panel]')).find((item) => item.dataset.rankPanel === tab.dataset.rankTab);
         if (!panel) return [];
         ignored.add(tab); ignored.add(panel);
-        return [{ label: text(tab), children: Array.from(panel.childNodes).flatMap((child) => walk(child, true)) }];
+        return [{ label: text(tab), selected: tab.matches('[aria-selected="true"],.is-active'), disabled: tab.matches(':disabled,[aria-disabled="true"]'),
+          children: Array.from(panel.childNodes).flatMap((child) => walk(child)) }];
       });
       const children = Array.from(node.childNodes).flatMap((child) => walk(child));
-      if (tabs.length) children.push({ key: key(), kind: 'tabs', tabs });
+      if (tabs.length) children.push({ key: key(), kind: 'tabs', label: node.querySelector('[data-rank-tabs]')?.getAttribute('aria-label') || text(node.querySelector('h2')), tabs });
       return [{ key: key(), kind: 'group', children, anchor }];
     }
     if (node.matches('[data-feedback-thread-toggle]')) {
@@ -729,7 +905,23 @@ export function parseAppPage(html: string, path: string): AppPageData {
     if (node.matches('li,article,section,.panel,.w-card,.o-ranks-card,.o-event-hero,.o-pf-hero')) return [{ key: key(), kind: 'group', children, anchor }];
     return children;
   }
-  page.nodes = Array.from(main.childNodes).flatMap((node) => walk(node));
+  if (pageUrl.pathname === '/wardrobe') {
+    const wardrobe = parseWardrobe(main, element => walk(element));
+    if (wardrobe) page.nodes = [{ key: key(), kind: 'wardrobe', data: wardrobe }];
+  }
+  if (isLeaderboard && main.matches('.o-home-ranks')) {
+    const panels = Array.from(main.children);
+    const titles = panels.map(panel => panel.querySelector('.o-rank-head h2'));
+    if (panels.length > 1 && panels.every(panel => panel.matches('.o-rank-panel')) &&
+        titles.every(title => text(title) && !title?.querySelector('a,img,button,form,input,select,textarea'))) {
+      const tabs = panels.map((panel, index) => {
+        ignored.add(titles[index]!);
+        return { label: text(titles[index]), children: Array.from(panel.childNodes).flatMap(child => walk(child)) };
+      });
+      page.nodes = [{ key: key(), kind: 'tabs', label: page.title, tabs }];
+    }
+  }
+  if (!page.nodes.length) page.nodes = Array.from(main.childNodes).flatMap((node) => walk(node));
   if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/user') {
     const statistics = new Map<string, AppNavigationItem[]>();
     const collect = (nodes: AppPageNode[]) => {
@@ -824,7 +1016,7 @@ export async function submitAppPageForm(page: AppPageData, formKey: string, valu
     }
   }
   if (descriptor.protocol === 'get') { const url = new URL(descriptor.endpoint, FORUM_ORIGIN); url.search = ''; for (const entry of entries) url.searchParams.append(entry.name, entry.value); if (button.name) url.searchParams.append(button.name, button.value || ''); return { kind: 'navigate', location: url.pathname + url.search }; }
-  if (descriptor.csrfOverride || !value(entries, '_csrf')) set(entries, '_csrf', secret.csrf);
+  if (descriptor.protocol !== 'wardrobe' && (descriptor.csrfOverride || !value(entries, '_csrf'))) set(entries, '_csrf', secret.csrf);
   if (descriptor.protocol === 'html' && button.name) entries.push({ name: button.name, value: button.value || '' });
   const body = new FormData(); for (const entry of entries) body.append(entry.name, entry.value); for (const file of files) body.append(file.name, file.file);
   if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -863,6 +1055,10 @@ export async function submitAppPageForm(page: AppPageData, formKey: string, valu
       let location: string | undefined;
       const returned = descriptor.protocol === 'checkout' ? payload.redirect : payload.location || payload.redirect;
       if (typeof returned === 'string') { try { location = endpoint(returned, page.sourcePath) + new URL(returned, FORUM_ORIGIN).hash; } catch { throw new AppPageError('返回地址不属于本社区，请刷新核对操作结果。', 'uncertain', true); } }
+      if (descriptor.protocol === 'wardrobe' && (payload.ok !== true || typeof payload.location !== 'string' ||
+          !payload.location.trim() || !location || new URL(location, FORUM_ORIGIN).pathname !== '/wardrobe')) {
+        throw new AppPageError('服务器未返回此操作所需的确认数据，请刷新核对。', 'uncertain', true);
+      }
       if (descriptor.protocol === 'checkout' && !(payload.ok === true && location && /^\/attachment\?id=[a-f0-9]{32}(?:&(?:ready|review|dl)=1)*$/.test(location))) throw new AppPageError('附件确认结果未能核验，请刷新附件信息。', 'uncertain', true);
       if (descriptor.protocol === 'settings' && payload.ok !== true || descriptor.protocol === 'feedback-vote' && !(typeof payload.voted === 'boolean' && Number.isSafeInteger(payload.votes_count)) || descriptor.protocol === 'feedback-create' && !object(payload.item) || descriptor.protocol === 'feedback-reply' && !object(payload.reply)) throw new AppPageError('服务器未返回此操作所需的确认数据，请刷新核对。', 'uncertain', true);
       if (descriptor.protocol === 'feedback-status') {
@@ -874,7 +1070,7 @@ export async function submitAppPageForm(page: AppPageData, formKey: string, valu
       if (!(payload.ok === true || location || message || details?.length || typeof payload.active === 'boolean' || descriptor.protocol === 'feedback-vote' || descriptor.protocol === 'feedback-create' || descriptor.protocol === 'feedback-reply')) throw new AppPageError('提交结果暂未确认，请先刷新核对，避免重复操作。', 'uncertain', true);
       secret.stale.add(formKey);
       return { kind: 'confirmed', message: message || '服务器已确认操作结果。', location, details };
-    }, files.length ? 45000 : 30000);
+    }, descriptor.protocol === 'wardrobe' ? 25000 : files.length ? 45000 : 30000);
   } catch (error) {
     if (error instanceof AppPageError) { if (error.requiresReload) secret.stale.add(formKey); throw error; }
     if (sent) secret.stale.add(formKey);
@@ -924,6 +1120,9 @@ export async function loadAppPageDiscussion(page: AppPageData, discussionKey: st
       const reply = object(raw); if (!reply || typeof reply.content !== 'string' || typeof reply.author_name !== 'string') throw new AppPageError('讨论内容未能完整读取，请重试。');
       const author = typeof reply.author_url === 'string' ? href(reply.author_url, page.sourcePath) : undefined;
       const children: AppPageNode[] = [{ key: `reply-author-${String(reply.id)}`, kind: 'text', runs: [{ text: reply.author_name, ...(author || {}), strong: true }, { text: typeof reply.created_label === 'string' ? ` · ${reply.created_label}` : '' }] }, { key: `reply-body-${String(reply.id)}`, kind: 'text', runs: [{ text: reply.content }] }];
+      if (typeof reply.reply_to_name === 'string' && reply.reply_to_name.trim()) {
+        children.splice(1, 0, { key: 'reply-target-' + String(reply.id), kind: 'text', runs: [{ text: '回复 @' + reply.reply_to_name.trim(), strong: true }] });
+      }
       if (reply.can_delete === true && positiveId(String(reply.id))) {
         const key = `feedback-reply-delete-${String(reply.id)}`, buttonKey = `${key}-submit-0`, confirmation = '删除这条讨论回复？删除后无法恢复。';
         secret.forms.set(key, { protocol: 'feedback-reply-delete', endpoint: '/actions/community', entries: [{ name: 'action', value: 'feedback_reply_delete' }, { name: 'id', value: String(reply.id) }], fields: [], buttons: { [buttonKey]: { confirmation } }, csrfOverride: true, checkedValues: {} });

@@ -4,6 +4,7 @@ import OriginIcon from './OriginIcon';
 import { APP_INFO } from '../lib/app-info';
 import { useUiText } from '../lib/ui-language';
 import { checkForAppUpdate, type AppUpdateResult } from '../lib/app-update';
+import type { AutoUpdate } from '../lib/use-auto-update';
 import { copyText } from '../lib/native';
 import appLicense from '../../LICENSE?raw';
 import konstaLicense from '../../licenses/konsta-LICENSE.txt?raw';
@@ -25,9 +26,6 @@ interface NativeUpdate { state: UpdateState; downloadedBytes?: number; totalByte
 interface NativeUpdateMethods { downloadAppUpdate?: (url: string, sha256: string, size: number) => void; cancelAppUpdate?: () => void; installAppUpdate?: () => void; getAppUpdateState?: () => string }
 type UpdateBridge = NonNullable<Window['OpenOriginAndroid']> & NativeUpdateMethods;
 const states: UpdateState[] = ['idle', 'downloading', 'ready', 'permission_required', 'installing', 'cancelled', 'error'];
-let rememberedCheck: UpdateCheck | null = null;
-let rememberedCheckedAt = '';
-let rememberedVersion = '';
 const thirdParty = [
   { name: 'Konsta UI', license: 'MIT', text: konstaLicense },
   { name: 'React', license: 'MIT', text: reactLicense },
@@ -57,10 +55,20 @@ function parseNativeUpdate(value: unknown): NativeUpdate | null {
 function bytes(value: number) { if (value < 1024) return `${value} B`; if (value < 1048576) return `${(value / 1024).toFixed(1)} KiB`; if (value < 1073741824) return `${(value / 1048576).toFixed(1)} MiB`; return `${(value / 1073741824).toFixed(2)} GiB`; }
 function date(value: string | undefined) { if (!value) return ''; const parsed = new Date(value); return Number.isNaN(parsed.valueOf()) ? '' : parsed.toLocaleDateString('zh-CN'); }
 
-export default function AboutApp({ onBack }: { onBack: () => void }) {
+export function UpdateNotice({ version, onOpen, onDismiss }: { version: string; onOpen: () => void; onDismiss: () => void }) {
   const { t } = useUiText();
-  const [check, setCheck] = useState<UpdateCheck | null>(() => rememberedCheck);
-  const [checkedAt, setCheckedAt] = useState(rememberedCheckedAt);
+  return <aside className="oo-update-notice" aria-label={t('应用更新')}>
+    <button type="button" onClick={onOpen}><PackageCheck size={19} /><span>{t('发现新版本')} <bdi>{version}</bdi></span><strong>{t('查看更新')}</strong></button>
+    <button type="button" aria-label={t('关闭本次提醒')} onClick={onDismiss}><X size={18} /></button>
+  </aside>;
+}
+
+export default function AboutApp({ onBack, automatic }: { onBack: () => void; automatic?: AutoUpdate }) {
+  const { t } = useUiText();
+  const [check, setCheck] = useState<UpdateCheck | null>(() => automatic?.latest?.result ?? null);
+  const [checkedAt, setCheckedAt] = useState(automatic?.latest?.checkedAt ?? '');
+  const checkedInstall = useRef(automatic?.latest?.installed ?? '');
+  const invalidate = automatic?.invalidate;
   const [checking, setChecking] = useState(false);
   const [nativeState, setNativeState] = useState<NativeUpdate>({ state: 'idle' });
   const [error, setError] = useState('');
@@ -78,8 +86,8 @@ export default function AboutApp({ onBack }: { onBack: () => void }) {
 
   const adopt = useCallback((next: NativeUpdate) => {
     if (!mounted.current) return;
-    if (next.currentVersion && rememberedVersion && next.currentVersion.replace(/^v/, '') !== rememberedVersion.replace(/^v/, '')) {
-      rememberedCheck = null; rememberedCheckedAt = ''; rememberedVersion = ''; setCheck(null); setCheckedAt('');
+    if (next.currentVersion && checkedInstall.current && next.currentVersion.replace(/^v/, '') !== checkedInstall.current.replace(/^v/, '')) {
+      invalidate?.(); checkedInstall.current = ''; setCheck(null); setCheckedAt('');
     }
     setNativeState(previous => ({
       ...next,
@@ -91,7 +99,7 @@ export default function AboutApp({ onBack }: { onBack: () => void }) {
     if (pending === 'download' && next.state !== 'idle' || pending === 'cancel' && next.state !== 'downloading' || pending === 'install' && ['ready', 'permission_required', 'installing', 'error'].includes(next.state)) {
       window.clearTimeout(commandTimer.current); setCommand(null); commandRef.current = null; setNote('');
     }
-  }, []);
+  }, [invalidate]);
   const readNative = useCallback(() => {
     try { const raw = (window.OpenOriginAndroid as UpdateBridge | undefined)?.getAppUpdateState?.(); const next = parseNativeUpdate(raw); if (next) adopt(next); }
     catch { if (mounted.current) setError('暂时无法读取更新状态，请稍后再试。'); }
@@ -112,8 +120,10 @@ export default function AboutApp({ onBack }: { onBack: () => void }) {
     try {
       const result = await checkForAppUpdate(current.signal);
       if (!mounted.current || current.signal.aborted) return;
-      rememberedCheck = result; rememberedCheckedAt = new Date().toLocaleString('zh-CN'); rememberedVersion = checkedVersion;
-      setCheck(result); setCheckedAt(rememberedCheckedAt);
+      const timestamp = new Date().toLocaleString('zh-CN');
+      automatic?.manual({ result, installed: checkedVersion, checkedAt: timestamp });
+      checkedInstall.current = checkedVersion;
+      setCheck(result); setCheckedAt(timestamp);
     } catch (failure) { if (mounted.current && !current.signal.aborted) setError(failure instanceof Error ? failure.message : '暂时无法检查更新，请稍后重试。'); }
     finally { if (controller.current === current) controller.current = null; if (mounted.current && !current.signal.aborted) setChecking(false); }
   }
@@ -161,8 +171,12 @@ export default function AboutApp({ onBack }: { onBack: () => void }) {
       <div className="oo-about-brand"><span className="oo-about-mark"><OriginIcon name="home" size={34} /></span><h2>{APP_INFO.name}</h2><p>{t("版本")} {currentVersion.replace(/^v/, '')}{versionCode ? ` · ${t('构建')} ${versionCode}` : ''}</p><small>{APP_INFO.packageId}</small><button type="button" className="oo-about-inline" onClick={() => void copyText(versionDetails)}><Copy size={15} />{t("复制版本信息")}</button></div>
       {versionMismatch && <div className="oo-about-error" role="alert"><CircleAlert size={17} /><p>{t("安装版本与界面版本不一致：界面为")} {APP_INFO.version}{t("。请关闭后重新打开 App，并核对安装包版本。")}</p></div>}
 
-      <section className="oo-about-card" aria-label={t("应用更新")}><div className="oo-about-card-heading"><span><PackageCheck size={21} /><h2>{t("应用更新")}</h2></span><button type="button" className="oo-about-inline" disabled={checking} onClick={() => void checkVersion()}>{checking ? <LoaderCircle className="oo-spin" size={17} /> : <RefreshCw size={17} />}{checking ? '检查中' : '检查更新'}</button></div>
-        {!check && <p className="oo-about-description">{t("手动从 GitHub Releases 检查新版本。下载与安装都需要你确认。")}</p>}
+      <section className="oo-about-card" aria-label={t("应用更新")}><div className="oo-about-card-heading"><span><PackageCheck size={21} /><h2>{t("应用更新")}</h2></span><button type="button" className="oo-about-inline" disabled={checking} onClick={() => void checkVersion()}>{checking ? <LoaderCircle className="oo-spin" size={17} /> : <RefreshCw size={17} />}{checking ? t('检查中') : t('检查更新')}</button></div>
+        {automatic?.supported && <button type="button" className="oo-about-auto" role="switch" aria-checked={automatic.enabled} onClick={automatic.toggle}>
+          <span>{t('自动检查更新')}<small>{t('启动或返回前台时检查 GitHub，成功后 12 小时内不再自动检查。下载与安装需确认。')}</small></span>
+          <i aria-hidden="true" />
+        </button>}
+        {!(automatic?.supported && automatic.enabled) && !check && <p className="oo-about-description">{t("手动从 GitHub Releases 检查新版本。下载与安装都需要你确认。")}</p>}
         {check?.status === 'no_release' && <div className="oo-about-check-result"><Info size={20} /><div><strong>{t("暂无已发布版本")}</strong><p>{t("仓库目前没有可用的正式 Release，请稍后再检查。")}</p></div></div>}
         {check?.status === 'current' && <div className="oo-about-check-result"><Check size={20} /><div><strong>{t("当前已是最新版本")}</strong><p>{release ? `GitHub 最新正式版本：${release.version}` : `当前版本：${currentVersion}`}</p></div></div>}
         {check?.status === 'update' && release && <div className="oo-about-check-result"><Download size={20} /><div><strong>{t("发现新版本")} {release.version}</strong><p>{date(release.publishedAt) ? `发布于 ${date(release.publishedAt)} · ` : ''}{release.asset.name} · {bytes(release.asset.size)}</p></div></div>}
@@ -181,7 +195,7 @@ export default function AboutApp({ onBack }: { onBack: () => void }) {
           <button type="button" className="oo-about-inline oo-about-refresh-state" onClick={readNative}><RefreshCw size={15} />{t("重新读取状态")}</button>
         </div>}
 
-        {check?.status === 'update' && release && !prepared && <><button type="button" className="oo-about-primary" disabled={!isAndroidUpdater || working} onClick={() => nativeCommand('download')}><Download size={18} />{nativeState.state === 'error' || nativeState.state === 'cancelled' ? '重新下载更新' : '下载更新'}</button>{!isAndroidUpdater && <p className="oo-about-help">{t("当前环境可检查版本；下载安装更新需在安卓 App 中运行。")}</p>}</>}
+        {check?.status === 'update' && release && !prepared && <><button type="button" className="oo-about-primary" disabled={!isAndroidUpdater || working} onClick={() => nativeCommand('download')}><Download size={18} />{nativeState.state === 'error' || nativeState.state === 'cancelled' ? t('重新下载更新') : t('下载更新')}</button>{!isAndroidUpdater && <p className="oo-about-help">{t("当前环境可检查版本；下载安装更新需在安卓 App 中运行。")}</p>}</>}
         {note && <p className="oo-about-help" role="status">{note}</p>}
         {release && <details className="oo-about-release"><summary>{t("版本更新记录")} <span>{release.tagName}</span></summary><pre>{release.notes.trim() || '该版本未填写更新说明。'}</pre></details>}
       </section>

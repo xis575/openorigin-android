@@ -145,8 +145,8 @@ function parseRelease(payload: unknown, repository: string[]): ReleaseUpdate | u
   return { version: parsed.value, tagName, notes, ...(publishedAt ? { publishedAt } : {}), releaseUrl, asset: selectAsset(release.assets, repository, tagName) };
 }
 
-// Importing the service never contacts GitHub. The caller invokes this only after
-// the user asks to check; this function never downloads or opens an APK.
+// Both the manual check and the optional foreground schedule use this metadata
+// request. It never downloads or opens an APK.
 export async function checkForAppUpdate(signal?: AbortSignal): Promise<AppUpdateResult> {
   if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(APP_INFO.repository)) throw new AppUpdateError('开源仓库配置不完整，暂时无法检查更新。', 'invalid_release');
   if (signal?.aborted) throw new DOMException('检查已取消', 'AbortError');

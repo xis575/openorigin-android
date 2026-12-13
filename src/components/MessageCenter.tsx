@@ -1,6 +1,7 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Button, Card } from 'konsta/react';
-import { ArrowDown, ArrowRight, Bell, ChevronRight, CircleAlert, LoaderCircle, LogIn, Mail, MessageCircle, ShieldCheck, SlidersHorizontal, SquarePen } from 'lucide-react';
+import { ArrowRight, Bell, ChevronRight, CircleAlert, LogIn, Mail, MessageCircle, ShieldCheck, SlidersHorizontal, SquarePen } from 'lucide-react';
+import FeedTail from './FeedTail';
 import { NotificationCard } from './ActivityCards';
 import type { HomeData } from '../lib/forum';
 import { loadMessageInbox, MessageAccessError, messageRoutes, type InboxMessage, type MessageInbox, type MessageKind } from '../lib/messages';
@@ -8,6 +9,8 @@ import { FORUM_ORIGIN, openForumPage, openAppPage } from '../lib/native';
 import './MessageCenter.css';
 
 interface MessageCenterProps {
+  rootRef: RefObject<HTMLElement | null>;
+  active?: boolean;
   user: HomeData['user'];
   onLogin: () => void;
   initialKind?: MessageKind;
@@ -58,7 +61,7 @@ function ConversationRow({ item, onOpen }: { item: InboxMessage; onOpen: (href: 
   </button>;
 }
 
-export default function MessageCenter({ user, onLogin, onOpenThread, onKindChange, initialKind = 'notifications', refreshRevision = 0, onRefreshComplete }: MessageCenterProps) {
+export default function MessageCenter({ rootRef, active = true, user, onLogin, onOpenThread, onKindChange, initialKind = 'notifications', refreshRevision = 0, onRefreshComplete }: MessageCenterProps) {
   const [kind, setKind] = useState<MessageKind>(initialKind);
   useEffect(() => setKind(initialKind), [initialKind]);
   const [revision, setRevision] = useState(0);
@@ -124,15 +127,27 @@ export default function MessageCenter({ user, onLogin, onOpenThread, onKindChang
 
   // A resume must not discard the older pages being read or retried.
   const resume = useEffectEvent(() => {
-    if (pages.length < 2 && !moreController.current && !error?.nextPage) setRevision(value => value + 1);
+    if (!loading && pages.length < 2 && !moreController.current && !error?.nextPage) {
+      // Block the scroll fallback immediately, before the first-page effect runs.
+      setLoading(true);
+      setRevision(value => value + 1);
+    }
   });
   useEffect(() => {
     window.addEventListener('openorigin:resume', resume);
     return () => { window.removeEventListener('openorigin:resume', resume); moreController.current?.abort(); };
   }, []);
 
+  // Do not keep an automatic page request alive under another screen or offline.
+  useEffect(() => {
+    if (active || !moreController.current) return;
+    moreController.current.abort();
+    moreController.current = null;
+    setLoadingMore(false);
+  }, [active]);
+
   async function loadMore() {
-    if (!nextUrl || loading || moreController.current) return;
+    if (!active || !nextUrl || loading || loadingMore || moreController.current) return;
     const controller = new AbortController();
     moreController.current = controller;
     setLoadingMore(true);
@@ -161,10 +176,10 @@ export default function MessageCenter({ user, onLogin, onOpenThread, onKindChang
   const errorBanner = error && <div className="oo-inbox-error" role="alert">
     <CircleAlert size={18} /><span>{error.message}</span>
     {fallbackPath && <button type="button" onClick={() => openAppPage(fallbackPath)}>查看该页</button>}
-    <button type="button" onClick={error.nextPage ? loadMore : retry}>重试</button>
+    <button type="button" disabled={!active || loading} onClick={error.nextPage ? loadMore : retry}>重试</button>
   </div>;
   const guest = !user || inbox?.status === 'guest';
-  const active = kinds.find((item) => item.id === kind)!;
+  const selected = kinds.find((item) => item.id === kind)!;
 
   return <section className="oo-inbox" aria-label="消息中心">
     <header className="oo-inbox-heading">
@@ -181,7 +196,7 @@ export default function MessageCenter({ user, onLogin, onOpenThread, onKindChang
         {!inbox && !error ? <div className="oo-inbox-skeletons" role="status" aria-label="正在加载消息">
           {[0, 1, 2, 3].map((item) => <div className="oo-inbox-skeleton" key={item}><span /><div><i /><i /></div></div>)}
         </div> : inbox?.status === 'unsupported' && !error ? <div className="oo-inbox-state">
-          <span className="oo-inbox-state-icon"><active.Icon size={32} strokeWidth={1.5} /></span>
+          <span className="oo-inbox-state-icon"><selected.Icon size={32} strokeWidth={1.5} /></span>
           <h2>消息暂未能读取</h2>
           <Button rounded inline disabled={loading} onClick={retry}>重试</Button>
           <Button rounded tonal onClick={() => openAppPage(messageRoutes[kind])}>其他可用操作<ArrowRight size={18} /></Button>
@@ -190,13 +205,14 @@ export default function MessageCenter({ user, onLogin, onOpenThread, onKindChang
         </div> : items.length > 0 ? <Card className="oo-inbox-card" contentWrap={false}>
           <div className="oo-inbox-list">{items.map((item) => <ConversationRow key={item.id} item={item} onOpen={open} />)}</div>
         </Card> : !error && inbox?.status === 'ready' && <div className="oo-inbox-state">
-          <span className="oo-inbox-state-icon"><active.Icon size={33} strokeWidth={1.5} /></span>
+          <span className="oo-inbox-state-icon"><selected.Icon size={33} strokeWidth={1.5} /></span>
           <h2>{inbox.emptyTitle || emptyNames[kind]}</h2>
           {inbox.emptyDetail && <p>{inbox.emptyDetail}</p>}
           {!nextUrl && <Button inline rounded tonal disabled={loading} onClick={retry}>重新加载</Button>}
         </div>}
         {error?.nextPage && errorBanner}
-        {!error && nextUrl && <Button rounded tonal onClick={loadMore} disabled={loading || loadingMore} className="oo-inbox-load-more">{loadingMore ? <LoaderCircle className="oo-spin" size={17} /> : <ArrowDown size={17} />}{loadingMore ? '加载中' : '加载更多'}</Button>}
+        {!error && inbox?.status === 'ready' && nextUrl && <FeedTail rootRef={rootRef} nextUrl={nextUrl}
+          enabled={active && !loading} loading={loadingMore} onLoad={loadMore} />}
       </>}
     </div>
   </section>;

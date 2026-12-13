@@ -21,7 +21,7 @@ export function AuthPanel({ onSuccess, onClose }: AuthPanelProps) {
   const [errorField, setErrorField] = useState<AuthField>();
   const [captchaReady, setCaptchaReady] = useState(false);
   const [captchaFailed, setCaptchaFailed] = useState(false);
-  const [waitingGithub, setWaitingGithub] = useState(false);
+  const [waitingGithub, setWaitingGithub] = useState<false | 'signin' | 'recover'>(false);
   const [authorizationUrl, setAuthorizationUrl] = useState('');
   const [completionPath, setCompletionPath] = useState('');
   const [checkAvailable, setCheckAvailable] = useState(false);
@@ -136,7 +136,7 @@ export function AuthPanel({ onSuccess, onClose }: AuthPanelProps) {
     }
   }
 
-  async function github() {
+  async function github(purpose: 'signin' | 'recover') {
     if (!session || busy || secondsLeft) return;
     type GithubBridge = NonNullable<Window['OpenOriginAndroid']> & { beginGithub?: (url: string) => void };
     const bridge = window.OpenOriginAndroid as GithubBridge | undefined;
@@ -144,19 +144,20 @@ export function AuthPanel({ onSuccess, onClose }: AuthPanelProps) {
     if (popup) popup.opener = null;
     const current = newRequest();
     setBusy(true); setPassword(''); setError(''); setCompletionPath('');
+    setAuthorizationUrl(''); setWaitingGithub(false);
     try {
-      const result = await startGithubLogin(session, current.signal);
+      const result = await startGithubLogin(session, current.signal, purpose);
       if (!mounted.current || current.signal.aborted) { popup?.close(); return; }
       if (result.kind === 'complete') {
         popup?.close();
         const home = await loadHome(current.signal);
         if (home.user) finish();
         else if (result.location !== '/login') setCompletionPath(result.location);
-        else setError('GitHub 登录尚未完成，请重新尝试。');
+        else setError(purpose === 'recover' ? '账号找回尚未完成，请重新尝试。' : 'GitHub 登录尚未完成，请重新尝试。');
         return;
       }
       setAuthorizationUrl(result.url);
-      setWaitingGithub(true);
+      setWaitingGithub(purpose);
       if (bridge?.beginGithub) bridge.beginGithub(result.url);
       else if (popup) popup.location.replace(result.url);
     } catch (failure) {
@@ -198,12 +199,18 @@ export function AuthPanel({ onSuccess, onClose }: AuthPanelProps) {
               <p style={{ ...secondary, margin: '0 0 20px', fontSize: 12 }}>验证码不区分大小写，看不清可点击图片刷新。</p>
               <Button type="submit" rounded large disabled={disabled || !captchaReady} style={{ width: '100%', gap: 9 }}>{busy ? <><Preloader style={{ width: 16, height: 16 }} />正在处理…</> : secondsLeft ? `${secondsLeft} 秒后重试` : '登录'}</Button>
             </form>
-            {session.github && <Button type="button" rounded outline large onClick={() => void github()} disabled={disabled} style={{ width: '100%', gap: 9, marginTop: 12 }}><Github size={19} />使用 GitHub 登录</Button>}
+            {session.github && <Button type="button" rounded outline large onClick={() => void github('signin')} disabled={disabled} style={{ width: '100%', gap: 9, marginTop: 12 }}><Github size={19} />使用 GitHub 登录</Button>}
+            {session.githubRecovery && <div style={{ marginTop: 16, padding: '12px 14px 6px', borderRadius: 18, background: 'var(--oo-surface-high)' }}>
+              <p style={{ ...secondary, margin: 0 }}>忘记 UID 或密码？可用此前绑定的 GitHub 账号验证身份。</p>
+              <Button type="button" clear inline rounded onClick={() => void github('recover')} disabled={disabled} style={{ gap: 7, minHeight: 44, paddingInline: 0 }}>
+                <KeyRound size={17} aria-hidden="true" />通过 GitHub 找回账号
+              </Button>
+            </div>}
           </> : <Button rounded onClick={() => void reload()} style={{ width: '100%', gap: 8 }}><RefreshCw size={17} />重新加载登录页</Button>}
 
           {completionPath && <Button rounded tonal onClick={() => openForumPage(completionPath)} style={{ width: '100%', gap: 8, marginTop: 12 }}><ExternalLink size={17} />继续完成账号验证</Button>}
           {(waitingGithub || completionPath || checkAvailable) && <div aria-live="polite" style={{ marginTop: 18, padding: 15, borderRadius: 16, background: 'var(--oo-surface)', ...secondary }}>
-            <p style={{ margin: '0 0 10px' }}>{waitingGithub ? '完成 GitHub 授权后返回，登录状态会自动更新。' : completionPath ? '完成账号步骤后返回，点击检查登录状态。' : '先检查当前登录状态，避免重复提交。'}</p>
+            <p style={{ margin: '0 0 10px' }}>{waitingGithub === 'recover' ? '请在官方授权页完成验证，并按照社区提示找回账号。' : waitingGithub ? '完成 GitHub 授权后返回，登录状态会自动更新。' : completionPath ? '完成账号步骤后返回，点击检查登录状态。' : '先检查当前登录状态，避免重复提交。'}</p>
             {authorizationUrl && !window.OpenOriginAndroid && <a href={authorizationUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--oo-primary-strong)', display: 'inline-flex', alignItems: 'center', gap: 5, marginBottom: 10 }}>继续 GitHub 授权<ExternalLink size={14} /></a>}
             <Button rounded tonal onClick={() => void verifyCurrentSession()} disabled={busy} style={{ gap: 6 }}><Check size={16} />检查登录状态</Button>
           </div>}

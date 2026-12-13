@@ -1,0 +1,49 @@
+.oo-reading-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; margin: 12px 0 16px; }
+.oo-reading-tools button, .oo-reader-share-sheet button {
+  display: flex; align-items: center; gap: 4px; color: var(--oo-primary-strong); border: 0;
+  background: var(--oo-surface-high); font-size: 12px; padding: 0 8px; min-height: 40px; border-radius: 12px;
+}
+.oo-reading-tools nav { width: 100%; margin-top: 5px; padding: 5px; border-radius: 14px; background: var(--oo-surface-high); }
+.oo-reading-tools nav button { width: 100%; gap: 10px; text-align: start; padding-block: 8px; overflow-wrap: anywhere; font-size: 14px; color: var(--oo-text); }
+.oo-reading-tools nav span { flex: none; min-width: 1.5em; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--oo-primary-strong); }
+.oo-reader-body :is(h2,h3,h4) { scroll-margin-top: 12px; }
+.oo-reader-body[hidden] { display: none; }
+.oo-reader-share-sheet {
+  position: fixed; inset: auto 0 0; width: 100%; max-width: 520px; margin: 0 auto; border: 0;
+  max-height: 88%; overflow: auto; border-radius: 24px 24px 0 0; background: var(--oo-surface); color: var(--oo-text); padding: 0;
+}
+.oo-reader-share-sheet::backdrop { background: #0006; }
+.oo-reader-share-sheet section { padding: 12px 18px calc(12px + env(safe-area-inset-bottom,0px)); }
+.oo-reader-share-sheet header { display: flex; align-items: center; justify-content: space-between; }
+.oo-reader-share-sheet header button { background: none; width: 42px; justify-content: center; }
+.oo-reader-share-sheet p { color: var(--oo-secondary); font-size: 13px; margin: 0 0 8px; overflow-wrap: anywhere; }
+.oo-reader-share-sheet section > button { width: 100%; gap: 12px; min-height: 50px; font-size: 15px; color: inherit; background: transparent; }
+.oo-reader-share-sheet section > button svg { color: var(--oo-primary-strong); }
+.oo-reading-tools button:active, .oo-reader-share-sheet button:active { background: var(--oo-primary-soft); }
+.oo-reader-reply-main > header > button.oo-reply-floor { display: inline-flex; gap: 4px; flex: none; align-items: center; min-height: 36px; margin-block: -7px; font-size: 12px; color: var(--oo-primary-strong); }
+.oo-reader-reply-main > header > .oo-reply-label { margin-inline-end: auto; font-size: 11px; color: var(--oo-primary-strong); }
+.oo-reader-reply-main > header > button:first-child { flex-shrink: 1; }
+.oo-reader-replies > header > button.oo-reply-filter { min-height: 38px; padding-inline: 10px; border-radius: 19px; gap: 4px; background: var(--oo-surface-high); color: var(--oo-primary-strong); }
+.oo-reader-replies > header > button.oo-reply-filter[aria-pressed=true] { background: var(--oo-primary-soft); }
+.oo-reader-reply.is-reply-target { background: var(--oo-primary-soft); box-shadow: 0 0 0 6px var(--oo-primary-soft); border-radius: 10px; }
+.oo-reply-limit { color: var(--oo-secondary); font-size: 12px; margin: 8px 0; }
+.oo-reader-followers { display: inline-flex; gap: 3px; align-items: center; min-height: 38px; padding: 0 8px; border-radius: 19px; background: var(--oo-primary-soft); color: var(--oo-primary-strong); border: 0; font-size: 12px; max-width: 40%; overflow-wrap: anywhere; }
+.oo-post-gallery[open] {
+  position: fixed; inset: 0; padding: env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);
+  background: #101014; color: white; width: 100%; height: 100%; max-width: none; max-height: none;
+  margin: 0; border: 0; display: flex; flex-direction: column;
+}
+.oo-post-gallery::backdrop { background: #101014; }
+.oo-post-gallery header, .oo-post-gallery footer { display: flex; align-items: center; justify-content: space-between; padding: 6px 14px; font-size: 14px; }
+.oo-post-gallery button { display: grid; place-items: center; color: inherit; background: none; border: 0; min-height: 48px; min-width: 48px; padding: 0; }
+.oo-post-gallery button:disabled { opacity: .3; }
+.oo-post-gallery footer { justify-content: space-around; }
+.oo-gallery-view { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.oo-gallery-view button { width: 100%; height: 100%; }
+.oo-gallery-view button.is-zoomed { width: 200%; height: 200%; }
+.oo-gallery-view img { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
+@media (prefers-reduced-motion:no-preference) {
+  .oo-reader-share-sheet[open] { animation: oo-reader-rise .18s ease-out; }
+  .oo-reader-reply { transition: background-color .18s ease, box-shadow .18s ease; }
+  @keyframes oo-reader-rise { from { transform: translateY(20%); opacity: 0; } }
+}

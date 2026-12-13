@@ -48,6 +48,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -145,6 +146,26 @@ async function scrollNearTail() {
 describe('帖子列表的恢复和分页', () => {
   const second = '/?view=list&url=2';
   beforeEach(() => history.replaceState({ ooTab: 'home' }, '', '#home'));
+
+  it('静默拉取新帖不丢已翻页的帖子，阅读和切后台期间不在上方插卡', async () => {
+    vi.useFakeTimers();
+    vi.mocked(loadPosts).mockResolvedValueOnce(page([1, 2], second)).mockResolvedValueOnce(page([3, 4]))
+      .mockResolvedValueOnce(page([5, 1], second));
+    await render();
+    await scrollNearTail();
+    const main = host.querySelector('main')!;
+    const first = host.querySelector('article');
+    main.scrollTop = 220;
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(loadPosts).toHaveBeenCalledTimes(2);
+    main.scrollTop = 0;
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(titles()).toEqual(['帖子5','帖子1','帖子2','帖子3','帖子4']);
+    expect(host.querySelectorAll('article')[1]).toBe(first);
+    await act(async () => { window.dispatchEvent(new Event('openorigin:pause')); });
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(loadPosts).toHaveBeenCalledTimes(3);
+  });
 
   it('翻页失败仅在列表尾部重试同一页，合并时跳过跨页和页内重复项', async () => {
     vi.mocked(loadPosts).mockResolvedValueOnce(page([1], second))

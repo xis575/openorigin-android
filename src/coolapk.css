@@ -170,3 +170,8 @@
 .oo-profile-wallet-icon { width:44px;height:44px;border-radius:14px;background:var(--oo-primary-soft);color:var(--oo-primary-strong);display:grid;place-items:center;flex-shrink:0; }
 .oo-profile-wallet>span:nth-child(2) { display:flex;flex:1;min-width:0;flex-direction:column;gap:4px; }
 .oo-profile-wallet strong { font-size:15px;font-weight:600; }.oo-profile-wallet small { font-size:12px;color:var(--oo-secondary); }.oo-profile-wallet>svg { color:var(--oo-secondary); }
+
+/* A full-width punctuation glyph may hang over the line on narrow WebViews. */
+@media (max-width: 340px) {
+  .oo-cool-post-content h2 { max-inline-size: calc(100% - .9em); }
+}

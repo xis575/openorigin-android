@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type MouseEvent } from 'react';
 import { Button } from 'konsta/react';
-import { ArrowLeft, Bold, Check, ChevronDown, Code2, FileText, Heading2, ImagePlus, Italic, Link2, List, ListOrdered, LoaderCircle, Quote, Redo2, Save, Send, Strikethrough, Table2, Trash2, Undo2, Upload, X } from 'lucide-react';
+import { ArrowLeft, Bold, Check, ChevronDown, Code2, FileText, Heading2, ImagePlus, IndentIncrease, Italic, Link2, List, ListOrdered, LoaderCircle, Pilcrow, Quote, Redo2, Save, Send, Strikethrough, Table2, Trash2, Undo2, Upload, X } from 'lucide-react';
 import type { HomeData } from '../lib/forum';
 import { FORUM_ORIGIN } from '../lib/native';
-import { EditorError, alignEditorAsset, cancelEditorUpload, canRetryEditorUpload, editorAssetToken, editorBoard, editorBumpDisabled, editorLength, editorValue, formatEditorText, importEditorText, initialEditorValues, loadEditorPage, previewEditor, publishEditor, removeEditorAsset, saveEditorDraft, uploadEditorFile, withoutEditorAsset, type EditorAsset, type EditorContext, type EditorControl, type EditorFormat, type EditorSelection, type EditorUploadProgress, type EditorValue, type EditorValues } from '../lib/editor';
+import { EditorError, alignEditorAsset, cancelEditorUpload, canRetryEditorUpload, editorAssetToken, editorBoard, editorBumpDisabled, editorLength, editorLinkTarget, editorColors, editorSizes, styleEditorText, type EditorStyle, editorValue, formatEditorText, importEditorText, initialEditorValues, loadEditorPage, previewEditor, publishEditor, removeEditorAsset, saveEditorDraft, uploadEditorFile, withoutEditorAsset, type EditorAsset, type EditorContext, type EditorControl, type EditorFormat, type EditorSelection, type EditorUploadProgress, type EditorValue, type EditorValues } from '../lib/editor';
 import './PostEditor.css';
 
 export interface PostEditorProps { path: string; user: HomeData['user']; active?: boolean; onBack: () => void; onLogin: () => void; onNavigate: (path: string) => void }
@@ -11,6 +11,7 @@ interface Recovery { controls: EditorControl[]; values: EditorValues }
 const tools: { format: EditorFormat; label: string; Icon: typeof Bold }[] = [
   { format: 'bold', label: '加粗', Icon: Bold }, { format: 'italic', label: '斜体', Icon: Italic }, { format: 'strike', label: '删除线', Icon: Strikethrough },
   { format: 'heading', label: '小标题', Icon: Heading2 }, { format: 'list', label: '无序列表', Icon: List }, { format: 'olist', label: '有序列表', Icon: ListOrdered },
+  { format: 'proseIndent', label: '缩进两格', Icon: IndentIncrease }, { format: 'paragraph', label: '分段', Icon: Pilcrow },
   { format: 'quote', label: '引用', Icon: Quote }, { format: 'table', label: '表格', Icon: Table2 }, { format: 'link', label: '链接', Icon: Link2 }, { format: 'code', label: '代码块', Icon: Code2 },
 ];
 
@@ -23,10 +24,12 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
   const [note, setNote] = useState('');
   const [uncertain, setUncertain] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [mode, setMode] = useState<'write' | 'preview'>('write');
+  const [mode, setMode] = useState<'write' | 'compare' | 'preview'>('write');
   const [preview, setPreview] = useState('');
   const [previewDirty, setPreviewDirty] = useState(false);
-  const [options, setOptions] = useState<'link' | 'code' | null>(null);
+  const [options, setOptions] = useState<'link' | 'code' | 'style' | null>(null);
+  const [styleError, setStyleError] = useState('');
+  const [linkTarget, setLinkTarget] = useState<{ start: number; end: number; editing: boolean }>();
   const [linkUrl, setLinkUrl] = useState('');
   const [linkLabel, setLinkLabel] = useState('');
   const [language, setLanguage] = useState('');
@@ -127,16 +130,48 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
   function snapshot(): EditorSelection { return { value: bodyRef.current?.value ?? body, ...selection.current }; }
   function commit(updated: EditorSelection, record = true) {
     if (!context?.bodyKey) return;
+    if (options) setOptions(null);
+    if (record && updated.value === body) {
+      bodyRef.current?.focus({ preventScroll: true });
+      bodyRef.current?.setSelectionRange(updated.start, updated.end);
+      remember();
+      return;
+    }
     if (record) { undo.current.push(snapshot()); if (undo.current.length > 100) undo.current.shift(); redo.current = []; }
     setValues(previous => ({ ...previous, [context.bodyKey!]: updated.value })); setDirty(true); setPreviewDirty(true); setNote('输入尚未保存。');
     selection.current = { start: updated.start, end: updated.end };
     requestAnimationFrame(() => { bodyRef.current?.focus({ preventScroll: true }); bodyRef.current?.setSelectionRange(updated.start, updated.end); });
   }
   function format(kind: EditorFormat, text?: string) {
-    if (locked || mode !== 'write') return;
+    if (locked || mode === 'preview') return;
     remember();
-    if (text === undefined && (kind === 'link' || kind === 'code')) { setOptions(kind); if (kind === 'link') { setLinkLabel(body.slice(selection.current.start, selection.current.end)); setLinkUrl(''); } return; }
+    if (text === undefined && (kind === 'link' || kind === 'code')) {
+      if (options === kind) { setOptions(null); return; }
+      if (kind === 'link') {
+        const target = editorLinkTarget(body, selection.current.start, selection.current.end);
+        setLinkTarget({ start: target.start, end: target.end, editing: Boolean(target.url) });
+        setLinkLabel(target.label);
+        setLinkUrl(target.url);
+      }
+      setOptions(kind);
+      return;
+    }
     try { commit(formatEditorText(body, selection.current.start, selection.current.end, kind, text === undefined ? {} : { text })); setError(''); } catch (failure) { setError((failure as Error).message); }
+  }
+  function applyStyle(style: EditorStyle) {
+    if (locked || mode === 'preview') return;
+    try {
+      commit(styleEditorText(body, selection.current.start, selection.current.end, style));
+      setStyleError('');
+    } catch (failure) { setStyleError((failure as Error).message); }
+  }
+  function applyOptions() {
+    if (locked || !options || options === 'style' || mode === 'preview') return;
+    const range = options === 'link' && linkTarget ? linkTarget : selection.current;
+    try {
+      commit(formatEditorText(body, range.start, range.end, options, { url: linkUrl, label: linkLabel, language }));
+      setError('');
+    } catch (failure) { setError((failure as Error).message); }
   }
   function history(direction: 'undo' | 'redo') { const from = direction === 'undo' ? undo.current : redo.current, to = direction === 'undo' ? redo.current : undo.current; const next = from.pop(); if (!next) return; to.push(snapshot()); commit(next, false); }
 
@@ -147,9 +182,11 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
     catch (failure) { if (live.current && !current.signal.aborted) { if (failure instanceof EditorError && failure.code === 'cancelled') { setPendingUpload(null); setUploadProgress(null); setNote(failure.message); setUncertain(false); } else { setError(failure instanceof Error ? failure.message : '操作未完成，请核对后重试。'); if (failure instanceof EditorError && failure.requiresReload) setUncertain(true); if (failure instanceof EditorError && failure.code === 'invalid') { setPendingUpload(null); setUploadProgress(null); } } } }
     finally { if (operation.current === current) { operation.current = null; if (live.current && !current.signal.aborted) setBusy(''); } }
   }
-  async function showPreview() {
-    if (!context) return;
-    await perform('正在生成预览…', async signal => { const html = await previewEditor(context, values, signal); if (live.current && !signal.aborted) { setPreview(html); setPreviewDirty(false); setMode('preview'); } });
+  async function showPreview(target: 'preview' | 'compare') {
+    if (!context || locked) return;
+    setOptions(null);
+    if (preview && !previewDirty) { setMode(target); return; }
+    await perform('正在生成预览…', async signal => { const html = await previewEditor(context, values, signal); if (live.current && !signal.aborted) { setPreview(html); setPreviewDirty(false); setMode(target); } });
   }
   async function save() { if (!context) return; await perform('正在保存草稿…', async signal => { const status = await saveEditorDraft(context, values, signal); if (live.current && !signal.aborted) { setNote(status); setDirty(false); } }); }
   async function publish() { if (!context) return; await perform(context.mode === 'edit_post' ? '正在提交修改…' : '正在发布…', async signal => { const result = await publishEditor(context, values, signal); if (live.current && !signal.aborted) { setDirty(false); setNote(result.message); callbacks.current.onNavigate(result.location); } }); }
@@ -285,16 +322,68 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
           {other.map(field)}
           {events.length > 0 && <fieldset><legend>参与活动</legend>{events.map(field)}</fieldset>}
         </details>}
-        <div className="oo-editor-body-bar"><span>正文 <small>{editorLength(body)} / 40000</small></span><div><button type="button" className={mode === 'write' ? 'active' : ''} disabled={locked} onClick={() => setMode('write')}>编辑</button><button type="button" className={mode === 'preview' ? 'active' : ''} disabled={locked || !context.canPreview} onClick={() => void showPreview()}>预览</button></div></div>
-        {mode === 'write' ? <>
-          <div className="oo-editor-tools" aria-label="Markdown 格式工具">{tools.map(({ format: kind, label, Icon }) => <button key={kind} type="button" aria-label={label} title={label} disabled={locked || !context.canPreview} onPointerDown={event => event.preventDefault()} onClick={() => format(kind)}><Icon size={19} /></button>)}<button type="button" aria-label="撤销" disabled={locked || !undo.current.length} onPointerDown={event => event.preventDefault()} onClick={() => history('undo')}><Undo2 size={19} /></button><button type="button" aria-label="重做" disabled={locked || !redo.current.length} onPointerDown={event => event.preventDefault()} onClick={() => history('redo')}><Redo2 size={19} /></button></div>
-          {options && <div className="oo-editor-format-options"><button type="button" className="oo-editor-close-options" aria-label="关闭格式设置" onClick={() => setOptions(null)}><X size={18} /></button>{options === 'link' ? <><label>链接地址<input type="url" value={linkUrl} onChange={event => setLinkUrl(event.target.value)} placeholder="https://" /></label><label>显示文字<input value={linkLabel} maxLength={200} onChange={event => setLinkLabel(event.target.value)} /></label></> : <label>代码语言{context.codeLanguages.length ? <select value={language} onChange={event => setLanguage(event.target.value)}>{context.codeLanguages.map(item => <option value={item.value} key={item.value}>{item.label}</option>)}</select> : <span>纯文本（服务器未提供语言列表）</span>}</label>}<Button type="button" rounded tonal onClick={() => { try { const result = formatEditorText(body, selection.current.start, selection.current.end, options, { url: linkUrl, label: linkLabel, language }); commit(result); setOptions(null); setError(''); } catch (failure) { setError((failure as Error).message); } }}>插入{options === 'link' ? '链接' : '代码'}</Button></div>}
-          <textarea ref={bodyRef} className="oo-editor-body" aria-label="正文" name="content" value={body} disabled={locked || !context.canPreview} placeholder="使用 Markdown 记录想法…" onSelect={remember} onClick={remember} onKeyUp={remember} onBlur={remember} onChange={event => { const next = event.target.value; if (editorLength(next) > 40000) { setError('正文最多 40000 字。'); return; } undo.current.push({ value: body, ...selection.current }); if (undo.current.length > 100) undo.current.shift(); redo.current = []; if (context.bodyKey) change(context.controls.find(control => control.key === context.bodyKey)!, next); selection.current = { start: event.target.selectionStart, end: event.target.selectionEnd }; }} onKeyDown={event => { if (event.key === 'Tab') { event.preventDefault(); remember(); format(event.shiftKey ? 'outdent' : 'indent'); } if ((event.ctrlKey || event.metaKey) && ['b', 'i', 'z', 'y'].includes(event.key.toLowerCase())) { event.preventDefault(); remember(); const key = event.key.toLowerCase(); if (key === 'z' || key === 'y') history(key === 'y' || event.shiftKey ? 'redo' : 'undo'); else format(key === 'b' ? 'bold' : 'italic'); } }} />
-        </> : <><div className="oo-editor-preview" onClick={previewLink} dangerouslySetInnerHTML={{ __html: preview || '<p>暂无预览正文。</p>' }} />{previewDirty && <p className="oo-editor-help">正文已变化，点击预览重新生成。</p>}</>}
+        <div className="oo-editor-body-bar">
+          <span>正文 <small>{editorLength(body)} / 40000</small></span>
+          <div>{(['write', 'compare', 'preview'] as const).map(tab => (
+            <button key={tab} type="button" className={mode === tab ? 'active' : ''} aria-pressed={mode === tab}
+              disabled={locked || (tab !== 'write' && !context.canPreview)}
+              onClick={() => tab === 'write' ? setMode(tab) : void showPreview(tab)}>
+              {tab === 'write' ? '编辑' : tab === 'compare' ? '对照' : '预览'}
+            </button>
+          ))}</div>
+        </div>
+        {mode !== 'preview' && <>
+          <div className="oo-editor-tools" aria-label="Markdown 格式工具">{tools.map(({ format: kind, label, Icon }) => <button key={kind} type="button" aria-label={label} title={label} aria-expanded={kind === "link" || kind === "code" ? options === kind : undefined} disabled={locked || !context.canPreview} onPointerDown={event => event.preventDefault()} onClick={() => format(kind)}><Icon size={19} /></button>)}<button type="button" aria-label="撤销" disabled={locked || !undo.current.length} onPointerDown={event => event.preventDefault()} onClick={() => history('undo')}><Undo2 size={19} /></button><button type="button" aria-label="重做" disabled={locked || !redo.current.length} onPointerDown={event => event.preventDefault()} onClick={() => history('redo')}><Redo2 size={19} /></button></div>
+          <button type="button" className="oo-style-trigger" aria-expanded={options === 'style'} disabled={locked || !context.canPreview}
+            onPointerDown={event => event.preventDefault()} onClick={() => {
+              remember(); setStyleError(''); setOptions(options === 'style' ? null : 'style');
+            }}>字色与字号<ChevronDown size={16} aria-hidden="true" /></button>
+          {options === 'style' && <div className="oo-style-panel">
+            <div role="group" aria-label="字色">
+              {Object.entries(editorColors).map(([color, label]) => <button type="button" key={color}
+                aria-label={'字色：' + label} disabled={locked} onClick={() => applyStyle({ color: color as keyof typeof editorColors })}>
+                <i className={'o-text-' + color} aria-hidden="true" />{label}
+              </button>)}
+            </div>
+            <div role="group" aria-label="字号">
+              {Object.entries(editorSizes).map(([size, label]) => <button type="button" key={size}
+                aria-label={'字号：' + label} disabled={locked} onClick={() => applyStyle({ size: size as keyof typeof editorSizes })}>
+                {label}
+              </button>)}
+            </div>
+            <button type="button" disabled={locked} onClick={() => applyStyle('clear')}>清除字色和字号</button>
+            {styleError && <p role="alert">{styleError}</p>}
+          </div>}
+          {options && options !== 'style' && <div className="oo-editor-format-options" onKeyDown={event => {
+            if (event.key === 'Escape') { event.preventDefault(); setOptions(null); }
+            if (event.key === 'Enter' && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              applyOptions();
+            }
+          }}>
+            <button type="button" className="oo-editor-close-options" aria-label="关闭格式设置" onClick={() => setOptions(null)}><X size={18} /></button>
+            {options === 'link' ? <>
+              <label>链接地址<input type="url" value={linkUrl} onChange={event => setLinkUrl(event.target.value)} placeholder="https://" disabled={locked} /></label>
+              <label>显示文字<input value={linkLabel} maxLength={200} onChange={event => setLinkLabel(event.target.value)} disabled={locked} /></label>
+            </> : <label>代码语言{context.codeLanguages.length
+              ? <select value={language} onChange={event => setLanguage(event.target.value)} disabled={locked}>{context.codeLanguages.map(item => <option value={item.value} key={item.value}>{item.label}</option>)}</select>
+              : <span>纯文本（服务器未提供语言列表）</span>}</label>}
+            <Button type="button" rounded tonal disabled={locked} onClick={applyOptions}>
+              {options === 'link' ? linkTarget?.editing ? '更新链接' : '插入链接' : '插入代码'}
+            </Button>
+          </div>}
+        </>}
+        <div className={mode === 'compare' ? 'oo-editor-compare' : undefined}>
+          <textarea hidden={mode === 'preview'} ref={bodyRef} className="oo-editor-body" aria-label="正文" name="content" value={body} disabled={locked || !context.canPreview} placeholder="使用 Markdown 记录想法…" onSelect={remember} onClick={remember} onKeyUp={remember} onBlur={remember} onChange={event => { const next = event.target.value; if (editorLength(next) > 40000) { setError('正文最多 40000 字。'); return; } if (options) setOptions(null); undo.current.push({ value: body, ...selection.current }); if (undo.current.length > 100) undo.current.shift(); redo.current = []; if (context.bodyKey) change(context.controls.find(control => control.key === context.bodyKey)!, next); selection.current = { start: event.target.selectionStart, end: event.target.selectionEnd }; }} onKeyDown={event => { if (event.key === 'Tab') { event.preventDefault(); remember(); format(event.shiftKey ? 'outdent' : 'indent'); } if ((event.ctrlKey || event.metaKey) && ['b', 'i', 'z', 'y'].includes(event.key.toLowerCase())) { event.preventDefault(); remember(); const key = event.key.toLowerCase(); if (key === 'z' || key === 'y') history(key === 'y' || event.shiftKey ? 'redo' : 'undo'); else format(key === 'b' ? 'bold' : 'italic'); } }} />
+          {mode !== 'write' && <section className="oo-preview-pane" aria-label="正文预览">
+            {previewDirty && <p className="oo-editor-help" role="status">内容已变化，点按「{mode === 'compare' ? '对照' : '预览'}」更新预览。</p>}
+            <div className="oo-editor-preview" onClick={previewLink} dangerouslySetInnerHTML={{ __html: preview || '<p>暂无预览正文。</p>' }} />
+          </section>}
+        </div>
         <details className="oo-editor-media" open><summary>图片与附件 <small>{context.assets.length}</small></summary><div className="oo-editor-media-tools"><button type="button" disabled={locked || uncertain || !context.uploads.image} onClick={() => { remember(); fileImage.current?.click(); }}><ImagePlus size={18} />图片</button><button type="button" disabled={locked || uncertain || !context.uploads.txt} onClick={() => { remember(); fileText.current?.click(); }}><Upload size={18} />TXT / MD</button><button type="button" disabled={locked || !context.canPreview} onClick={() => { remember(); fileImport.current?.click(); }}><FileText size={18} />导入正文</button><button type="button" disabled={locked || uncertain || !context.uploads.zip} aria-describedby="oo-editor-zip-reason" onClick={() => { remember(); fileArchive.current?.click(); }}><Upload size={18} />大附件</button></div><p id="oo-editor-zip-reason" className="oo-editor-help">{context.uploads.reason || `单个大附件最多 ${(context.uploads.maxFileBytes / 1073741824).toFixed(2)} GiB，上传完成后才可发布。`}</p>{(!context.uploads.image || !context.uploads.txt) && <p className="oo-editor-help">当前账号未开放此类上传，或编辑信息尚未完整加载。</p>}
           <input ref={fileArchive} type="file" hidden onChange={event => void upload(event, 'zip')} /><input ref={fileImage} type="file" hidden accept="image/jpeg,image/png,image/webp" onChange={event => void upload(event, 'image')} /><input ref={fileText} type="file" hidden accept=".txt,.md,text/plain,text/markdown" onChange={event => void upload(event, 'txt')} /><input ref={fileImport} type="file" hidden accept=".txt,.md,text/plain,text/markdown" onChange={event => void upload(event, 'import')} />
           {uploadProgress && <div className="oo-editor-upload" role="status"><strong>{pendingUpload?.file.name || '附件'}</strong><progress max={100} value={uploadProgress.percent} /><span>{uploadProgress.phase === 'failed' ? '上传结果未确认，请核对或重试原文件。' : uploadProgress.phase === 'confirmed' ? '已确认上传' : uploadProgress.phase === 'finishing' ? '分片已传输，正在校验合并…' : uploadProgress.phase === 'cancelling' ? '正在取消并核对结果…' : uploadProgress.phase === 'retrying' ? '正在重试分片…' : uploadProgress.percent !== undefined ? `已确认 ${uploadProgress.percent}%` : '正在传输并等待确认…'}</span>{pendingUpload && uploading && <button type="button" disabled={uploadProgress.phase === 'cancelling'} onClick={() => void cancelEditorUpload(context)}>取消上传</button>}{pendingUpload && !uploading && canRetryEditorUpload(context, pendingUpload.file) && <button type="button" disabled={locked} onClick={() => void startUpload(pendingUpload.file, pendingUpload.kind)}>用原文件重试核对</button>}</div>}
-          <div className="oo-editor-assets">{context.assets.map(asset => { const removed = asset.removeControl && values[asset.removeControl] === true; return <article key={asset.key} className={removed ? 'oo-editor-asset removed' : 'oo-editor-asset'}>{asset.url && <img src={asset.url} alt={asset.label} loading="lazy" />}<div className="oo-editor-asset-content"><strong>{asset.label}</strong><div className="oo-editor-asset-actions"><button type="button" disabled={locked || !asset.canInsert || Boolean(removed) || mode !== 'write'} onClick={() => format('paragraph', '\n' + editorAssetToken(asset, alignments[asset.key] || 'center') + '\n')}>插入正文</button>{asset.kind === 'image' && <select aria-label={`${asset.label}对齐`} value={alignments[asset.key] || body.match(new RegExp(`oo-image:${asset.key}\\)\\{(left|center|right)\\}`))?.[1] || 'center'} disabled={locked || Boolean(removed)} onChange={event => { const alignment = event.target.value as 'center' | 'left' | 'right'; setAlignments(previous => ({ ...previous, [asset.key]: alignment })); const updated = alignEditorAsset(body, asset, alignment); if (updated !== body) commit({ value: updated, start: selection.current.start, end: selection.current.end }); }}><option value="center">居中</option><option value="left">左对齐</option><option value="right">右对齐</option></select>}{asset.canRemove && <button type="button" aria-label={`移除${asset.label}`} disabled={locked || uncertain} onClick={() => setRemoveTarget(asset)}><Trash2 size={15} />移除草稿</button>}</div>{[asset.footerControl, asset.removeControl].map(key => { const control = context.controls.find(item => item.key === key); return control ? field(control) : null; })}</div></article>; })}</div>
+          <div className="oo-editor-assets">{context.assets.map(asset => { const removed = asset.removeControl && values[asset.removeControl] === true; return <article key={asset.key} className={removed ? 'oo-editor-asset removed' : 'oo-editor-asset'}>{asset.url && <img src={asset.url} alt={asset.label} loading="lazy" />}<div className="oo-editor-asset-content"><strong>{asset.label}</strong><div className="oo-editor-asset-actions"><button type="button" disabled={locked || !asset.canInsert || Boolean(removed) || mode === 'preview'} onClick={() => format('paragraph', '\n' + editorAssetToken(asset, alignments[asset.key] || 'center') + '\n')}>插入正文</button>{asset.kind === 'image' && <select aria-label={`${asset.label}对齐`} value={alignments[asset.key] || body.match(new RegExp(`oo-image:${asset.key}\\)\\{(left|center|right)\\}`))?.[1] || 'center'} disabled={locked || Boolean(removed)} onChange={event => { const alignment = event.target.value as 'center' | 'left' | 'right'; setAlignments(previous => ({ ...previous, [asset.key]: alignment })); const updated = alignEditorAsset(body, asset, alignment); if (updated !== body) commit({ value: updated, start: selection.current.start, end: selection.current.end }); }}><option value="center">居中</option><option value="left">左对齐</option><option value="right">右对齐</option></select>}{asset.canRemove && <button type="button" aria-label={`移除${asset.label}`} disabled={locked || uncertain} onClick={() => setRemoveTarget(asset)}><Trash2 size={15} />移除草稿</button>}</div>{[asset.footerControl, asset.removeControl].map(key => { const control = context.controls.find(item => item.key === key); return control ? field(control) : null; })}</div></article>; })}</div>
         </details>
         <div className="oo-editor-sync">
           <p className="oo-editor-help" role="status">{note}</p>

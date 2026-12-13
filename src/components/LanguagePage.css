@@ -20,3 +20,8 @@
 .oo-language-options label > span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .oo-language-options small { color: var(--oo-secondary); font-size: 11px; }
 .oo-language-reset { width: 100%; margin-bottom: 12px; }
+
+.oo-language-search { display:flex; align-items:center; gap:8px; padding-inline:14px 5px; background:var(--oo-surface); border-radius:22px; margin-bottom:16px; color:var(--oo-secondary); }
+.oo-language-search input { min-width:0; flex:1; color:var(--oo-text); background:transparent; min-height:44px; border:none; font-size:15px; }
+.oo-language-search input::-webkit-search-cancel-button { display:none; }
+.oo-language-search button { display:grid; place-items:center; width:42px; height:42px; color:inherit; border:none; background:transparent; }

@@ -1,0 +1,25 @@
+.oo-feedback-card, .oo-community-guide { padding: 14px; background: var(--oo-surface); border: 1px solid var(--oo-outline); border-radius: 18px; margin-block: 5px; min-width: 0; }
+.oo-feedback-card header, .oo-feedback-card header button, .oo-feedback-state, .oo-feedback-state > *, .oo-feedback-support, .oo-community-guide summary { display: flex; align-items: center; gap: 7px; }
+.oo-feedback-card button, .oo-community-guide button { overflow-wrap: anywhere; }
+.oo-feedback-card header button { max-width: 100%; min-width: 0; min-height: 42px; padding: 0; text-align: start; border: 0; color: var(--oo-text); background: transparent; font-size: 14px; font-weight: 600; }
+.oo-feedback-card header bdi { min-width: 0; overflow-wrap: anywhere; }
+.oo-feedback-card header svg, .oo-community-guide summary svg { flex-shrink: 0; color: var(--oo-primary-strong); }
+.oo-feedback-card time { margin-inline-start: auto; flex: none; color: var(--oo-secondary); font-size: 12px; }
+.oo-feedback-state { flex-wrap: wrap; margin-block: 6px; color: var(--oo-primary-strong); }
+.oo-feedback-state > * { font-size: 12px; gap: 4px; }
+.oo-feedback-state strong { border-radius: 10px; background: var(--oo-primary-soft); padding: 4px 9px; }
+.oo-feedback-support { border: 0; border-radius: 22px; min-height: 42px; padding: 0 14px; background: var(--oo-surface-high); color: var(--oo-primary-strong); font-size: 13px; }
+.oo-feedback-support span { font-weight: 600; }
+.oo-feedback-card .oo-forum-remote > button { min-height: 42px; border-radius: 22px; }
+.oo-community-guide { background: var(--oo-surface-high); margin-block: 10px; padding: 0 14px; border: 0; }
+.oo-community-guide summary { min-height: 54px; list-style: none; font-size: 15px; font-weight: 560; }
+.oo-community-guide summary::-webkit-details-marker { display: none; }
+.oo-community-guide summary span { flex: 1; overflow-wrap: anywhere; }
+.oo-community-guide[open] summary svg:last-child { transform: rotate(180deg); }
+.oo-community-guide > div { padding-bottom: 8px; }
+.oo-community-guide .oo-forum-link { background: var(--oo-surface); }
+@media (prefers-reduced-motion: no-preference) {
+  .oo-community-guide summary svg { transition: transform 180ms ease-out; }
+  .oo-community-guide[open] > div { animation: oo-guide-open 170ms ease-out; }
+  @keyframes oo-guide-open { from { transform: translateY(-3px); opacity: .3; } }
+}

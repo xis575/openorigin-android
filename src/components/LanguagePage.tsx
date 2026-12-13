@@ -1,9 +1,14 @@
-import { ArrowLeft, Check, Languages, LoaderCircle, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, Check, Languages, LoaderCircle, RefreshCw, Search, X } from 'lucide-react';
 import { UI_LANGUAGES, useUiText } from '../lib/ui-language';
 import './LanguagePage.css';
 
 export default function LanguagePage({ onBack }: { onBack: () => void }) {
   const { t, language, status, error, setLanguage, retry, resetLanguage } = useUiText();
+  const [query, setQuery] = useState('');
+  const lookup = query.trim().toLowerCase();
+  const filtered = UI_LANGUAGES.filter(option => [option.label, option.id, option.badge, option.lang, option.edgeTo]
+    .some(term => term.toLowerCase().includes(lookup)));
   const selected = UI_LANGUAGES.find(option => option.id === language)!;
   const displayed = status === 'ready' ? selected : UI_LANGUAGES[0];
   return <section className="oo-language-page" aria-label={t('界面语言')} lang={displayed.lang} dir={displayed.rtl ? 'rtl' : 'ltr'}>
@@ -15,7 +20,13 @@ export default function LanguagePage({ onBack }: { onBack: () => void }) {
         <span>{status === 'error' ? t(error) : status === 'loading' ? t('正在加载界面翻译…') : status === 'ready' ? t('界面语言已更新') : t('使用简体中文原文，无需联网。')}</span>
         {status === 'error' && <button type="button" onClick={retry}><RefreshCw size={17} aria-hidden="true" />{t('重试翻译')}</button>}
       </div>
-      <fieldset className="oo-language-options"><legend>{t('选择界面语言')}</legend>{UI_LANGUAGES.map(option => <label key={option.id} className={option.id === language ? 'is-selected' : undefined}>
+      <div className="oo-language-search">
+        <Search size={18} aria-hidden="true" />
+        <input type="search" autoComplete="off" placeholder={t('搜索语言')} aria-label={t('搜索语言')} value={query} onChange={event => setQuery(event.target.value)} />
+        {query && <button type="button" aria-label={t('清空搜索')} onClick={() => setQuery('')}><X size={18} /></button>}
+      </div>
+      {!filtered.length && <p role="status" className="oo-language-help">{t('没有匹配的语言')}</p>}
+      <fieldset className="oo-language-options"><legend>{t('选择界面语言')}</legend>{filtered.map(option => <label key={option.id} className={option.id === language ? 'is-selected' : undefined}>
         <input type="radio" name="oo-ui-language" value={option.id} checked={option.id === language} onChange={() => setLanguage(option.id)} />
         <span lang={option.lang} dir={option.rtl ? 'rtl' : 'ltr'}>{option.label}</span><small>{option.badge}</small>
       </label>)}</fieldset>

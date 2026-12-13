@@ -393,8 +393,44 @@ export async function uploadEditorFile(context: EditorContext, values: EditorVal
 
 export async function importEditorText(file: File): Promise<string> { if (file.size < 1 || file.size > 262144 || !/\.(txt|md)$/i.test(file.name)) throw new EditorError('导入文件须为 TXT 或 MD，大小不超过 256 KiB。', 'invalid'); const buffer = await file.arrayBuffer(); let value: string; try { value = new TextDecoder('utf-8', { fatal: true }).decode(buffer); } catch { throw new EditorError('文件须使用 UTF-8 编码。', 'invalid'); } if (/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(value)) throw new EditorError('文件包含非文本控制字符。', 'invalid'); return value; }
 
-export type EditorFormat = 'bold' | 'italic' | 'strike' | 'heading' | 'list' | 'olist' | 'quote' | 'table' | 'inline' | 'code' | 'link' | 'indent' | 'outdent' | 'paragraph';
+export type EditorFormat = 'bold' | 'italic' | 'strike' | 'heading' | 'list' | 'olist' | 'quote' | 'table' | 'inline' | 'code' | 'link' | 'indent' | 'outdent' | 'proseIndent' | 'paragraph';
 export interface EditorSelection { value: string; start: number; end: number }
+// Link controls edit the whole destination even if the cursor is in its label.
+// The displayed range is kept separate from the textarea's live selection.
+export function editorLinkTarget(value: string, start: number, end: number) {
+  const raw = { start, end, label: value.slice(start, end), url: '' };
+  for (const match of value.matchAll(/(!?)\[([^\]\n]{1,200})\]\((https?:\/\/[^\s<>()]{1,1600})\)/gi)) {
+    const finish = match.index + match[0].length;
+    if (match.index <= start && end <= finish) {
+      return match[1] ? raw : { start: match.index, end: finish, label: match[2], url: match[3] };
+    }
+  }
+  for (const match of value.matchAll(/https?:\/\/[^\s<>\x60\[\]]+/gi)) {
+    if (match.index > start || match.index + match[0].length < end) continue;
+    let url = match[0].replace(/[.,;:!?，。；：！？、]+$/u, '');
+    const unmatched = url.split(')').length - url.split('(').length;
+    const trim = Math.min(unmatched, url.match(/\)+$/)?.[0].length || 0);
+    if (trim > 0) url = url.slice(0, -trim);
+    if (end <= match.index + url.length) return { start: match.index, end: match.index + url.length, label: '', url };
+  }
+  return raw;
+}
+
+function proseLine(text: string, caret: number) {
+  const start = text.slice(0, caret).lastIndexOf('\n') + 1;
+  const line = text.slice(start).split('\n', 1)[0];
+  const leading = line.match(/^[ \t\u00a0\u3000]*/)![0];
+  let fence = 0;
+  for (const [, ticks, language] of text.slice(0, start).matchAll(/^(\x60{3,})([\w+.#-]{0,40})[ \t]*$/gm)) {
+    if (!fence) fence = ticks.length;
+    else if (!language && ticks.length >= fence) fence = 0;
+  }
+  if (fence || /^(?:\x60{3,}|#{1,6}\s|[-*+]\s|\d+\.\s|>|\||---$|!\[)/.test(line.slice(leading.length))) {
+    throw new EditorError('缩进两格仅适用于普通正文。', 'invalid');
+  }
+  return { start, end: start + leading.length };
+}
+
 export function formatEditorText(value: string, start: number, end: number, format: EditorFormat, options: { url?: string; label?: string; language?: string; text?: string } = {}): EditorSelection {
   start = Math.max(0, Math.min(value.length, start)); end = Math.max(start, Math.min(value.length, end));
   const selected = value.slice(start, end); let replacement = '', inner = 0, length: number | undefined;
@@ -403,11 +439,95 @@ export function formatEditorText(value: string, start: number, end: number, form
   else if (format === 'link') { const url = options.url?.trim() || '', label = options.label?.trim() || ''; try { const parsed = new URL(url); if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || /[\s<>`\[\]]/.test(url) || url.length > 1600 || /[\]\r\n]/.test(label) || label.length > 200) throw new Error(); } catch { throw new EditorError('请输入完整 http:// 或 https:// 链接；显示文字最多 200 字。', 'invalid'); } const address = url.replace(/\(/g, '%28').replace(/\)/g, '%29'); replacement = label && label !== url ? `[${label}](${address})` : address; }
   else if (format === 'code') { const code = selected || '在这里粘贴代码'; const language = options.language || ''; if (!/^[a-zA-Z0-9_+#.-]{0,40}$/.test(language)) throw new EditorError('代码语言无效。', 'invalid'); const fence = '`'.repeat(Math.max(3, ...(code.match(/`+/g) || []).map(run => run.length + 1))); replacement = `${fence}${language}\n${code}\n${fence}`; }
   else if (format === 'table') replacement = '| 列1 | 列2 |\n| --- | --- |\n| 内容 | 内容 |';
-  else if (format === 'paragraph') replacement = '\n\n';
+  else if (format === 'paragraph') {
+    let before = start, after = start;
+    while (value[before - 1] === '\n') before--;
+    while (value[after] === '\n') after++;
+    replacement = '\n'.repeat(Math.max(0, 2 - (after - before)));
+    inner = replacement.length;
+    length = Math.max(0, end - after);
+    start = end = after;
+  } else if (format === 'proseIndent') {
+    // Unlike Tab in source code, the mobile prose control uses two full-width spaces.
+    const line = proseLine(value, start);
+    replacement = '\u3000\u3000';
+    inner = replacement.length + Math.max(0, start - line.end);
+    length = Math.max(0, end - Math.max(start, line.end));
+    start = line.start;
+    end = line.end;
+  }
   else if (format === 'indent' || format === 'outdent') { start = value.lastIndexOf('\n', start - 1) + 1; const lineEnd = value.indexOf('\n', end); end = lineEnd < 0 ? value.length : lineEnd; replacement = value.slice(start, end).split('\n').map(line => format === 'indent' ? '  ' + line : line.replace(/^(?: {1,2}|\t)/, '')).join('\n'); }
   else { const source = selected || (format === 'heading' ? '小标题' : format === 'quote' ? '引用内容' : '列表内容'); replacement = source.split('\n').map((line, index) => (format === 'heading' ? '## ' : format === 'list' ? '- ' : format === 'olist' ? `${index + 1}. ` : '> ') + line).join('\n'); }
   if (['heading', 'list', 'olist', 'quote', 'table', 'code'].includes(format) && options.text === undefined) { replacement = (start > 0 && value[start - 1] !== '\n' ? '\n\n' : '') + replacement + (end < value.length && value[end] !== '\n' ? '\n\n' : ''); }
   const updated = value.slice(0, start) + replacement + value.slice(end);
   if (editorLength(updated) > 40_000) throw new EditorError('正文最多 40000 字，当前输入已保留。', 'invalid');
   return { value: updated, start: start + (length === undefined ? replacement.length : inner), end: start + (length === undefined ? replacement.length : inner + length) };
+}
+
+export const editorColors = { default: '默认', red: '红色', amber: '琥珀色', green: '绿色', blue: '蓝色', purple: '紫色' } as const;
+export const editorSizes = { small: '小号', normal: '标准', large: '大号', xlarge: '特大' } as const;
+export type EditorStyle = { color: keyof typeof editorColors } | { size: keyof typeof editorSizes } | 'clear';
+
+// Forum font markup is line-scoped. Pair only balanced tags and keep code literal.
+// Cutting a styled run into separate ranges lets callers change one property
+// without losing the other, including when a selection spans multiple lines.
+export function styleEditorText(value: string, start: number, end: number, style: EditorStyle): EditorSelection {
+  type Tag = { start: number; end: number; kind: string; token: string };
+  let offset = 0, fence = 0, output = '', first = -1, last = -1;
+  for (const line of value.split('\n')) {
+    const base = offset;
+    offset += line.length + 1;
+    if (base) output += '\n';
+    const block = line.match(/^(\x60{3,})([^\x60]*)$/);
+    const protectedLine = fence > 0 || !!block;
+    if (block && !fence) fence = block[1].length;
+    else if (block && block[1].length >= fence && !block[2].trim()) fence = 0;
+    if (protectedLine || base > end || base + line.length < start) { output += line; continue; }
+    const tags = new Map<number, Tag>(), stack: Tag[] = [];
+    const code = new Map<number, number>();
+    for (const m of line.matchAll(/\x60[^\x60]*\x60|\[(?:color=(default|red|amber|green|blue|purple)|size=(small|normal|large|xlarge)|\/(size|color))\]/g)) {
+      const a = m.index + base, b = a + m[0].length;
+      if (m[0].charCodeAt(0) === 96) { code.set(a, b); continue; }
+      const tag = { start: a, end: b, kind: m[3] || (m[1] ? 'color' : 'size'), token: m[1] || m[2] || '' };
+      if (!m[3]) stack.push(tag);
+      else if (stack.at(-1)?.kind === tag.kind) {
+        const open = stack.pop()!;
+        tags.set(open.start, open); tags.set(a, tag);
+        if (start === end && start >= open.end && start <= a && (style === 'clear' || tag.kind in style)) {
+          start = open.end; end = a;
+        }
+      }
+    }
+    if (start === end) { output += line; continue; }
+    const history: {color: string;size: string}[] = [];
+    let props = {color:'default', size:'normal'};
+    let i = base;
+    while (i < base + line.length) {
+      const tag = tags.get(i);
+      if (tag) {
+        if (tag.token) { history.push(props); props = { ...props, [tag.kind]: tag.token }; }
+        else props = history.pop()!;
+        i = tag.end;
+        continue;
+      }
+      const literal = code.get(i);
+      const a = i;
+      if (literal) i = literal;
+      else {
+        i++;
+        while (i < base + line.length && i !== start && i !== end && !tags.has(i) && !code.has(i)) i++;
+      }
+      const selected = !literal && a >= start && i <= end;
+      const applied = !selected ? props : style === 'clear' ? {color:'default',size:'normal'} : {...props,...style};
+      const begin = output.length;
+      let part = line.slice(a - base, i - base);
+      if (applied.color !== 'default') part = '[color=' + applied.color + ']' + part + '[/color]';
+      if (applied.size !== 'normal') part = '[size=' + applied.size + ']' + part + '[/size]';
+      output += part;
+      if (selected) { if (first < 0) first = begin; last = output.length; }
+    }
+  }
+  if (first < 0) throw new EditorError('请先选中普通正文，或将光标放入已有样式的文字。', 'invalid');
+  if (editorLength(output) > 40000) throw new EditorError('正文最多 40000 字，当前输入已保留。', 'invalid');
+  return { value: output, start: first, end: last };
 }
