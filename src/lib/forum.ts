@@ -190,17 +190,23 @@ export function parseHome(html: string): HomeData {
   };
 }
 
-function feedSummary(raw: string | null, title: string): string | undefined {
+export function feedSummary(raw: string | null, title: string): string | undefined {
   if (!raw?.trim()) return undefined;
   // Only the list tooltip is an excerpt. Leave code examples and ordinary Markdown alone.
   const preview = raw.trim();
   if (preview.replace(/\s+/g, ' ') === title) return undefined;
-  if (/`|^\s*~~~|\\!\[/m.test(preview)) return preview;
+  if (/`|^\s*~~~|\\!?\[/m.test(preview)) return preview;
 
   const alignmentOnly = /^(?:\{(?:left|center|right)\} *)+$/;
   const lines = preview
-    .replace(/!\[图片\]\(oo-image:[\w-]{1,160}\)(?:\{(?:left|center|right)\})?/g, ' ')
-    .replace(/!\[图片\]\(oo-(?:im|ima|imag|image|image:[\w-]{0,160})(?:…|\.{3})?$/, '')
+    // Published keys may include extensions. Keep file labels but not the internal key.
+    .replace(/(!?)\[([^\]\r\n]{0,180})\]\(oo-(image|file):([\w.-]{1,160})\)(\{(?:left|center|right)\})?/g,
+      (token, bang, label, kind, key, alignment) => {
+        if (Boolean(bang) !== (kind === 'image') || !/^[\w-]+(?:\.[\w-]+)*$/.test(key)) return token;
+        return kind === 'image' ? ' ' : label + (alignment || '');
+      })
+    .replace(/!\[[^\]\r\n]{0,180}\]\(oo-(?:im|ima|imag|image|image:[\w.-]{0,160})(?:…|\.{3})?$/, '')
+    .replace(/\[([^\]\r\n]{1,180})\]\(oo-(?:fi|fil|file|file:[\w.-]{0,160})(?:…|\.{3})?$/, '$1')
     .split(/\r?\n/)
     .map(line => line.replace(/\s+/g, ' ').trim())
     .filter(line => line && !alignmentOnly.test(line));

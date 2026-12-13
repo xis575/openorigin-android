@@ -127,6 +127,27 @@ describe('信息流摘要清理', () => {
     expect(summary('相册分享\n{left} {right}\n![图片](oo-image:a4…')).toBeUndefined();
   });
 
+  it('清理已发布图片的扩展名和截断标记，文件引用只保留显示名', () => {
+    const id = '0123456789abcdef01234567';
+    for (const extension of ['jpg', 'jpeg', 'png', 'webp', 'thumb.v2.JPG']) {
+      expect(summary('相册分享\n![图片](oo-image:' + id + '.' + extension + '){right}')).toBeUndefined();
+    }
+    expect(summary('封面 ![花](oo-image:' + id + '.jpg){left} 拍于清晨')).toBe('封面 拍于清晨');
+    expect(summary('说明 ![图片](oo-image:' + id + '.jp…')).toBe('说明');
+    expect(summary('[说明](oo-file:demo.txt) [步骤](oo-file:v2.a.md) [下载](oo-file:pack_1-2.zip)')).toBe('说明 步骤 下载');
+    expect(summary('下载 [附件](oo-file:pack.zi...')).toBe('下载 附件');
+  });
+
+  it('不清理错误键、示例代码或普通链接', () => {
+    for (const key of ['.jpg', 'img..jpg', 'f.', '../demo', 'a/b', 'img.jpg?x', 'x'.repeat(161)]) {
+      const preview = '![图片](oo-image:' + key + ') [说明](oo-file:' + key + ')';
+      expect(summary(preview)).toBe(preview);
+    }
+    for (const preview of ['[说明](notes.md)', '\\[示例](oo-file:demo.txt)', '`[示例](oo-file:demo.zip)`', '![封面](https://example.test/demo.jpg)']) {
+      expect(summary(preview)).toBe(preview);
+    }
+  });
+
   it('保留有效文字、普通 Markdown、变量与代码示例', () => {
     expect(summary('封面 ![图片](oo-image:img_42){center} 拍于清晨')).toBe('封面 拍于清晨');
     for (const preview of ['变量 {center} 的取值', '![图片](diagram.png)', '参数 `![图片](oo-image:test){right}`', 'foo {center: true}']) {

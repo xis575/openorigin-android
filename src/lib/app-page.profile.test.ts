@@ -70,6 +70,13 @@ describe('个人资料的已发布HTML结构', () => {
     expect(fetchMock.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true);
   });
 
+  it('成员主页帖子卡片与信息流使用相同的附件摘要规则', () => {
+    const preview = '![图片](oo-image:0123456789abcdef01234567.jpg){center} [下载](oo-file:demo.v1.zip)';
+    const nodes = flat(parseAppPage(wrap(topic.replace('独立合成的帖子摘要', preview)), path).nodes);
+    const card = nodes.find(node => node.kind === 'topic-card');
+    expect(card?.kind === 'topic-card' && card.topic.summary).toBe('下载');
+  });
+
   it('已知帖子类名缺少可选标记或改为div时，仍按唯一真实标题地址识别，不依赖数值排列', () => {
     const variants = [topic.replace(' data-topic-id="42"', ''), topic.replace(' data-topic-link', ''), topic.replace(' data-topic-id="42"', '').replace(' data-topic-link', ''), topic.replace('<article', '<div').replace('</article>', '</div>')];
     for (const html of variants) {

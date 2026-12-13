@@ -406,3 +406,203 @@ describe('对照编辑与格式面板', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('手机端编辑旧帖与附件', () => {
+  function editPage() {
+    const form = editorHtml.replace('value="post"', 'value="edit_post"').replace('name="id" value="0"', 'name="id" value="42"')
+      .replace('服务器草稿', '首段\n![封面](oo-image:a01234bcdef5678901234543.jpg){right}\n结尾')
+      .replace('</form>', `<div data-bump-box data-bump-server-allowed="1">
+        <label><input type="checkbox" data-bump-check name="bump" value="yes">重新顶帖</label>
+        <label><input type="checkbox" name="bump_notify_watchers" checked>通知关注者</label>
+      </div>
+      <div data-editor-assets><div data-asset-key="a01234bcdef5678901234543.jpg" data-asset-kind="image"><span>封面图</span>
+        <label><input type="checkbox" name="footer_images[]" value="a01234bcdef5678901234543.jpg" checked>附在帖末</label>
+        <button data-asset-insert type="button">插入</button>
+        <label><input type="checkbox" data-asset-remove-on-save name="remove_images[]" value="a01234bcdef5678901234543.jpg">保存时移除</label>
+      </div></div></form>`);
+    return new Response(form, { headers: { 'Content-Type': 'text/html' } });
+  }
+  const check = async (name: string) => {
+    const input = host.querySelector<HTMLInputElement>('input[name="' + name + '"]')!;
+    await act(async () => input.click());
+  };
+
+  it('旧帖不展示新帖草稿，重新插入使用原对齐，顶帖保存后不会二次提交', async () => {
+    fetchMock.mockResolvedValueOnce(editPage()).mockResolvedValueOnce(json({ location: '/msg?id=42' }));
+    const props = await mount({ path: '/add?id=42' });
+    const body = host.querySelector<HTMLTextAreaElement>('textarea[name=content]')!;
+    expect(host.textContent).not.toContain('保存草稿');
+    expect(host.querySelector<HTMLSelectElement>('.oo-editor-asset select')?.value).toBe('right');
+    body.setSelectionRange(body.value.length, body.value.length);
+    await click('插入正文');
+    expect(body.value.match(/oo-image:a01234bcdef5678901234543.jpg\)\{right\}/g)).toHaveLength(2);
+    expect(host.textContent).not.toContain('通知关注者');
+    await check('bump');
+    expect(host.textContent).toContain('通知关注者');
+    await click('保存并重新顶帖');
+    const data = fetchMock.mock.calls[1][1]?.body as FormData;
+    expect(data.get('action')).toBe('edit_post');
+    expect(data.get('id')).toBe('42');
+    expect(data.get('bump')).toBe('yes');
+    expect(data.get('bump_notify_watchers')).toBe('on');
+    expect(data.get('content')).toEqual(body.value);
+    expect(data.getAll('footer_images[]')).toEqual(['a01234bcdef5678901234543.jpg']);
+    expect(data.has('remove_images[]')).toBe(false);
+    expect(props.onNavigate).toHaveBeenCalledExactlyOnceWith('/msg?id=42');
+    expect(host.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled).toBe(true);
+    await act(async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('[role=alert]')).toBeNull();
+  });
+
+  it('已发布附件移除可撤回，系统返回不提交；确认后只发送移除而非同时附在帖末', async () => {
+    fetchMock.mockResolvedValueOnce(editPage()).mockResolvedValueOnce(json({ location: '/msg?id=42' }));
+    const props = await mount({ path: '/add?id=42' });
+    const footer = host.querySelector<HTMLInputElement>('input[name="footer_images[]"]')!;
+    await check('remove_images[]');
+    expect(footer.disabled).toBe(true);
+    expect(footer.checked).toBe(false);
+    expect(button('插入正文').disabled).toBe(true);
+    expect(host.querySelector('.oo-editor-media summary')?.textContent).toContain('待移除 1');
+    await click('保存修改');
+    expect(host.querySelector('[role=dialog]')?.textContent).toContain('封面图');
+    await back('android');
+    expect(host.querySelector('[role=dialog]')).toBeNull();
+    expect(props.onBack).not.toHaveBeenCalled();
+    await check('remove_images[]');
+    expect(footer.checked).toBe(true);
+    expect(footer.disabled).toBe(false);
+    await check('remove_images[]');
+    await click('保存修改');
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await click('确认移除并保存');
+    const data = fetchMock.mock.calls[1][1]?.body as FormData;
+    expect(data.getAll('remove_images[]')).toEqual(['a01234bcdef5678901234543.jpg']);
+    expect(data.has('footer_images[]')).toBe(false);
+    expect(data.get('content')).not.toContain('oo-image:');
+    expect(data.get('action')).toBe('edit_post');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('修改说明可见且核对后不丢失，保留旧附件，不自动顶帖或通知', async () => {
+    const source = (await editPage().text()).replace('data-bump-check', 'checked data-bump-check')
+      .replace('</form>', `<label>修改说明<input name="reason" required maxlength="160"></label>
+        <div data-editor-assets><div data-asset-kind="legacy" data-asset-key="old">
+          <label><input type="checkbox" name="footer_files[]" value="old" checked>附在帖末</label>
+          <label><input type="checkbox" data-asset-remove-on-save name="remove_files[]" value="old" checked>保存时移除</label>
+        </div></div></form>`);
+    const response = () => new Response(source, { headers: { 'Content-Type': 'text/html' } });
+    fetchMock.mockResolvedValueOnce(response()).mockResolvedValueOnce(response()).mockResolvedValueOnce(json({ location: '/msg?id=42' }));
+    await mount({ path: '/add?id=42' });
+    expect(host.textContent).toContain('另有 1 个附件保留原样');
+    const reason = host.querySelector<HTMLInputElement>('input[name=reason]')!;
+    expect(reason.closest('details')).toBeNull();
+    await click('保存修改');
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(reason, '完善教程');
+      reason.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click('重新读取');
+    await click('恢复我的输入');
+    expect(host.querySelector<HTMLInputElement>('input[name=reason]')?.value).toBe('完善教程');
+    await click('保存修改');
+    const data = fetchMock.mock.calls[2][1]?.body as FormData;
+    expect(data.get('reason')).toBe('完善教程');
+    expect(data.get('footer_files[]')).toBe('old');
+    for (const key of ['remove_files[]', 'remove_images[]', 'bump', 'bump_notify_watchers']) expect(data.has(key)).toBe(false);
+  });
+
+  it('重读期间收到正文不可编辑的表单，重试成功后仍能恢复原文', async () => {
+    const denied = new Response(editorHtml.replace('name="content"', 'name="content" readonly'), { headers: { 'Content-Type': 'text/html' } });
+    fetchMock.mockResolvedValueOnce(html()).mockResolvedValueOnce(denied).mockResolvedValueOnce(html());
+    await mount();
+    await enterDraft('重载前文字');
+    await click('重新读取');
+    expect(button('重新读取').disabled).toBe(false);
+    await click('重新读取');
+    await click('恢复我的输入');
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[name=content]')!.value).toBe('重载前文字');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('发帖上传与正文保护', () => {
+  const uploadForm = () => new Response(editorHtml.replace('</form>', '<input type="file" data-file-image></form>'), { headers: { 'Content-Type': 'text/html' } });
+  const success = () => json({ kind: 'image', key: 'newimage', group: 71, url: '/image?id=newimage' });
+  const content = () => host.querySelector<HTMLTextAreaElement>('textarea[name=content]')!;
+  async function selectPhoto() {
+    const input = host.querySelector<HTMLInputElement>('input[accept*="image/jpeg"]')!;
+    Object.defineProperty(input, 'files', { configurable: true, value: [new File(['jpeg'], 'photo.jpg', { type: 'image/jpeg' })] });
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+  }
+
+  it('上传核对成功后在选区后插入一次，保留原文、撤销和服务端分组', async () => {
+    fetchMock.mockResolvedValueOnce(uploadForm()).mockRejectedValueOnce(new TypeError('offline'))
+      .mockResolvedValueOnce(success()).mockResolvedValueOnce(success()).mockResolvedValueOnce(json({ location: '/msg?id=42' }));
+    await mount();
+    content().setSelectionRange(1, 3);
+    await act(async () => content().dispatchEvent(new Event('click', { bubbles: true })));
+    await selectPhoto();
+    expect(content().value).toBe('服务器草稿');
+    expect(button('发布帖子').disabled).toBe(true);
+    await click('用原文件重试核对');
+    const submitted = '服务器\n![图片](oo-image:newimage){center}\n草稿';
+    expect(content().value).toBe(submitted);
+    expect(host.querySelector('.oo-editor-upload')).toBeNull();
+    const operation = (index: number) => (fetchMock.mock.calls[index][1]?.body as FormData).get('upload_operation');
+    expect(operation(2)).toBe(operation(1));
+    await selectPhoto();
+    expect(content().value).toBe(submitted);
+    expect(host.querySelectorAll('.oo-editor-asset')).toHaveLength(1);
+    await click('撤销');
+    expect(content().value).toBe('服务器草稿');
+    await click('重做');
+    expect(content().value).toBe(submitted);
+    await click('发布帖子');
+    const data = fetchMock.mock.calls[4][1]?.body as FormData;
+    expect(data.get('content')).toBe(submitted);
+    expect(data.get('img')).toBe('71');
+  });
+
+  it('草稿附件确认删除后，撤销其他文字操作不会复活失效引用', async () => {
+    fetchMock.mockResolvedValueOnce(uploadForm()).mockResolvedValueOnce(success()).mockResolvedValueOnce(json({ ok: true }));
+    await mount();
+    await selectPhoto();
+    expect(content().value).toContain('oo-image:newimage');
+    await enterDraft(content().value + ' 补充');
+    await click('移除photo.jpg');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await click('确认移除');
+    expect(content().value).not.toContain('oo-image:newimage');
+    expect(host.querySelector('.oo-editor-asset')).toBeNull();
+    await click('撤销');
+    expect(content().value.trim()).toBe('服务器草稿');
+  });
+
+  it('拒绝上传不残留待确认状态，不阻挡无修改返回', async () => {
+    const rejected = new Response('{"error":"上传被拒绝"}', { status: 422, headers: { 'Content-Type': 'application/json' } });
+    fetchMock.mockResolvedValueOnce(uploadForm()).mockResolvedValueOnce(rejected);
+    const props = await mount();
+    await selectPhoto();
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('上传被拒绝');
+    expect(host.querySelector('.oo-editor-upload')).toBeNull();
+    expect(host.querySelector('.oo-editor-asset')).toBeNull();
+    expect(button('发布帖子').disabled).toBe(false);
+    await back('toolbar');
+    expect(props.onBack).toHaveBeenCalledOnce();
+  });
+
+  it('正文满 40000 字时保留已上传附件卡，不错误提示重试上传', async () => {
+    fetchMock.mockResolvedValueOnce(uploadForm()).mockResolvedValueOnce(success());
+    await mount();
+    const full = '文'.repeat(40000);
+    await enterDraft(full);
+    await selectPhoto();
+    expect(content().value).toBe(full);
+    expect(host.querySelector('.oo-editor-asset')?.textContent).toContain('photo.jpg');
+    expect(host.querySelector('.oo-editor-sync')?.textContent).toContain('插入后正文会超过');
+    expect(host.querySelector('[role=alert]')).toBeNull();
+    expect(button('发布帖子').disabled).toBe(false);
+  });
+});

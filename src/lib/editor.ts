@@ -17,7 +17,7 @@ export interface EditorAsset {
 }
 export interface EditorContext {
   status: 'ready' | 'login_required' | 'unavailable'; sourcePath: string;
-  mode: 'post' | 'edit_post'; reason?: string; controls: EditorControl[]; assets: EditorAsset[];
+  mode: 'post' | 'edit_post'; reason?: string; controls: EditorControl[]; assets: EditorAsset[]; preservedAssetCount?: number;
   bodyKey?: string; titleKey?: string; visibilityKey?: string; bumpAllowed: boolean; bumpReason?: string;
   canPublish: boolean; canDraft: boolean; canPreview: boolean; tagLimits?: boolean;
   uploads: { image: boolean; txt: boolean; zip: boolean; reason?: string; textLimit: number; fileLimit: number; maxFileBytes: number };
@@ -34,7 +34,10 @@ const operations = new WeakMap<File, string>();
 const clean = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim() || '';
 const object = (value: unknown): Record<string, unknown> | undefined => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 const validToken = (value: string) => value.length >= 8 && value.length <= 4096 && !/[\r\n\0]/.test(value) && !value.includes('[REDACTED]');
-const assetKey = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,160}$/.test(value);
+// Old posts and uploads may use the stored filename (e.g. 24 hex digits + .jpg).
+// Accept a bounded filename, not a path, URL or Markdown expression.
+const assetKey = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= 160 && /^[\w-]+(?:\.[\w-]+)*$/.test(value);
 export const editorLength = (value: string) => Array.from(value).length;
 function pathOnly(path: string) { const url = new URL(forumUrl(path)); return url.pathname + url.search + url.hash; }
 function transport(path: string) { const url = new URL(forumUrl(path)); return (import.meta.env.DEV ? '/forum' : '') + url.pathname + url.search; }
@@ -115,18 +118,35 @@ export function parseEditorPage(html: string, path: string): EditorContext {
   if (!validToken(csrf)) unsupported = '编辑器校验已失效，请重新读取。';
   if (!context.bodyKey || context.controls.find(field => field.key === context.bodyKey)?.disabled || context.controls.find(field => field.key === context.bodyKey)?.readOnly) unsupported = '当前账号未获得正文编辑权限。';
   if (mode === 'edit_post' && !/^[1-9]\d*$/.test(id)) unsupported = '编辑帖子缺少原始帖子标识。';
-  const submit = form.querySelector<HTMLButtonElement>('[data-compose-submit],button[type="submit"],button:not([type])');
+  const query = new URL(forumUrl(sourcePath)).searchParams;
+  const requestedId = query.get('id') || query.get('edit');
+  if (requestedId && /^[1-9]\d*$/.test(requestedId) && (mode !== 'edit_post' || requestedId !== id)) {
+    unsupported = '未读取到该帖的修改表单，请返回原帖重新进入编辑。';
+  }
+  const submit = form.querySelector<HTMLButtonElement>('[data-compose-submit]') ||
+    form.querySelector<HTMLButtonElement>('button[type="submit"],button:not([type])');
   const bump = form.querySelector<HTMLElement>('[data-bump-box]');
-  context.bumpAllowed = bump?.dataset.bumpServerAllowed === '1';
+  context.bumpAllowed = bump?.dataset.bumpServerAllowed === '1' || bump?.dataset.bumpReasonCode === 'private';
   context.bumpReason = bump?.dataset.bumpServerMsg || '当前帖子不支持重新顶帖。';
   for (const card of form.querySelectorAll<HTMLElement>('[data-editor-assets] [data-asset-key]')) {
     const key = card.dataset.assetKey, kind = card.dataset.assetKind;
-    if (!assetKey(key) || !['image', 'txt', 'zip'].includes(kind || '')) { unsupported = '编辑器附件列表含有无法识别的字段。'; continue; }
-    const footer = card.querySelector<HTMLInputElement>('input[name="footer_images[]"],input[name="footer_files[]"]');
-    const remove = card.querySelector<HTMLInputElement>('[data-asset-remove-on-save]');
-    context.assets.push({ key, kind: kind as EditorAsset['kind'], label: clean(card.querySelector('span')) || (kind === 'image' ? '图片' : '附件'),
+    const footer = card.querySelector<HTMLInputElement>('input[type="checkbox"][name="footer_images[]"],input[type="checkbox"][name="footer_files[]"]');
+    const remove = card.querySelector<HTMLInputElement>('input[type="checkbox"][name][data-asset-remove-on-save]');
+    if (!assetKey(key) || (kind !== 'image' && kind !== 'txt' && kind !== 'zip') || (remove && remove.value !== key)) {
+      // An unhandled attachment is not a reason to reject the post. Keep original
+      // successful controls, but never send an invisible removal choice.
+      context.preservedAssetCount = (context.preservedAssetCount || 0) + 1;
+      for (const input of card.querySelectorAll<HTMLInputElement>('input[name],textarea[name],select[name]')) {
+        const field = raw.find(item => item.key === 'field-' + nodes.indexOf(input));
+        if (!field) continue;
+        field.readOnly = true;
+        if (input.matches('[data-asset-remove-on-save],[name="remove_images[]"],[name="remove_files[]"]')) field.disabled = true;
+      }
+      continue;
+    }
+    context.assets.push({ key, kind, label: clean(card.querySelector('span')) || (kind === 'image' ? '图片' : '附件'),
       url: mediaUrl(card.querySelector('img')?.getAttribute('src') || ''),
-      canInsert: Boolean(card.querySelector('[data-asset-insert]:not(:disabled)')), canRemove: Boolean(card.querySelector('[data-asset-remove]:not(:disabled)')),
+      canInsert: Boolean(card.querySelector('[data-asset-insert]:not(:disabled)')), canRemove: !card.querySelector('[data-asset-remove-on-save]') && Boolean(card.querySelector('[data-asset-remove]:not(:disabled)')),
       ...(footer ? { footerControl: `field-${nodes.indexOf(footer)}` } : {}), ...(remove ? { removeControl: `field-${nodes.indexOf(remove)}` } : {}),
     });
   }
@@ -157,15 +177,32 @@ export function editorBumpDisabled(context: EditorContext, values: EditorValues)
 export function buildEditorData(context: EditorContext, values: EditorValues, action: 'preview' | 'draft' | 'publish', validate = true): FormData {
   const secret = getSecret(context);
   if (action === 'publish' && !context.canPublish || action === 'draft' && !context.canDraft || action === 'preview' && !context.canPreview) throw new EditorError(context.reason || '当前编辑器未提供此操作。');
-  const body = editorValue(context, values, 'content');
+  // Never mutate the draft for a pending removal. Preview and submit the same
+  // copy, so a cancelled or rejected save leaves the original text recoverable.
+  let body = editorValue(context, values, 'content');
+  const omittedFooters = new Set<string>();
+  for (const asset of context.assets) {
+    if (!asset.removeControl || values[asset.removeControl] !== true) continue;
+    const choice = context.controls.find(c => c.key === asset.removeControl);
+    if (!choice || choice.disabled || choice.readOnly) continue;
+    if (asset.footerControl) omittedFooters.add(asset.footerControl);
+    body = withoutEditorAsset(body, asset);
+  }
   if (editorLength(body) > 40_000) throw new EditorError('正文最多 40000 字，输入已保留。', 'invalid');
+  if (validate && action === 'publish') {
+    if (context.titleKey && !editorValue(context, values, 'title').trim()) throw new EditorError('请填写帖子标题。', 'invalid');
+    if (!body.trim()) throw new EditorError('请填写帖子正文。', 'invalid');
+  }
   const data = new FormData();
   const board = editorBoard(context, values);
+  const bumpActive = !editorBumpDisabled(context, values) &&
+    context.controls.some(control => control.bump && (values[control.key] ?? control.value) === true);
   for (const raw of secret.raw) {
     if (raw.sectionId && raw.sectionId !== board) continue;
+    if (omittedFooters.has(raw.key) || (raw.name === 'bump_notify_watchers' && !bumpActive)) continue;
     const publicControl = context.controls.find(control => control.key === raw.key);
     if (raw.disabled && !publicControl?.bump || publicControl?.bump && editorBumpDisabled(context, values)) continue;
-    const value = resolved(raw, values);
+    const value = raw.key === context.bodyKey ? body : resolved(raw, values);
     if (['checkbox', 'radio'].includes(raw.type)) {
       if (validate && action === 'publish' && publicControl?.required && value !== true && (raw.type !== 'radio' || !secret.raw.some(candidate => candidate.name === raw.name && !candidate.disabled && resolved(candidate, values) === true))) throw new EditorError(`请勾选${publicControl.label}。`, 'invalid');
       if (value === true) data.append(raw.name, raw.value); continue;
@@ -257,8 +294,22 @@ export async function publishEditor(context: EditorContext, values: EditorValues
 }
 
 export function editorAssetToken(asset: EditorAsset, alignment: 'center' | 'left' | 'right' = 'center'): string { return asset.kind === 'image' ? `![图片](oo-image:${asset.key}){${alignment}}` : `[${asset.label.replace(/[\]\r\n]/g, '_').slice(0, 180)}](oo-file:${asset.key})`; }
-export function withoutEditorAsset(body: string, asset: EditorAsset): string { const escaped = asset.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); const pattern = asset.kind === 'image' ? `!\\[[^\\]\\n]*\\]\\(oo-image:${escaped}\\)(?:\\{(?:left|center|right)\\})?` : `\\[[^\\]\\n]*\\]\\(oo-file:${escaped}\\)`; return body.replace(new RegExp(pattern, 'g'), '').replace(/\n{3,}/g, '\n\n'); }
-export function alignEditorAsset(body: string, asset: EditorAsset, alignment: 'center' | 'left' | 'right'): string { if (asset.kind !== 'image') return body; const escaped = asset.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return body.replace(new RegExp(`(!\\[[^\\]\\n]*\\]\\(oo-image:${escaped}\\))(?:\\{(?:left|center|right)\\})?`, 'g'), `$1{${alignment}}`); }
+function escapedAssetKey(key: string): string { return key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function imageReference(key: string) {
+  return new RegExp(`(!\\[[^\\]\\n]*\\]\\(oo-image:${escapedAssetKey(key)}\\))(?:\\{(left|center|right)\\})?`, 'g');
+}
+export function editorImageAlignment(body: string, key: string): 'left' | 'center' | 'right' {
+  const alignment = imageReference(key).exec(body)?.[2];
+  return alignment === 'left' || alignment === 'right' ? alignment : 'center';
+}
+export function withoutEditorAsset(body: string, asset: EditorAsset): string {
+  const pattern = asset.kind === 'image' ? imageReference(asset.key)
+    : new RegExp(`\\[[^\\]\\n]*\\]\\(oo-file:${escapedAssetKey(asset.key)}\\)`, 'g');
+  return body.replace(pattern, '');
+}
+export function alignEditorAsset(body: string, asset: EditorAsset, alignment: 'center' | 'left' | 'right'): string {
+  return asset.kind === 'image' ? body.replace(imageReference(asset.key), `$1{${alignment}}`) : body;
+}
 
 export async function removeEditorAsset(context: EditorContext, values: EditorValues, asset: EditorAsset, signal?: AbortSignal): Promise<string> {
   if (!context.assets.includes(asset) || !asset.canRemove) throw new EditorError('此附件只可在发布时标记移除。');
@@ -311,7 +362,8 @@ async function uploadArchive(context: EditorContext, values: EditorValues, file:
     if (!Number.isSafeInteger(partSize) || partSize < 1 || partSize > 1073741824 || !Number.isSafeInteger(totalParts) || totalParts < 1 || totalParts > 10000 || totalParts !== Math.ceil(file.size / partSize) || !Number.isSafeInteger(uploaded) || uploaded < 0 || uploaded > totalParts) throw new EditorError('服务器分片信息不完整，请用原文件重试核对。', 'uncertain', true);
     const urls: Record<string, unknown> = { ...object(session.urls) };
     completed = Math.min(file.size, uploaded * partSize); emit(uploaded ? 'resuming' : 'uploading');
-    const etags: Record<string, string> = {};
+    // The forum rebuilds large/resumed manifests from storage listings.
+    const etags: Record<string, string> | undefined = uploaded === 0 && totalParts <= 1000 ? {} : undefined;
     async function signedUrl(part: number, refresh = false): Promise<string> {
       if (refresh || typeof urls[String(part)] !== 'string') { const signed = await control('sign_parts', { from: String(part) }); Object.assign(urls, object(signed.urls)); }
       const value = urls[String(part)];
@@ -333,7 +385,7 @@ async function uploadArchive(context: EditorContext, values: EditorValues, file:
             let etag = response.headers.get('etag') || ''; try { const payload = object(JSON.parse(raw)); if (typeof payload?.etag === 'string') etag = payload.etag; } catch { /* Direct storage may return an empty body. */ }
             return etag.length <= 1024 ? etag : '';
           });
-          if (result) etags[String(part)] = result;
+          if (result && etags) etags[String(part)] = result;
           completed = Math.min(file.size, start + blob.size); emit('uploading'); done = true; break;
         } catch (failure) {
           if (controller.signal.aborted) throw failure;
@@ -346,7 +398,7 @@ async function uploadArchive(context: EditorContext, values: EditorValues, file:
       if (!done) throw new EditorError('分片上传未确认，请重试原文件。', 'uncertain', true);
     }
     emit('finishing');
-    return await control('finish', uploaded === 0 && Object.keys(etags).length === totalParts ? { etags: JSON.stringify(etags) } : {});
+    return await control('finish', etags && Object.keys(etags).length === totalParts ? { etags: JSON.stringify(etags) } : {});
   } catch (failure) {
     if (cancellation) {
       try { const outcome = await cancellation; if (assetKey(outcome.key)) return outcome; if (outcome.cancelled === true) { operations.delete(file); secret.blocked = false; secret.retryFile = undefined; throw new EditorError('附件上传已取消。', 'cancelled'); } }

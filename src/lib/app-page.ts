@@ -7,6 +7,7 @@ import { calendarCells, checkinSummary, growthProgress, growthValue, type Checki
 import { growthTimeline, type GrowthEntry } from './growth-timeline';
 import DOMPurify from 'dompurify';
 import { FORUM_ORIGIN, forumUrl } from './native';
+import { feedSummary } from './forum';
 import { parseZipUnlockContexts, type ZipUnlockContext } from './coins';
 
 export interface AppRun { text: string; href?: string; external?: boolean; strong?: boolean; code?: boolean }
@@ -748,7 +749,8 @@ export function parseAppPage(html: string, path: string): AppPageData {
         const author = node.querySelector('.o-topic-byline-author'), name = node.querySelector('.o-topic-byline-name'), level = node.querySelector('.o-topic-byline .o-level');
         const time = node.querySelector('.o-topic-meta time'), avatar = node.querySelector('.o-topic-byline img.o-avatar-image'), cover = node.querySelector('.o-topic-cover img,.o-topic-preview img');
         const latest = node.querySelector('.o-metric-time');
-        const topic: AppTopicCard = { title: text(titleLink), href: target!.href, summary: titleLink!.getAttribute('title') || undefined, author: text(name) || undefined, authorHref: href(author?.getAttribute('href'), sourcePath)?.href, level: text(level) || undefined, time: text(time) || undefined, timeDetail: time?.getAttribute('title') || time?.getAttribute('datetime') || undefined, avatar: undefined, cover: undefined, tags: [], badges: [], metrics: [] };
+        const title = text(titleLink);
+        const topic: AppTopicCard = { title, href: target!.href, summary: feedSummary(titleLink!.getAttribute('title'), title), author: text(name) || undefined, authorHref: href(author?.getAttribute('href'), sourcePath)?.href, level: text(level) || undefined, time: text(time) || undefined, timeDetail: time?.getAttribute('title') || time?.getAttribute('datetime') || undefined, avatar: undefined, cover: undefined, tags: [], badges: [], metrics: [] };
         const image = href(avatar?.getAttribute('src'), sourcePath), coverImage = href(cover?.getAttribute('src'), sourcePath);
         if (image) topic.avatar = new URL(image.href, FORUM_ORIGIN).href;
         if (coverImage) topic.cover = new URL(coverImage.href, FORUM_ORIGIN).href;
