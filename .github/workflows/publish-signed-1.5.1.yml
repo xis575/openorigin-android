@@ -1,0 +1,32 @@
+name: Publish signed Android 1.5.1
+on:
+  push:
+    branches: [publish/v1.5.1]
+permissions:
+  contents: write
+  actions: read
+concurrency: publish-signed-1-5-1
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify release inputs and publish v1.5.1
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: 783b21f1b893845dbf74b939a158b2d254ef53f2
+          APK: openorigin-1.5.1-release.apk
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49096105944" --jq '.head_sha + ":" + .conclusion')" = "$SOURCE:success"
+          cd .release
+          test "$(wc -c < "$APK")" -eq 563321
+          test "$(sha256sum "$APK")" = '1e7e7c7fa1532657302628583b8b9e1a896edd0b72c6b4313d673f61e7e2fec2  openorigin-1.5.1-release.apk'
+          sha256sum --check "$APK.sha256"
+          gh release create v1.5.1 --draft --target "$SOURCE" --title 'OpenOrigin 1.5.1 · 已读标记、连续讨论与自动检查更新' --notes-file notes.md
+          gh release upload v1.5.1 "$APK" "$APK.sha256"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v1.5.1") | .assets[] | select(.name == "openorigin-1.5.1-release.apk") | .digest')" = 'sha256:1e7e7c7fa1532657302628583b8b9e1a896edd0b72c6b4313d673f61e7e2fec2'
+          gh release edit v1.5.1 --draft=false --prerelease=false --latest
