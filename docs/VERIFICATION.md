@@ -1,5 +1,11 @@
 # 更新验收记录
 
+## 1.5.1 发布通道
+
+- [Source checks](https://github.com/xis575/openorigin-android/actions/runs/49096105944) 和[正式发布](https://github.com/xis575/openorigin-android/actions/runs/49096228537)均成功。GitHub latest 于发布后返回 v1.5.1，非草稿、非预发布；版本标签指向源码提交 783b21f1b893845dbf74b939a158b2d254ef53f2。APK、SHA-256 附件下载均为 HTTP 200，摘要与本地文件一致。
+- 将本轮实际响应回放至与 1.5.0 逻辑一致的检查器，1.4.1、1.4.2、1.4.3、1.5.0 返回 update，1.5.1 返回 current。模拟版本桥接不等于手机安装实测。
+- [论坛原帖](https://openorigin.link/msg?id=1067)已同步，保留历史说明和图片。
+
 ## 1.5.1 / 19 正式版构建
 
 - 正式包 link.openorigin.app，versionCode 从 18 提升到 19，最低 Android 8.0，targetSdk 35。APK V2 验证通过，证书 SHA-256 与 1.5.0 一致。通用 APK 共 563321 字节，SHA-256：`1e7e7c7fa1532657302628583b8b9e1a896edd0b72c6b4313d673f61e7e2fec2`。
