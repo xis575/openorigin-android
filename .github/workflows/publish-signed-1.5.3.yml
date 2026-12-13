@@ -1,0 +1,33 @@
+name: Publish signed Android 1.5.3
+on:
+  push:
+    branches: [publish/v1.5.3]
+permissions:
+  contents: write
+  actions: read
+concurrency: publish-signed-1-5-3
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify release inputs and publish v1.5.3
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: 9aba314f76b66f9e9cbce9014a988fbf00c75c45
+          APK: openorigin-1.5.3-release.apk
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49102172972" --jq '.head_sha + ":" + .conclusion')" = "$SOURCE:success"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$SOURCE"
+          cd .release
+          test "$(wc -c < "$APK")" -eq 584097
+          test "$(sha256sum "$APK")" = 'c688f6e87e739b1a94dd9e779d4b064a273e24d8a4d245a0250d2aef29cc47b7  openorigin-1.5.3-release.apk'
+          sha256sum --check "$APK.sha256"
+          gh release create v1.5.3 --draft --target "$SOURCE" --title 'OpenOrigin 1.5.3 · 个人设置、逐条举报与连续回复' --notes-file notes.md
+          gh release upload v1.5.3 "$APK" "$APK.sha256"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v1.5.3") | .assets[] | select(.name == "openorigin-1.5.3-release.apk") | .digest')" = 'sha256:c688f6e87e739b1a94dd9e779d4b064a273e24d8a4d245a0250d2aef29cc47b7'
+          gh release edit v1.5.3 --draft=false --prerelease=false --latest
