@@ -4,6 +4,7 @@ import type { FeedControls, HomeData, Post } from '../lib/forum';
 import { FORUM_ORIGIN } from '../lib/native';
 import { useTopicRead } from '../lib/visited';
 import { useUiText } from '../lib/ui-language';
+import { BoardControls } from './ExtraPageControls';
 import './DiscoverUpdates.css';
 
 type Open = (path: string) => void;
@@ -41,10 +42,11 @@ export function DiscoverUpdates({ home, open }: { home: HomeData; open: Open }) 
   </section>;
 }
 
-export function FeedTools({ controls: { jump, orderLinks }, open, children }: { controls: FeedControls; open: Open; children?: ReactNode }) {
+export function FeedTools({ controls: { jump, orderLinks, boardInfo }, open, children }: { controls: FeedControls; open: Open; children?: ReactNode }) {
   const { t } = useUiText();
   const [editing, setEditing] = useState(false);
-  if (!jump && !orderLinks?.length) return children || null;
+  const board = boardInfo && <BoardControls board={boardInfo} open={open} />;
+  if (!jump && !orderLinks?.length) return <>{board}{children}</>;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const n = Number(new FormData(event.currentTarget).get('page'));
@@ -55,7 +57,7 @@ export function FeedTools({ controls: { jump, orderLinks }, open, children }: { 
     url.searchParams.set('url', String(n));
     open(url.pathname + url.search);
   }
-  return <div className="oo-feed-tools">
+  return <>{board}<div className="oo-feed-tools">
     {orderLinks?.length ? children : null}
     <div>{!orderLinks?.length && children}{!!orderLinks?.length && <nav aria-label={t('搜索结果排序')}>
       {orderLinks.map(link => <button key={link.path} type="button" aria-pressed={link.active}
@@ -69,5 +71,5 @@ export function FeedTools({ controls: { jump, orderLinks }, open, children }: { 
         min={1} max={jump.max} required autoFocus defaultValue={jump.current} onFocus={e => e.target.select()} /> / {jump.max}</label>
       <button type="submit">{t('前往')}<ArrowRight size={16} aria-hidden="true" /></button>
     </form>}
-  </div>;
+  </div></>;
 }

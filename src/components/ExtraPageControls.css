@@ -1,0 +1,35 @@
+.oo-board-controls, .oo-extra-empty {
+  min-width: 0; overflow-wrap: anywhere; background: var(--oo-surface);
+  color: var(--oo-text); border-radius: 18px; margin-block: 9px;
+}
+.oo-board-controls button, .oo-extra-empty button {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 0; min-height: 44px;
+  border: 0; border-radius: 14px; background: transparent; color: var(--oo-primary-strong);
+  font: inherit; font-size: 13px; line-height: 1.5; gap: 6px; padding: 8px; overflow-wrap: anywhere;
+}
+.oo-board-controls svg, .oo-extra-empty svg { flex-shrink: 0; }
+.oo-board-moderators { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; padding: 6px 12px; }
+.oo-board-moderators > span { margin-inline-end: 4px; display: flex; align-items: center; gap: 7px; font-size: 13px; min-height: 34px; color: var(--oo-secondary); }
+.oo-board-moderators > span svg { color: var(--oo-primary-strong); }
+.oo-board-moderators > small { color: var(--oo-secondary); }
+.oo-board-moderators > button { padding-inline: 12px 8px; gap: 2px; border-radius: 24px; background: var(--oo-primary-soft); }
+.oo-board-moderators + .oo-board-notice { border-top: 1px solid var(--oo-outline); }
+.oo-board-notice > button { width: 100%; gap: 7px; padding-inline: 12px; text-align: start; }
+.oo-board-notice > button > span { flex: 1; color: var(--oo-text); font-weight: 550; }
+.oo-board-notice > div { padding: 0 13px 12px; }
+.oo-board-notice p { font-size: 14px; line-height: 1.75; margin: 0; white-space: pre-line; }
+.oo-board-notice p.is-clamped { max-height: 168px; overflow: hidden; }
+.oo-board-notice [aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
+.oo-extra-empty { display: flex; flex-direction: column; align-items: center; padding: 26px 20px; text-align: center; gap: 10px; }
+.oo-extra-empty > span { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 18px; background: var(--oo-primary-soft); color: var(--oo-primary-strong); }
+.oo-extra-empty > h3 { margin: 2px 0 0; font-size: 17px; line-height: 1.5; font-weight: 600; }
+.oo-extra-empty > p { max-width: 32em; margin: 0; font-size: 14px; color: var(--oo-secondary); line-height: 1.7; white-space: pre-line; }
+.oo-extra-empty > footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 100%; margin-top: 5px; }
+.oo-extra-empty button { border-radius: 24px; padding-inline: 18px; background: var(--oo-primary-soft); }
+.oo-board-controls button:active, .oo-extra-empty button:active { background: var(--oo-outline); }
+@media (prefers-reduced-motion:no-preference) {
+  .oo-board-controls button, .oo-extra-empty button, .oo-board-notice button > svg:last-child { transition: transform 150ms ease-out, background-color 140ms ease; }
+  .oo-board-controls button:active, .oo-extra-empty button:active { transform: scale(.97); }
+  .oo-board-notice > div:not([hidden]) { animation: oo-board-enter 170ms ease-out; }
+  @keyframes oo-board-enter { from { opacity: .5; transform: translateY(-3px); } }
+}

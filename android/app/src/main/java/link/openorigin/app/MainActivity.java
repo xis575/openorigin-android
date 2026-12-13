@@ -84,6 +84,7 @@ public final class MainActivity extends Activity {
     private static final String APP_URL = "https://openorigin.link" + APP_PREFIX + "index.html";
     private static final int PICK_FILE = 4001;
     private static final int SAVE_FILE = 4002;
+    private static final int SAVE_ACCOUNT_CARD = 4003;
     private static final String CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
             + "img-src https: data: blob:; connect-src 'self' https:; font-src 'self' data:; media-src https:; "
             + "frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'";
@@ -106,6 +107,7 @@ public final class MainActivity extends Activity {
     private SharedPreferences preferences;
     private ValueCallback<Uri[]> fileCallback;
     private Download pendingDownload;
+    private AccountCard pendingCard;
     private final ExecutorService downloads = Executors.newSingleThreadExecutor();
     private View fullScreenVideo;
     private WebChromeClient.CustomViewCallback videoCallback;
@@ -115,7 +117,7 @@ public final class MainActivity extends Activity {
     private boolean detailClosing;
     private int detailMotionGeneration;
     private String forumMobileScript = "";
-    private int mainDocumentGeneration;
+    private volatile int mainDocumentGeneration;
     private int detailDocumentGeneration;
     private WebView fileChooserOwner;
     private int fileChooserGeneration;
@@ -387,6 +389,11 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void share(String title, String fullUrl) {
             if (isShareUrl(fullUrl)) runOnUiThread(() -> { if (trustedMain()) shareUrl(title, fullUrl); });
         }
+        @JavascriptInterface public void saveAccountCard(String uid, String requestId) {
+            if (requestId == null || !requestId.matches("[a-f0-9]{32}")) return;
+            int generation = mainDocumentGeneration;
+            runOnUiThread(() -> beginAccountCard(uid, requestId, generation));
+        }
         @JavascriptInterface public void download(String fullUrl, String fileName) {
             runOnUiThread(() -> {
                 if (!trustedMain()) return;
@@ -560,7 +567,7 @@ public final class MainActivity extends Activity {
             return true;
         }
         @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-            if (!(main ? trustedMain() : isForum(view.getUrl()))) { callback.onReceiveValue(null); return true; }
+            if (pendingCard != null || !(main ? trustedMain() : isForum(view.getUrl()))) { callback.onReceiveValue(null); return true; }
             if (fileCallback != null) fileCallback.onReceiveValue(null);
             fileCallback = callback;
             fileChooserOwner = view;
@@ -797,6 +804,76 @@ public final class MainActivity extends Activity {
     private void requestDownload(WebView owner, String url, String userAgent, String disposition, String mime) {
         requestDownload(owner, url, userAgent, disposition, mime, null);
     }
+    private static final class AccountCard {
+        final String uid;
+        final String requestId;
+        final int generation;
+
+        AccountCard(String uid, String requestId, int generation) {
+            this.uid = uid;
+            this.requestId = requestId;
+            this.generation = generation;
+        }
+    }
+
+    private boolean currentCardPage(AccountCard card) {
+        return !isFinishing() && !isDestroyed() && card.generation == mainDocumentGeneration && trustedMain();
+    }
+
+    private void finishAccountCard(AccountCard card, String status) {
+        if (pendingCard == card) pendingCard = null;
+        if (!currentCardPage(card)) return;
+        mainWebView.evaluateJavascript("window.dispatchEvent(new CustomEvent('openorigin:account-card',{detail:{requestId:"
+                + JSONObject.quote(card.requestId) + ",status:" + JSONObject.quote(status) + "}}))", null);
+    }
+
+    private void beginAccountCard(String uid, String requestId, int generation) {
+        AccountCard card = new AccountCard(uid, requestId, generation);
+        if (!currentCardPage(card)) return;
+        if (uid == null || !uid.matches("[0-9]{6,10}")) { finishAccountCard(card, "failed"); return; }
+        if (!hostResumed || detailVisible || pendingCard != null || pendingDownload != null || activeBlob != null || fileCallback != null) {
+            finishAccountCard(card, "busy");
+            return;
+        }
+        Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        create.addCategory(Intent.CATEGORY_OPENABLE);
+        create.setType("text/plain");
+        create.putExtra(Intent.EXTRA_TITLE, "openorigin-uid-" + uid + ".txt");
+        pendingCard = card;
+        try { startActivityForResult(create, SAVE_ACCOUNT_CARD); }
+        catch (RuntimeException unavailable) { finishAccountCard(card, "failed"); }
+    }
+
+    private void saveAccountCardResult(int resultCode, Intent data) {
+        AccountCard card = pendingCard;
+        if (card == null) return;
+        if (!currentCardPage(card)) { pendingCard = null; return; }
+        if (resultCode == RESULT_CANCELED) { finishAccountCard(card, "cancelled"); return; }
+        Uri destination = data == null ? null : data.getData();
+        if (resultCode != RESULT_OK || destination == null || !"content".equalsIgnoreCase(destination.getScheme())) {
+            finishAccountCard(card, "failed");
+            return;
+        }
+        // Only export the public UID template, never a caller-supplied filename or payload.
+        downloads.execute(() -> {
+            if (card.generation != mainDocumentGeneration) {
+                runOnUiThread(() -> finishAccountCard(card, "failed"));
+                return;
+            }
+            String content = "openorigin / O站\n登录网站：https://openorigin.link/login\n登录 UID：" + card.uid
+                    + "\n昵称不用于登录。\n此文件不包含密码，请独立妥善保管密码。\n";
+            try (OutputStream stream = getContentResolver().openOutputStream(destination, "w")) {
+                if (stream == null) throw new IOException("No output stream");
+                stream.write(content.getBytes(StandardCharsets.UTF_8));
+            } catch (IOException | RuntimeException failed) {
+                runOnUiThread(() -> finishAccountCard(card, "failed"));
+                return;
+            }
+            // A provider can report errors on close. Acknowledge only after close succeeds.
+            runOnUiThread(() -> finishAccountCard(card, "saved"));
+        });
+    }
+
     private static String safeDownloadFilename(String value) {
         String filename = value == null ? "" : value.trim().replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}\\p{Cf}]", "_");
         int count = filename.codePointCount(0, filename.length());
@@ -807,7 +884,7 @@ public final class MainActivity extends Activity {
     private void requestDownload(WebView owner, String url, String userAgent, String disposition, String mime, String suggestedName) {
         boolean blob = isSupportedBlob(url);
         if ((!blob && !isDownloadUrl(url)) || !(owner == mainWebView ? trustedMain() : isDownloadUrl(owner.getUrl()))) { toast("附件链接不受支持，请重新加载帖子后重试"); return; }
-        if (pendingDownload != null || activeBlob != null) { toast("请先完成当前文件的保存"); return; }
+        if (pendingCard != null || pendingDownload != null || activeBlob != null) { toast("请先完成当前文件的保存"); return; }
         String filename = safeDownloadFilename(suggestedName == null || suggestedName.trim().isEmpty() ? URLUtil.guessFileName(url, disposition, mime) : suggestedName);
         pendingDownload = new Download(url, userAgent, blob ? owner : null, documentGeneration(owner));
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -1045,6 +1122,7 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == AppUpdater.INSTALL_REQUEST) { if (appUpdater != null) appUpdater.onInstallResult(); return; }
+        if (requestCode == SAVE_ACCOUNT_CARD) { saveAccountCardResult(resultCode, data); return; }
         if (requestCode == PICK_FILE) {
             if (fileCallback == null) return;
             Uri[] selected = null;
@@ -1139,6 +1217,8 @@ public final class MainActivity extends Activity {
         if (mainWebView != null) notifyMainResume();
     }
     @Override protected void onDestroy() {
+        ++mainDocumentGeneration;
+        pendingCard = null;
         if (unregisterSystemBack != null) { unregisterSystemBack.run(); unregisterSystemBack = null; }
         if (appUpdater != null) { appUpdater.release(updateListener); appUpdater = null; }
         if (fileCallback != null) { fileCallback.onReceiveValue(null); fileCallback = null; }

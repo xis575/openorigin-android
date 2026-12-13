@@ -4,6 +4,8 @@ export type MessageKind = 'notifications' | 'letters' | 'staff';
 
 export interface InboxMessage {
   id: string;
+  /** The server's notification ID. Never derive it from a post link or DOM position. */
+  messageId?: string;
   title: string;
   body: string;
   href: string;
@@ -19,6 +21,8 @@ export interface MessageInbox {
   status: 'ready' | 'guest' | 'unsupported';
   items: InboxMessage[];
   hasPositionalIds?: boolean;
+  /** In memory only, scoped to the notice view that supplied it. */
+  readToken?: string;
   sourcePath: string;
   nextUrl?: string;
   emptyTitle?: string;
@@ -58,13 +62,43 @@ function imageUrl(value: string | null): string | undefined {
 }
 
 function rowDestination(row: Element, sourcePath: string): string {
-  const links = Array.from(row.querySelectorAll('h2 a[href], .o-message-actions a[href], a[href]'));
+  // A selector list returns links in document order: an excerpt or
+  // avatar could win over the actual “查看帖子” destination.
+  const links = ['.o-message-actions a[href]', 'h2 a[href]', 'a[href]']
+    .flatMap(selector => Array.from(row.querySelectorAll(selector)));
   for (const link of links) {
+    if (link.closest('.o-message-body, .o-content, blockquote, form')) continue;
     const href = inboxPath(link.getAttribute('href'));
     if (href) return href;
   }
   const hash = row.id ? '#' + encodeURIComponent(row.id) : '';
   return sourcePath + hash;
+}
+
+const validId = (id: string) => /^[1-9]\d{0,18}$/.test(id);
+const validToken = (value?: string): value is string =>
+  Boolean(value && value.length >= 8 && value.length <= 4096 && !/[\s\0]/.test(value) && !value.includes('[REDACTED]'));
+
+export function inboxReadToken(doc: Document, kind: MessageKind): string | undefined {
+  const view = doc.querySelector('[data-notice-view]')?.getAttribute('data-notice-view');
+  const staffForm = doc.querySelector<HTMLInputElement>('.o-staff-detail input[name="action"][value="staff_message_read"]')?.form;
+  if (kind === 'letters' || (view !== kind && !(kind === 'staff' && !view && staffForm))) return;
+  const token = doc.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content;
+  return validToken(token) ? token : undefined;
+}
+
+export function parseInboxRowState(row: Element) {
+  if (row.matches('.o-staff-detail')) {
+    const id = row.getAttribute('data-staff-message') || '';
+    const unread = row.getAttribute('data-staff-unread') === '1';
+    return { messageId: validId(id) ? id : undefined, unread, unreadLabel: unread ? '未读' : undefined };
+  }
+  const id = row.getAttribute('data-message-id') || '';
+  const label = text(row.querySelector('.o-message-unread'));
+  // community.js reuses the unread badge for “已看” after acknowledgement.
+  const read = row.matches('.is-just-read, .is-read') || /^(已看|已读|已讀|已查看|read)$/i.test(label);
+  const unread = !read && (row.classList.contains('is-unread') || /^(未读|未讀|未看|unread)$/i.test(label));
+  return { messageId: validId(id) ? id : undefined, unread, unreadLabel: (unread && label) || undefined };
 }
 
 /** Selectors below are present in the forum's published community.css/community.js. */
@@ -101,30 +135,31 @@ export function parseMessageInbox(html: string, kind: MessageKind, sourcePath = 
       base.emptyDetail = text(empty?.querySelector('small')) || undefined;
     }
   } else {
-    const rows = Array.from(doc.querySelectorAll('.o-message-item'));
+    const rows = Array.from(doc.querySelectorAll('.o-message-item')).filter(row =>
+      !row.parentElement?.closest('.o-message-item, .o-message-body, .o-content, blockquote, form'));
     base.items = rows.flatMap((row, index) => {
       const title = text(row.querySelector('h2'));
       if (!title) return [];
       // An index-based fallback is only unique within one response, not across refreshes.
-      if (!row.id) base.hasPositionalIds = true;
+      const state = parseInboxRowState(row);
+      if (!row.id && !state.messageId) base.hasPositionalIds = true;
       const href = rowDestination(row, sourcePath);
-      const unreadLabel = text(row.querySelector('.o-message-unread'));
       const author = text(row.querySelector('header a[href^="/user"]'));
       return [{
-        id: row.id || `${kind}:${sourcePath}:${index}:${href}`,
+        id: state.messageId ? `${kind}:${state.messageId}` : row.id || `${kind}:${sourcePath}:${index}:${href}`,
         title,
         body: text(row.querySelector('.o-message-body')),
         href,
         author: author || undefined,
         time: text(row.querySelector('time')) || undefined,
         avatar: imageUrl(row.querySelector('.o-avatar img')?.getAttribute('src') || null),
-        unread: row.classList.contains('is-unread') || Boolean(unreadLabel),
-        unreadLabel: unreadLabel || undefined,
+        ...state,
       }];
     });
     const empty = doc.querySelector('.o-message-empty');
     if (base.items.length || empty) {
       base.status = 'ready';
+      base.readToken = inboxReadToken(doc, kind);
       base.emptyTitle = text(empty?.querySelector('h2')) || undefined;
       base.emptyDetail = text(empty?.querySelector('p')) || undefined;
     }
@@ -165,5 +200,85 @@ export async function loadMessageInbox(kind: MessageKind, signal?: AbortSignal, 
   } finally {
     window.clearTimeout(timeout);
     signal?.removeEventListener('abort', onAbort);
+  }
+}
+
+export interface InboxReadCounts {
+  unread?: number;
+  notice_unread?: number;
+  staff_unread?: number;
+  letter_unread?: number;
+  category_unread?: Record<string, number>;
+}
+
+function parseReadAck(value: unknown, kind: MessageKind): InboxReadCounts {
+  const invalid = new Error('未收到有效的已读确认，请刷新消息核对。');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid;
+  const result = value as Record<string, unknown>;
+  if (result.error || result.ok === false || result.ok === 0 || result.success === false) throw invalid;
+  const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+  const counts: InboxReadCounts = {};
+  for (const key of ['unread', 'notice_unread', 'staff_unread', 'letter_unread'] as const) {
+    const n = result[key];
+    if (n === undefined) continue;
+    if (!count(n)) throw invalid;
+    counts[key] = n;
+  }
+  const affected = kind === 'notifications' ? counts.notice_unread : counts.staff_unread;
+  if (counts.unread === undefined && affected === undefined && result.ok !== true && result.success !== true) throw invalid;
+  const categories = result.category_unread;
+  if (categories && typeof categories === 'object' && !Array.isArray(categories)) {
+    counts.category_unread = Object.fromEntries(Object.entries(categories)
+      .filter((entry): entry is [string, number] => /^[a-z0-9][\w-]{0,63}$/i.test(entry[0]) && count(entry[1])));
+  }
+  return counts;
+}
+
+/** Only requested unread IDs from this inbox. Never use the “read all” or private message actions. */
+export async function markInboxRead(inbox: MessageInbox, ids: string[], signal?: AbortSignal): Promise<InboxReadCounts> {
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  const { kind, readToken } = inbox;
+  if (inbox.status !== 'ready' || (kind !== 'notifications' && kind !== 'staff') || !validToken(readToken)) {
+    throw new MessageAccessError('当前消息页无法同步已读，请刷新后重试。');
+  }
+  const url = new URL(forumUrl(inbox.sourcePath));
+  const view = url.searchParams.get('view');
+  const visible = [...new Set(ids)];
+  const unread = new Set(inbox.items.filter(item => item.unread).map(item => item.messageId));
+  if (url.pathname !== '/notice' || (view && view !== kind) || !visible.length || visible.length > 20 ||
+      visible.some(id => !validId(id) || !unread.has(id))) {
+    throw new Error('只能标记当前消息列表中的未读通知。');
+  }
+  const body = new FormData();
+  body.set('_csrf', readToken);
+  body.set('action', kind === 'staff' ? 'staff_read_visible' : 'notice_read_visible');
+  for (const id of visible) body.append('visible_ids[]', id);
+
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  const timeout = window.setTimeout(abort, 15000);
+  try {
+    const response = await fetch((import.meta.env.DEV ? '/forum' : '') + '/actions/community', {
+      method: 'POST', body, credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', redirect: 'error',
+      keepalive: true, signal: controller.signal, headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+    });
+    if (response.redirected || [401, 403, 419].includes(response.status)) {
+      throw new MessageAccessError('登录状态已变化，请刷新消息后重试。');
+    }
+    if (!response.ok || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) {
+      throw new Error('已读状态尚未确认，请刷新消息核对。');
+    }
+    const raw = await response.text();
+    if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+    return parseReadAck(raw.length <= 1_000_000 ? JSON.parse(raw) : null, kind);
+  } catch (error) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (controller.signal.aborted) throw new Error('同步已读超时，请刷新消息核对。');
+    if (error instanceof TypeError || error instanceof SyntaxError) throw new Error('未能确认已读状态，请刷新消息核对。');
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
+    signal?.removeEventListener('abort', abort);
   }
 }

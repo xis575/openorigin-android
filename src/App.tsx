@@ -6,6 +6,7 @@ import { FORUM_ORIGIN, openForumPage, openAppPage, shareForumPage, syncNativeThe
 import { resolveAppDestination } from './lib/app-navigation';
 import AuthPanel from './components/AuthPanel';
 import MessageCenter from './components/MessageCenter';
+import { NoticeReadProvider } from './components/NoticeRead';
 import CommunityHeader from './components/CommunityHeader';
 import PostReader from './components/PostReader';
 import SectionIcon from './components/SectionIcon';
@@ -101,8 +102,8 @@ function mergePage(path: string, result: PostPage, previous?: LoadedFeed): Loade
   // Compare actual request paths, not fragments; a looping next link must not refetch a page.
   const paths = new Set(previous?.paths).add(path);
   const nextUrl = result.hasNext && result.nextUrl ? postsPath({ nextUrl: result.nextUrl }) : undefined;
-  const { jump, orderLinks } = previous || result;
-  return { posts, paths, jump, orderLinks, nextUrl: nextUrl && !paths.has(nextUrl) ? nextUrl : undefined };
+  const { jump, orderLinks, boardInfo } = previous || result;
+  return { posts, paths, jump, orderLinks, boardInfo, nextUrl: nextUrl && !paths.has(nextUrl) ? nextUrl : undefined };
 }
 
 function refreshFeedHead(previous: LoadedFeed, path: string, result: PostPage): LoadedFeed {
@@ -112,7 +113,7 @@ function refreshFeedHead(previous: LoadedFeed, path: string, result: PostPage): 
   // dropping the last item that slid onto page 2 when a new topic arrived.
   const seen = new Set(head.posts.map(item => item.href));
   if (!previous.posts.some(item => seen.has(item.href))) return head;
-  return { ...previous, jump: head.jump, posts: [...head.posts, ...previous.posts.filter(item => !seen.has(item.href))] };
+  return { ...previous, jump: head.jump, boardInfo: head.boardInfo, posts: [...head.posts, ...previous.posts.filter(item => !seen.has(item.href))] };
 }
 
 function messageFrom(error: unknown): string {
@@ -834,6 +835,7 @@ export default function App() {
   }
 
   return (
+    <NoticeReadProvider owner={homeRequest.afterAuth && (homeLoading || homeError) ? undefined : user?.profileUrl}>
     <VisitedTopicsProvider profile={home && !(homeRequest.afterAuth && (homeLoading || homeError)) ? user?.profileUrl ?? null : undefined}>
     <KonstaApp theme="material" dark safeAreas={false} className="oo-app">
       <Page className={`oo-page${restored ? ' is-restored' : ''}${settle ? ' oo-settle-back' : ''}`}>
@@ -904,6 +906,7 @@ export default function App() {
       </Page>
     </KonstaApp>
     </VisitedTopicsProvider>
+    </NoticeReadProvider>
   );
 }
 

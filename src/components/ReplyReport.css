@@ -1,0 +1,44 @@
+.oo-reader-reply-main > footer:has(.oo-reply-report-trigger) { gap: 4px 6px; }
+.oo-reader-reply-main > footer:has(.oo-reply-report-trigger) > button { min-height: 42px; padding: 0 9px; gap: 4px; font-size: 12px; }
+.oo-reader-reply-main > footer > button.oo-reply-report-trigger { color: var(--oo-secondary); background: none; }
+.oo-reader-reply-main > footer > button.oo-reply-report-trigger:disabled { color: var(--oo-primary-strong); }
+.oo-reader-reply-main > footer > button.oo-reply-manage { min-width: 42px; min-height: 42px; padding: 0; color: var(--oo-secondary); background: transparent; justify-content: center; }
+.oo-reader-reply-main:has(.oo-reply-manage) > footer > time { flex: 1 0 100%; }
+.oo-reply-report-sheet {
+  position: fixed; inset: auto 0 0; margin: auto auto 0; padding: 0;
+  width: min(100%, 520px); max-width: 100%; max-height: 93dvh; overflow: auto;
+  border: 0; border-radius: 27px 27px 0 0; color: var(--oo-text); background: var(--oo-surface);
+  overscroll-behavior: contain;
+}
+.oo-reply-report-sheet::backdrop { background: rgb(8 17 39 / .48); }
+.oo-reply-report-sheet form { padding: 9px 19px calc(18px + env(safe-area-inset-bottom, 0px)); }
+.oo-reply-report-sheet form::before { content: ''; display: block; width: 38px; height: 4px; background: var(--oo-outline); border-radius: 6px; margin: 0 auto 9px; }
+.oo-reply-report-sheet header, .oo-reply-report-sheet footer, .oo-reply-report-sheet label > span { display: flex; gap: 10px; align-items: center; }
+.oo-reply-report-sheet header span { color: var(--oo-primary-strong); display: grid; place-items: center; width: 37px; height: 37px; border-radius: 14px; background: var(--oo-primary-soft); }
+.oo-reply-report-sheet h2 { font-size: 18px; margin: 0; font-weight: 650; }
+.oo-reply-report-sheet header button { margin-left: auto; margin-right: -8px; display: grid; place-items: center; width: 44px; height: 44px; color: var(--oo-secondary); }
+.oo-reply-report-sheet blockquote { background: var(--oo-surface-high); padding: 12px 15px; margin: 13px 0 17px; font-size: 14px; border-radius: 16px; overflow-wrap: anywhere; }
+.oo-reply-report-sheet blockquote strong { font-weight: 600; }
+.oo-reply-report-sheet blockquote bdi { color: var(--oo-primary-strong); font-size: 13px; margin-left: 8px; }
+.oo-reply-report-sheet blockquote p { margin-top: 5px; color: var(--oo-secondary); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.oo-reply-report-sheet label > span { font-size: 14px; font-weight: 570; margin-bottom: 8px; }
+.oo-reply-report-sheet label small { font-size: 12px; color: var(--oo-secondary); margin-left: auto; font-weight: normal; }
+.oo-reply-report-sheet textarea { width: 100%; display: block; font-size: 15px; padding: 12px 14px; line-height: 1.55; background: var(--oo-surface); border-radius: 16px; border: 1px solid var(--oo-outline); resize: none; }
+.oo-reply-report-sheet textarea:focus { outline: 2px solid var(--oo-primary-strong); outline-offset: -2px; }
+.oo-reply-report-sheet form > p { font-size: 14px; margin-top: 12px; }
+.oo-reply-report-sheet form > p[role=alert] { color: var(--oo-danger); }
+.oo-reply-report-sheet footer { margin-top: 18px; }
+.oo-reply-report-sheet footer button { display: flex; gap: 6px; align-items: center; justify-content: center; min-height: 48px; flex: 1; border-radius: 16px; background: var(--oo-surface-high); font-size: 15px; font-weight: 550; }
+.oo-reply-report-sheet footer button[type=submit] { flex: 1.5; color: white; background: var(--oo-primary); }
+.oo-reply-report-sheet footer button:disabled { opacity: .52; }
+.oo-reply-report-sheet footer button.is-discard { color: var(--oo-danger); background: var(--oo-danger-surface); }
+@media (max-width: 360px) {
+  .oo-reader-reply-main > footer:has(.oo-reply-report-trigger) > time { flex: 1 0 100%; }
+  .oo-reader-reply.is-nested { margin-left: 21px; }
+  .oo-reader-reply-main > footer:has(.oo-reply-report-trigger) > button { padding-inline: 6px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .oo-reply-report-sheet[open] { animation: oo-report-in 205ms cubic-bezier(.16,.84,.32,1); }
+  .oo-reply-report-sheet button:active { transform: scale(.975); }
+}
+@keyframes oo-report-in { from { transform: translateY(35%); opacity: .4; } }

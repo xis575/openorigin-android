@@ -1,0 +1,108 @@
+/* Account and preference surfaces share the forum's theme tokens. */
+.oo-forum-page[data-settings] .oo-forum-scroll > .oo-forum-group { margin: 0 auto 12px; max-width: 680px; border-radius: 22px; }
+.oo-forum-page[data-settings] .oo-forum-group:has(> .oo-profile-top) { padding: 0; background: none; }
+.oo-profile-top, .oo-id-form { position: relative; min-width: 0; margin: 0; }
+.oo-identity {
+  position: relative; isolation: isolate; overflow: hidden; border-radius: 23px; padding: 19px 16px 15px;
+  color: white; background: radial-gradient(90% 135% at 110% 102%, #188bbb 0%, transparent 75%),
+    linear-gradient(123deg,#173a91,#1459c5 66%,#146acf);
+  box-shadow: 0 4px 12px #163b8e17;
+}
+.dark .oo-identity { background: linear-gradient(135deg,#1c315c,#1c4788 70%,#195a7b); }
+.oo-id-orbit { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: -1; }
+.oo-id-orbit::before, .oo-id-orbit::after {
+  content: ''; position: absolute; width: 245px; height: 245px; border-radius: 50%; right: -88px; top: -142px;
+  border: 1px solid #ffffff26; box-shadow: 0 0 0 18px #ffffff0a, 0 0 0 44px #ffffff0b, inset 0 0 0 34px #ffffff08;
+}
+.oo-id-orbit::after { right: -170px; top: -52px; width: 294px; height: 294px; }
+.oo-id-main { display: flex; align-items: center; gap: 13px; }
+.oo-id-portrait { position: relative; flex: none; display: grid; place-items: center; border: 2px solid #ffffffda; width: 66px; height: 66px; border-radius: 50%; background: #deedff; color: #1649aa; font-size: 25px; font-weight: 700; }
+.oo-id-portrait img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+.oo-id-portrait i { position: absolute; right: -2px; bottom: -2px; background: white; border: 2px solid #1851b4; width: 25px; height: 25px; border-radius: 50%; display: grid; place-items: center; }
+.oo-id-info { flex: 1; min-width: 0; padding-top: 6px; }
+.oo-id-info > div { display: flex; align-items: center; gap: 7px; }
+.oo-id-info > div:first-child { flex-wrap: wrap; }
+.oo-id-info h2 { font-weight: 700; font-size: 20px; overflow-wrap: anywhere; margin: 0; line-height: 1.32; }
+.oo-id-info bdi { font-size: 11px; line-height: 18px; border: 1px solid #ffffff44; padding: 0 7px; border-radius: 14px; font-weight: 650; background: #ffffff22; }
+.oo-id-number { color: #e0eeff; font-size: 12px; font-variant-numeric: tabular-nums; min-height: 41px; }
+.oo-id-number > span { font-weight: 550; letter-spacing: .04em; }
+.oo-id-number strong { color: white; font-size: 14px; letter-spacing: .05em; font-weight: 550; }
+.oo-id-number button, .oo-id-home { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; flex: none; }
+.oo-id-number button { margin: -2px 0 -2px -7px; }
+.oo-id-home { margin: -5px -4px 0 0; align-self: flex-start; background: #ffffff20; border: 1px solid #ffffff2f; }
+.oo-id-actions { display: flex; gap: 10px; margin-top: 15px; }
+.oo-id-actions:empty { display: none; }
+.oo-id-actions button, .oo-avatar-submit, .oo-avatar-pending button {
+  display: flex; align-items: center; justify-content: center; gap: 7px; flex: 1; min-width: 0;
+  font-size: 14px; font-weight: 600; border-radius: 15px; min-height: 44px; padding: 7px;
+}
+.oo-id-actions button { color: white; border: 1px solid #ffffff50; background: #ffffff20; }
+.oo-id-actions button:first-child { color: #144eb4; background: white; }
+.oo-id-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; top: 0; left: 0; }
+.oo-avatar-pending { display: flex; align-items: center; color: var(--oo-primary-strong); font-size: 13px; gap: 7px; padding: 5px 6px; }
+.oo-avatar-pending button { flex: none; margin-left: auto; }
+.oo-avatar-submit { width: 100%; background: var(--oo-primary); color: white; }
+.oo-forum-page[data-settings] .oo-form-slot .oo-forum-form.is-profile-edit { margin-top: 12px; padding: 15px 16px; border: 0; background: var(--oo-surface); border-radius: 22px; }
+.oo-forum-page[data-settings] :is(.oo-forum-heading, .is-profile-edit h3) { margin: 0 0 11px; font-size: 17px; font-weight: 660; color: var(--oo-text); line-height: 1.5; }
+.oo-profile-field { margin-bottom: 14px; }
+.oo-profile-field > span { display: flex; align-items: center; gap: 6px; color: var(--oo-text); font-size: 14px; font-weight: 550; margin-bottom: 7px; }
+.oo-profile-field > span svg, .oo-profile-field i { color: var(--oo-primary-strong); font-style: normal; }
+.oo-profile-field small { font-size: 12px; line-height: 1.5; font-weight: normal; color: var(--oo-secondary); }
+.oo-profile-field > span small { margin-left: auto; font-variant-numeric: tabular-nums; }
+.oo-profile-field > small { display: block; margin: 5px 3px 0; }
+.oo-profile-field > div, .oo-secure-input { display: block; position: relative; }
+.oo-profile-field :is(input, textarea) {
+  display: block; width: 100%; padding: 11px 42px 11px 13px; outline: none; font: inherit;
+  font-size: 15px; line-height: 1.55; min-height: 48px; color: var(--oo-text); resize: none;
+  background: var(--oo-surface-high); border-radius: 14px; border: 1px solid transparent;
+}
+.oo-profile-field button, .oo-secure-input button { position: absolute; top: 2px; right: 1px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--oo-secondary); }
+.oo-profile-field button svg { padding: 2px; width: 18px; height: 18px; color: var(--oo-secondary); border-radius: 50%; background: var(--oo-outline); }
+.oo-forum-scroll .oo-forum-field :is(input:not([type=checkbox]):not([type=radio]),select,textarea) { border-radius: 13px; min-height: 48px; }
+.oo-forum-scroll .oo-forum-field .oo-secure-input input:not([type=checkbox]):not([type=radio]) { padding-right: 44px; }
+.oo-profile-field :is(input,textarea):focus, .oo-forum-field :is(input,select,textarea):focus-visible { background: var(--oo-surface); border-color: var(--oo-primary-strong); box-shadow: 0 0 0 3px var(--oo-primary-soft); }
+.oo-forum-page[data-settings] .oo-forum-form-actions button, .oo-forum-form.is-pref-edit .oo-forum-form-actions button { border-radius: 15px; min-height: 46px; font-size: 15px; font-weight: 600; }
+.oo-forum-page[data-settings] .oo-forum-form-actions button:not(:disabled), .oo-forum-form.is-pref-edit .oo-forum-form-actions button:not(:disabled) { background: var(--oo-primary); color: white; }
+.oo-forum-page[data-settings] .oo-security-row:has(.is-danger) .oo-forum-form-actions button:not(:disabled) { background: var(--oo-danger-surface); color: var(--oo-danger); }
+.oo-security-row + :is(.oo-security-row,.oo-security-static), .oo-security-static + .oo-security-row, .oo-pref-switch + .oo-pref-switch { border-top: 1px solid var(--oo-outline); }
+.oo-security-row > summary, .oo-security-static, .oo-pref-switch { display: flex; width: 100%; align-items: center; gap: 11px; padding: 12px 0; min-height: 63px; list-style: none; text-align: left; }
+.oo-security-row > summary { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.oo-security-row > summary::-webkit-details-marker { display: none; }
+.oo-security-icon, .oo-pref-switch span { width: 39px; height: 39px; display: grid; place-items: center; flex: none; border-radius: 14px; color: var(--oo-primary-strong); background: var(--oo-primary-soft); }
+.oo-security-icon.is-password { color: #088263; background: #e0f6ee; }
+.oo-security-icon.is-github { color: #6841bf; background: #f0eaff; }
+.dark .oo-security-icon.is-password { color: #75e2bf; background: #163f35; }
+.dark .oo-security-icon.is-github { color: #d0baff; background: #3a3057; }
+.oo-security-label, .oo-pref-switch strong { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.oo-security-label strong, .oo-pref-switch strong { font-size: 14px; font-weight: 580; line-height: 1.42; color: var(--oo-text); display: block; }
+.oo-security-label small { display: block; font-size: 12px; line-height: 1.5; margin-top: 3px; color: var(--oo-secondary); }
+.oo-security-action { display: flex; align-items: center; gap: 3px; color: var(--oo-primary-strong); font-size: 13px; font-weight: 550; }
+.oo-security-action.is-danger { color: var(--oo-danger); }
+.oo-security-row[open] .oo-security-action svg { transform: rotate(180deg); }
+.oo-security-body { margin: 0 0 10px; }
+.oo-security-body .oo-forum-form, .oo-forum-form.is-pref-edit { margin: 0; padding: 0 0 5px; border: 0; }
+.oo-pref-switch i { position: relative; width: 46px; height: 27px; background: var(--oo-secondary); border-radius: 20px; }
+.oo-pref-switch i::after { content: ''; position: absolute; left: 4px; top: 4px; width: 19px; height: 19px; border-radius: 50%; background: white; box-shadow: 0 1px 3px #0002; }
+.oo-pref-switch[aria-checked=true] i { background: var(--oo-primary); }
+.oo-pref-switch[aria-checked=true] i::after { transform: translateX(19px); }
+.oo-forum-scroll .oo-forum-details { border-radius: 16px; overflow: hidden; }
+.oo-forum-scroll .oo-forum-details > summary { gap: 10px; min-height: 48px; font-size: 14px; font-weight: 550; }
+.oo-web-only > div { overflow-wrap: anywhere; font-size: 14px; }
+.oo-web-only small { color: var(--oo-secondary); }
+:is(.oo-identity button, .oo-avatar-submit, .oo-pref-switch):disabled { opacity: .55; }
+@media (max-width: 360px) {
+  .oo-identity { padding: 16px 12px 12px; }
+  .oo-id-main, .oo-id-actions, .oo-security-row > summary { gap: 8px; }
+  .oo-id-actions button { padding-inline: 3px; font-size: 13px; gap: 5px; }
+  .oo-id-portrait { width: 55px; height: 55px; }
+  .oo-id-number { gap: 4px !important; }
+  .oo-id-number strong { font-size: 13px; }
+  .oo-id-info h2 { font-size: 18px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .oo-forum-scroll :is(.oo-identity button,.oo-forum-form-actions button,.oo-forum-link,.oo-pref-switch,.oo-security-row summary,.oo-avatar-submit,.oo-forum-details summary) { transition: transform 140ms ease, opacity 140ms ease; }
+  .oo-forum-scroll :is(.oo-identity button,.oo-forum-form-actions button,.oo-pref-switch,.oo-security-row summary,.oo-avatar-submit,.oo-forum-details summary):active { transform: scale(.975); opacity: .82; }
+  .oo-pref-switch i, .oo-pref-switch i::after, .oo-security-action svg, .oo-forum-details summary svg, .oo-profile-field :is(input,textarea) { transition: transform 200ms ease, background 180ms ease, border-color 180ms ease, box-shadow 180ms ease; }
+  .oo-security-row[open] .oo-security-body, .oo-forum-details[open] > div, .oo-avatar-pending { animation: oo-fields-in 190ms ease-out; }
+}
+@keyframes oo-fields-in { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }

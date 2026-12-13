@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify';
+import { replyControls, type AppPageData } from './app-page';
 import { FORUM_ORIGIN, forumUrl } from './native';
 import { parseTopicActionContext, type TopicActionContext } from './community-actions';
 import { parseCoinContext, parseZipUnlockContexts, type CoinContext, type ZipUnlockContext } from './coins';
@@ -9,6 +10,7 @@ export interface ReaderReply {
   id: string; author: string; authorUrl?: string; avatar?: string; time?: string; floor?: string;
   html: string; notice?: string; nested: boolean; href: string; likes?: string;
   isAuthor?: boolean; pinned?: boolean;
+  report?: AppPageData; manage?: boolean; excerpt?: string;
   share?: { path: string; excerpt?: string; level?: number };
 }
 export interface ReaderPost {
@@ -259,6 +261,8 @@ export function parsePost(html: string, path: string): ReaderPost {
       id: replyId, author: text(author) || '社区成员', authorUrl,
       isAuthor: row.classList.contains('is-op-reply') || Boolean(authorUrl && authorUrl === result.authorUrl),
       pinned: row.classList.contains('is-pinned'),
+      ...(!notice && !gate ? replyControls(row, sourcePath) : {}),
+      excerpt: !notice && !gate ? text(content).slice(0, 110) : undefined,
       share: !notice && !gate ? replyShare(authorRow, id, row.id) : undefined,
       avatar: avatarUrl(row.querySelector(':scope > .o-reply-avatar-col img, :scope > .o-topic-meta img')?.getAttribute('src') || null, sourcePath),
       time: text(authorRow?.querySelector('time') || row.querySelector(':scope > .o-topic-meta time')) || undefined,

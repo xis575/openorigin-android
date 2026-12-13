@@ -20,6 +20,7 @@ function activityStyle(title: string, staff = false, growth = false) {
 }
 
 interface NotificationProps {
+  messageId?: string;
   title: string;
   body?: string;
   href?: string;
@@ -33,7 +34,7 @@ interface NotificationProps {
   onOpen: (href: string) => void;
 }
 
-export function NotificationCard({ title, href, body, time, author, avatar, unread, unreadLabel, staff, compact, onOpen }: NotificationProps) {
+export function NotificationCard({ messageId, title, href, body, time, author, avatar, unread, unreadLabel, staff, compact, onOpen }: NotificationProps) {
   const { t } = useUiText();
   const [failed, setFailed] = useState<string>();
   const { Icon, tone } = activityStyle(title + ' ' + (body?.slice(0, 50) || ''), staff);
@@ -55,8 +56,9 @@ export function NotificationCard({ title, href, body, time, author, avatar, unre
     </span>}
   </>;
   const className = `oo-activity-card ${compact ? 'oo-inbox-row' : 'oo-forum-message-open'}${unread ? ' is-unread' : ''}`;
-  return href ? <button type="button" className={className} onClick={() => onOpen(href)}>{contents}</button>
-    : <div className={className}>{contents}</div>;
+  const noticeId = unread ? messageId : undefined;
+  return href ? <button type="button" data-notice-id={noticeId} className={className} onClick={() => onOpen(href)}>{contents}</button>
+    : <div data-notice-id={noticeId} className={className}>{contents}</div>;
 }
 
 export function GrowthTimeline({ entries, onOpen }: { entries: GrowthEntry[]; onOpen: (href: string) => void }) {

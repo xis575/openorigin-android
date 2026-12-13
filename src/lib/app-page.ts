@@ -1,3 +1,6 @@
+import { setupHeader, securityItem, type AccountIdentity, type SecurityItem } from './setup-ui';
+import { noticeSubmitLabel, parseExtraPageControl, type ExtraPageControl } from './extra-page-controls';
+import { inboxReadToken, parseInboxRowState, type MessageInbox } from './messages';
 import { parseFootprints, type FootprintNode } from './footprints';
 import { parseWardrobe, type WardrobeData } from './wardrobe';
 import { calendarCells, checkinSummary, growthProgress, growthValue, type CheckinSummary, type CalendarCell } from './checkin';
@@ -17,6 +20,9 @@ export interface AppTopicCard {
   latestReply?: { text: string; detail?: string };
 }
 export type AppPageNode =
+  | { key: string; kind: 'extra-control'; control: ExtraPageControl }
+  | { key: string; kind: 'identity-card'; identity: AccountIdentity; anchor?: string }
+  | { key: string; kind: 'security-row'; item: SecurityItem; children: AppPageNode[]; anchor?: string }
   | ({ key: string } & FootprintNode)
   | { key: string; kind: 'guide-section'; title: string; anchor: string; children: AppPageNode[] }
   | { key: string; kind: 'feedback-card'; anchor: string; badge?: string; staff: boolean; author?: string; profile?: string;
@@ -27,14 +33,14 @@ export type AppPageNode =
   | { key: string; kind: 'text' | 'heading'; runs: AppRun[]; level?: number; anchor?: string }
   | { key: string; kind: 'image'; src: string; alt: string; small?: boolean }
   | { key: string; kind: 'link'; label: string; href: string; external?: boolean; download?: boolean; filename?: string }
-  | { key: string; kind: 'group' | 'list' | 'details'; label?: string; children: AppPageNode[]; anchor?: string; message?: { unread: boolean; time?: string; unreadLabel?: string; href?: string } }
+  | { key: string; kind: 'group' | 'list' | 'details'; label?: string; children: AppPageNode[]; anchor?: string; message?: { messageId?: string; unread: boolean; time?: string; unreadLabel?: string; href?: string; detail?: boolean } }
   | { key: string; kind: 'growth-timeline'; entries: GrowthEntry[] }
   | { key: string; kind: 'tabs'; label?: string; tabs: Array<{ label: string; selected?: boolean; disabled?: boolean; children: AppPageNode[] }> }
   | { key: string; kind: 'rank-entry'; position: string; name: string; href: string; avatar?: string; badges: string[]; score: string; children: AppPageNode[] }
   | { key: string; kind: 'event-entry'; position: string; prize?: string; title: string; href?: string; excerpt?: string; author?: { name: string; href: string; avatar?: string }; metrics: Array<{ label: string; value: string }>; children: AppPageNode[] }
   | { key: string; kind: 'event-overview'; status: string; scope: string; dates: string; children: AppPageNode[] }
   | { key: string; kind: 'table'; rows: AppRun[][][] }
-  | { key: string; kind: 'form'; formKey: string }
+  | { key: string; kind: 'form'; formKey: string; readReceiptFor?: string }
   | { key: string; kind: 'discussion'; label: string; discussionKey: string }
   | { key: string; kind: 'calendar'; label: string; calendarKey: string; disabled?: boolean; inline?: boolean }
   | { key: string; kind: 'calendar-panel'; initial?: string; children: AppPageNode[] }
@@ -67,10 +73,14 @@ export class AppPageError extends Error {
   constructor(message: string, code: AppPageError['code'] = 'unsupported', requiresReload = false, retryAfter?: number) { super(message); this.name = 'AppPageError'; this.code = code; this.requiresReload = requiresReload; this.retryAfter = retryAfter; }
 }
 interface Entry { name: string; value: string }
-type Protocol = 'get' | 'wardrobe' | 'community' | 'settings' | 'html' | 'checkout' | 'github' | 'daily-checkin' | 'daily-makeup' | 'feedback-create' | 'feedback-vote' | 'feedback-delete' | 'feedback-reply' | 'feedback-reply-delete' | 'feedback-status' | 'unsupported';
+type Protocol = 'get' | 'wardrobe' | 'community' | 'settings' | 'html' | 'checkout' | 'github' | 'github-unlink' | 'daily-checkin' | 'daily-makeup' | 'feedback-create' | 'feedback-vote' | 'feedback-delete' | 'feedback-reply' | 'feedback-reply-delete' | 'feedback-status' | 'unsupported';
 interface Descriptor { protocol: Protocol; endpoint: string; entries: Entry[]; fields: AppPageField[]; buttons: Record<string, { name?: string; value?: string; confirmation?: string; disabled?: boolean; reason?: string }>; csrfOverride: boolean; checkedValues: Record<string, string>; captchaRefresh?: string }
-interface PageSecret { csrf: string; forms: Map<string, Descriptor>; discussions: Map<string, { itemId: string; loggedIn: boolean }>; calendars: Map<string, string>; busy: boolean; stale: Set<string>; retryAt: number; sequence: number }
+interface PageSecret { noticeInbox?: MessageInbox; csrf: string; forms: Map<string, Descriptor>; discussions: Map<string, { itemId: string; loggedIn: boolean }>; calendars: Map<string, string>; busy: boolean; stale: Set<string>; retryAt: number; sequence: number }
 const secrets = new WeakMap<AppPageData, PageSecret>();
+// Keep the request context out of the page model, its serialization and history.
+export function appPageNoticeInbox(page: AppPageData): MessageInbox | undefined {
+  return secrets.get(page)?.noticeInbox;
+}
 const text = (node: Node | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim() || '';
 const csrfValid = (value: string | undefined) => Boolean(value && value.length >= 8 && value.length <= 4096 && !/[\r\n\0]/.test(value) && !value.includes('[REDACTED]'));
 const object = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -117,7 +127,9 @@ function label(control: Element, form: HTMLFormElement): string {
   return labelText(explicit) || control.getAttribute('aria-label') || labelText(control.closest('label')) || control.getAttribute('placeholder') || control.getAttribute('name') || '填写内容';
 }
 function controls(form: HTMLFormElement): AppPageField[] {
-  const parsed = Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input[name],textarea[name],select[name]')).filter((control) => !(control instanceof HTMLInputElement && ['hidden', 'submit', 'button', 'reset', 'image'].includes(control.type))).map((control) => {
+  const parsed = Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input[name],textarea[name],select[name]')).filter(control => !(
+    form.matches('form[data-settings-form]') && control.matches('input.o-visually-hidden[name="account_uid"]')
+  )).filter((control) => !(control instanceof HTMLInputElement && ['hidden', 'submit', 'button', 'reset', 'image'].includes(control.type))).map((control) => {
     const type = control instanceof HTMLTextAreaElement ? 'textarea' : control instanceof HTMLSelectElement ? 'select' : control.type;
     const options = control instanceof HTMLSelectElement ? Array.from(control.options).map((option) => ({ value: option.value, label: text(option), disabled: option.disabled || !!option.closest('optgroup[disabled]') })) : undefined;
     const initial = control instanceof HTMLSelectElement && control.multiple ? Array.from(control.selectedOptions).map((option) => option.value) : control instanceof HTMLInputElement && ['checkbox', 'radio'].includes(control.type) ? control.checked : type === 'password' || type === 'file' ? '' : control.value;
@@ -163,9 +175,10 @@ function register(page: AppPageData, secret: PageSecret, form: HTMLFormElement, 
     else if (form.matches('[data-settings-form]')) protocol = 'settings';
     else if (form.matches('[data-attachment-checkout]')) protocol = 'checkout';
     else if (form.matches('[data-github-form]') && new URL(target, FORUM_ORIGIN).pathname === '/auth/github/start') protocol = 'github';
+    else if (form.matches('[data-github-form]') && target === '/auth/github/unlink') protocol = 'github-unlink';
     else if (form.matches('[data-v2-form]') && /^[a-z_]{1,64}$/.test(value(entries, 'action') || '')) { protocol = 'community'; target = '/actions/community'; }
     else if (form.getAttribute('method')?.toLowerCase() === 'post' && !form.hasAttribute('onsubmit')) protocol = 'html';
-    else reason = '该表单没有提供已识别的提交协议，请刷新页面数据后重试。';
+    else reason = '请在论坛网页中填写此表单。';
     if (protocol === 'community' && ['daily_checkin', 'daily_makeup'].includes(value(entries, 'action') || '')) {
       const action = value(entries, 'action')!, operation = value(entries, 'operation_id');
       if (!operation || operation.includes('[REDACTED]')) { protocol = 'unsupported'; reason = '签到操作标识缺失，请刷新签到数据。'; }
@@ -180,14 +193,14 @@ function register(page: AppPageData, secret: PageSecret, form: HTMLFormElement, 
   const buttons = (buttonElements.length ? buttonElements : [null]).map((button, index) => {
     const buttonKey = `${key}-submit-${index}`;
     const visibleLabel = button instanceof HTMLInputElement ? button.value.trim() : button ? Array.from(button.childNodes).flatMap(child => runs(child, page.sourcePath)).map(run => run.text).join('').replace(/\s+/g, ' ').trim() : '';
-    const buttonLabel = button ? visibleLabel || button.getAttribute('aria-label')?.trim() || button.getAttribute('title')?.trim() || '提交' : forced?.title || '提交';
-    const confirmation = button?.getAttribute('data-confirm') || form.getAttribute('data-confirm') || (/删除|撤销|解除|注销|支付|兑换|购买/.test(buttonLabel) || protocol === 'checkout' ? `确认执行“${buttonLabel || '此操作'}”？` : undefined);
+    const buttonLabel = button ? visibleLabel || button.getAttribute('aria-label')?.trim() || button.getAttribute('title')?.trim() || noticeSubmitLabel(form, page.sourcePath) || '提交' : forced?.title || '提交';
+    const confirmation = button?.getAttribute('data-confirm') || form.getAttribute('data-confirm') || (/删除|撤销|解除|解绑|注销|支付|兑换|购买|生成单人邀请码/.test(buttonLabel) || protocol === 'checkout' || protocol === 'github-unlink' ? `确认执行“${buttonLabel || '此操作'}”？` : undefined);
     const override = button?.hasAttribute('formaction') || button?.hasAttribute('formmethod');
     buttonSecrets[buttonKey] = { ...(button?.name ? { name: button.name, value: button.value } : {}), confirmation };
     const originalDisabled = protocol === 'wardrobe' && !button?.matches('button[type="submit"]:not(:disabled):not([aria-disabled="true"])') ||
       protocol === 'daily-checkin' && !!form.closest('[data-checkin-signed="1"]') ||
       Boolean(button?.matches(':disabled')) && !fields.some((field) => !field.disabled && field.type !== 'hidden');
-    return { key: buttonKey, label: buttonLabel || '提交', disabled: Boolean(reason || originalDisabled || override), ...(reason || originalDisabled || override ? { reason: reason || (override ? '该按钮使用独立提交地址，当前未识别其完整协议。' : button?.getAttribute('title') || '当前账号或页面未允许此操作。') } : {}), confirmation };
+    return { key: buttonKey, label: buttonLabel || '提交', disabled: Boolean(reason || originalDisabled || override), ...(reason || originalDisabled || override ? { reason: reason || (override ? '请在论坛网页中完成此操作。' : button?.getAttribute('title') || '当前账号或页面未允许此操作。') } : {}), confirmation };
   });
   const checkedValues: Record<string, string> = {};
   form.querySelectorAll<HTMLInputElement>('input[type=checkbox][name],input[type=radio][name]').forEach((input) => { checkedValues[input.name] = input.value; });
@@ -306,7 +319,7 @@ function sectionNavigation(main: Element, page: AppPageData, ignored: WeakSet<El
 // Keep the ordinary walker for links, forms and explanatory text. Only replace
 // unambiguous settings-page controls, never execute the site's event handlers.
 function settingsControls(main: Element, page: AppPageData, nodes: Map<Element, AppPageNode>, ignored: WeakSet<Element>, key: () => string) {
-  if (page.title !== '个人设置' || new URL(page.sourcePath, FORUM_ORIGIN).pathname !== '/account') return;
+  if (page.title !== '个人设置' || !['/account', '/setup'].includes(new URL(page.sourcePath, FORUM_ORIGIN).pathname)) return;
   const excluded = 'article,form,blockquote,pre,details,.o-content,[hidden],[aria-hidden="true"],[aria-disabled="true"],.disabled,:disabled';
   const title = main.querySelector('h1');
   if (title && !title.closest(excluded + ',a')) {
@@ -360,11 +373,50 @@ function settingsControls(main: Element, page: AppPageData, nodes: Map<Element, 
   }
 }
 
+function bindForms(page: AppPageData, doc: Document): PageSecret {
+  const secret: PageSecret = { csrf: doc.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content || '', forms: new Map(), discussions: new Map(), calendars: new Map(), busy: false, stale: new Set(), retryAt: 0, sequence: 0 };
+  secrets.set(page, secret);
+  return secret;
+}
+
+const replyOwner = '.o-reply, .o-reply-child';
+const excludedSource = '[hidden],[aria-hidden="true"],.o-content,.o-quote,blockquote,pre,template';
+const isRowReport = (form: HTMLFormElement) => Boolean(form.closest('.o-reply-report') ||
+  (form.closest(replyOwner) && form.querySelector('input[name=action][value=report]')));
+
+// Keep each operation tied to the original server form, not the displayed
+// floor number or reply_focus (which points at the parent for a nested reply).
+export function replyControls(row: Element, sourcePath: string): { report?: AppPageData; manage?: boolean } {
+  const anchor = /^(reply|hui)-([1-9]\d*)$/.exec(row.id);
+  if (!anchor || row.closest(excludedSource) || row.ownerDocument.querySelectorAll('#' + row.id).length !== 1) return {};
+  const own = (node: Element) => node.closest(replyOwner) === row && !node.closest(excludedSource);
+  const forms = Array.from(row.querySelectorAll<HTMLFormElement>('form:not([data-reply-compose],[data-editor])')).filter(own);
+  const manage = forms.some(form => !isRowReport(form) && !form.closest('.o-reply-like')) ||
+    Array.from(row.querySelectorAll('.o-reply-more a[href]')).some(own);
+  const reports = forms.filter(isRowReport);
+  const form = reports[0];
+  if (reports.length !== 1 || !form.matches('[data-v2-form]') || form.querySelector('button:disabled,button[aria-disabled="true"]')) return { manage };
+  const entries = collect(form);
+  const single = (name: string) => entries.filter(entry => entry.name === name).length === 1 ? value(entries, name) : undefined;
+  const type = single('target_type');
+  const target = single('target_id') ?? single('id');
+  if (single('action') !== 'report' || target !== anchor[2] || !type || /^(topic|post|msg|user)$/.test(type) ||
+      (type === 'hui' && anchor[1] !== 'hui') || entries.filter(entry => entry.name === 'target_id').length > 1 ||
+      entries.filter(entry => entry.name === 'id').length > 1) return { manage };
+  const report: AppPageData = { status: 'ready', sourcePath, title: '举报评论', nodes: [], forms: [], issues: [] };
+  const secret = bindForms(report, row.ownerDocument);
+  const model = register(report, secret, form);
+  const reason = model.fields[0];
+  if (model.reason || model.captcha || model.buttons.length !== 1 || model.buttons[0].disabled ||
+      model.fields.length !== 1 || reason.name !== 'reason' || !['text', 'textarea'].includes(reason.type) ||
+      reason.disabled || reason.readOnly || secret.forms.get(model.key)?.protocol !== 'community') return { manage };
+  return { report, manage };
+}
+
 export function parseAppPage(html: string, path: string): AppPageData {
   const sourcePath = appPagePath(path), doc = new DOMParser().parseFromString(html, 'text/html');
   const page: AppPageData = { status: 'unsupported', sourcePath, title: text(doc.querySelector('h1')) || doc.title.split('·')[0].trim() || '社区', nodes: [], forms: [], issues: [] };
-  const secret: PageSecret = { csrf: doc.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content || '', forms: new Map(), discussions: new Map(), calendars: new Map(), busy: false, stale: new Set(), retryAt: 0, sequence: 0 };
-  secrets.set(page, secret);
+  const secret = bindForms(page, doc);
   const zipUnlocks = parseZipUnlockContexts(html, sourcePath);
   const registrationQuery = new URL(sourcePath, FORUM_ORIGIN).pathname === '/register' && doc.querySelector('form.o-application-query[data-auth-form][action="/actions/login"]');
   if (!registrationQuery && (doc.body.dataset.page === 'login' || doc.querySelector('form[data-auth-form][action="/actions/login"]'))) return { ...page, status: 'login_required' };
@@ -385,22 +437,43 @@ export function parseAppPage(html: string, path: string): AppPageData {
     }
   }
   if (managementOnly && main) {
-    const holder = doc.createElement('main'), title = doc.createElement('h1'); title.textContent = '帖子管理与可用操作'; holder.append(title);
-    const read = doc.createElement('a'); read.href = sourcePath; read.textContent = '返回 App 帖子阅读与回复'; holder.append(read);
+    const holder = doc.createElement('main');
+    const anchor = new URL(sourcePath, FORUM_ORIGIN).hash.slice(1);
+    const scoped = /^(reply|hui)-[1-9]\d*$/.test(anchor);
+    const rows = scoped ? main.querySelectorAll('#' + anchor) : [];
+    const row = rows.length === 1 && rows[0].matches(replyOwner) ? rows[0] : null;
+    const applies = (node: Element) => !node.closest(excludedSource + ',.o-reply-report,.o-pagination') &&
+      (scoped ? row && node.closest(replyOwner) === row : !node.closest(replyOwner + ',#post-comments,.o-discussion'));
+    const managementTitle = scoped ? '评论管理' : '帖子管理与可用操作';
+    const read = doc.createElement('a');
+    read.href = sourcePath; read.textContent = scoped ? '返回评论' : '返回 App 帖子阅读与回复';
+    holder.append(read);
+    const context = row?.querySelector(':scope > .o-reply-body-col > .o-reply-head, :scope > .o-topic-meta');
+    if (context) {
+      const heading = doc.createElement('h2');
+      heading.textContent = [text(context.querySelector('.o-reply-author-name')), text(context.querySelector('.o-floor'))].filter(Boolean).join(' · ');
+      if (heading.textContent) holder.append(heading);
+    }
+    const initial = holder.childElementCount;
     for (const form of main.querySelectorAll<HTMLFormElement>('form')) {
-      if (form.closest('[hidden],[aria-hidden="true"]')) continue;
-      if (form.matches('[data-editor],[data-reply-compose]')) continue;
-      const group = doc.createElement('section'), context = doc.createElement('h3');
-      const article = form.closest('article'); context.textContent = text(article?.querySelector('.o-reply-author-name,.o-reply-head,h2,.o-post-header h1')) || '当前帖子操作';
-      group.append(context, form.cloneNode(true)); holder.append(group);
+      if (!applies(form) || form.matches('[data-editor],[data-reply-compose]') || isRowReport(form)) continue;
+      const action = form.querySelector<HTMLInputElement>('input[name=action]')?.value;
+      if (action === 'report' && /^(reply|hui|comment)$/.test(form.querySelector<HTMLInputElement>('input[name=target_type]')?.value || '')) continue;
+      const group = doc.createElement('details'), label = doc.createElement('summary');
+      label.textContent = action === 'report' ? '举报帖子' : form.closest('details')?.matches('.o-reply-edit') ? '编辑评论'
+        : form.closest('details')?.matches('.o-reply-delete') ? '删除评论'
+          : text(form.querySelector('button[type=submit],button:not([type])')) || form.getAttribute('aria-label') || '查看操作';
+      group.append(label, form.cloneNode(true)); holder.append(group);
     }
     const seen = new Set<string>();
     for (const link of main.querySelectorAll<HTMLAnchorElement>('.o-v2-actions a[href],.o-topic-tools a[href],.o-topic-edit a[href],.o-topic-delete a[href],.o-reply-more a[href],[data-mod-panel] a[href],a.btn[href],a[href^="/add?"]')) {
-      if (link.closest('[hidden],[aria-hidden="true"]') || seen.has(link.getAttribute('href')!)) continue;
+      if (!applies(link) || seen.has(link.getAttribute('href')!)) continue;
       seen.add(link.getAttribute('href')!); holder.append(link.cloneNode(true));
     }
-    if (holder.childElementCount === 2) { const note = doc.createElement('p'); note.textContent = '当前账号没有收到额外的可用管理表单。帖子正文、评分和回复请返回 App 帖子页面操作。'; holder.append(note); }
-    main = holder; page.title = '帖子管理与可用操作';
+    if (holder.childElementCount === initial) {
+      const note = doc.createElement('p'); note.textContent = scoped ? '这条评论暂时没有可用的管理操作。' : '当前帖子没有其他可用操作。'; holder.append(note);
+    }
+    main = holder; page.title = managementTitle;
   }
   if (checkinOnly) {
     const holder = doc.createElement('main');
@@ -422,7 +495,41 @@ export function parseAppPage(html: string, path: string): AppPageData {
   const ignored = new WeakSet<Element>();
   const key = () => `node-${sequence++}`;
   const sections = sectionNavigation(main, page, ignored, key);
+  const personal = ['/setup', '/account'].includes(pageUrl.pathname) &&
+    (page.title === '个人设置' || Boolean(main.querySelector('.o-setup-profile-top [data-account-uid]')));
+  if (personal) page.title = '个人设置';
   settingsControls(main, page, sections, ignored, key);
+  if (personal) {
+    const top = main.querySelector('.o-setup-profile-top');
+    const identity = top && setupHeader(top, sourcePath);
+    if (top && identity) {
+      // /setup uses a separate avatar form and keeps the cropper in a closed
+      // dialog. Bind only this form and the matching server-provided UID.
+      const form = top.querySelector<HTMLFormElement>('form[data-settings-form]');
+      const avatar = form?.querySelector('input[type=file][name=img][data-avatar-auto-submit]');
+      const canMerge = !top.querySelector('a[href]') && top.querySelectorAll('form').length === Number(!!form) &&
+        Array.from(top.querySelectorAll('button')).every(button => button.matches('[data-copy-uid],[data-save-uid]') ||
+          (form && button.closest('form') === form && button.matches('[type=submit],:not([type])'))) &&
+        (!form || (avatar && !avatar.matches(':disabled') &&
+        form.querySelectorAll('input:not([type=hidden]),select,textarea').length === 1 &&
+        form.querySelectorAll('button:not([type=button]),input[type=submit]').length <= 1));
+      if (canMerge) {
+        if (form) {
+          const model = register(page, secret, form);
+          identity.uploadKey = model.key;
+          model.title = '上传头像';
+          if (model.buttons[0].label === '提交') model.buttons[0].label = '上传头像';
+        }
+        for (const link of main.querySelectorAll('.o-setup-head-links a[href]')) {
+          const dest = href(link.getAttribute('href'), sourcePath);
+          if (dest && !dest.external && new URL(dest.href, FORUM_ORIGIN).pathname === '/user' &&
+              /^个人主页$/.test(text(link))) { identity.profile = dest.href; ignored.add(link); }
+          if (/^[←‹«]?\s*返回(?:上一页)?$/.test(text(link)) && !link.hasAttribute('download')) ignored.add(link);
+        }
+        sections.set(top, { key: key(), kind: 'identity-card', identity, anchor: top.id || undefined });
+      }
+    }
+  }
   const footprints = parseFootprints(main, sourcePath);
   if (footprints.size) page.title = '我的足迹';
   const containsControls = (element: Element | null) => Boolean(element && (element.matches('form,button,input,select,textarea') || element.querySelector('form,button,input,select,textarea')));
@@ -482,7 +589,14 @@ export function parseAppPage(html: string, path: string): AppPageData {
     ? main.querySelector(':scope > [data-growth-total]') : null;
   const total = isolatedTotal && growthValue(isolatedTotal);
   if (isolatedTotal && total) ignored.add(isolatedTotal);
-  const isNotice = new URL(sourcePath, FORUM_ORIGIN).pathname === '/notice';
+  const isNotice = pageUrl.pathname === '/notice';
+  const view = isNotice ? doc.querySelector('[data-notice-view]')?.getAttribute('data-notice-view') : null;
+  const staffDetail = isNotice ? main.querySelector('.o-staff-detail[data-staff-message]') : null;
+  const noticeKind = view === 'staff' || (!view && staffDetail) ? 'staff' : view === 'notifications' ? 'notifications' : undefined;
+  const requestedView = pageUrl.searchParams.get('view');
+  const noticeInbox: MessageInbox | undefined = noticeKind && (!requestedView || requestedView === noticeKind)
+    ? { kind: noticeKind, status: 'ready', sourcePath, items: [], readToken: inboxReadToken(doc, noticeKind) } : undefined;
+  const readForms = new WeakMap<Element, string>();
   const noticeActions = new WeakSet<AppPageNode>();
   const noticePager = (label: string): AppPageNode => ({
     key: key(), kind: 'navigation', variant: 'pagination', label: '分页', items: [{ label, current: true }], children: [],
@@ -495,12 +609,25 @@ export function parseAppPage(html: string, path: string): AppPageData {
     }
     if (!(node instanceof Element) || ignored.has(node) || node.matches('script,style,noscript,template,iframe,object,embed,canvas,output,.o-mobile-nav,.o-header,.o-site-footer')) return [];
     if (node.getAttribute('aria-hidden') === 'true' && !node.matches('.w-avatar-art,.w-title-art')) return [];
+    if (node.matches('dialog:not([open])') && !reveal) return [];
     if (node.hasAttribute('hidden') && !reveal && !node.matches('[data-rank-panel],[data-event-rules-box]')) return [];
     const footprint = footprints.get(node);
     if (footprint) return [{ ...footprint, key: key() }];
     const section = sections.get(node);
     if (section) return [section];
     const anchor = node.id || undefined;
+    const extra = parseExtraPageControl(node, pageUrl);
+    if (extra) return [{ key: key(), kind: 'extra-control', control: extra }];
+    if (personal && node.matches('#o-avatar-crop-dialog,.o-setup-avatar-hint,[data-uid-feedback]')) return [];
+    if (personal && node.matches('.o-setup-security .o-setup-row')) {
+      const part = securityItem(node);
+      if (part?.body) {
+        const container = part.body.querySelector(':scope > details.o-setup-gh-unlink') || part.body;
+        const children = Array.from(container.childNodes).flatMap(child =>
+          child === part.heading || child instanceof Element && child.matches('summary') ? [] : walk(child, true));
+        return [{ key: key(), kind: 'security-row', item: part.item, children, anchor }];
+      }
+    }
     if (pageUrl.pathname === '/about' && node.matches('.o-about-section')) {
       const title = node.querySelector(':scope > h2[id]');
       if (title && /^about-[a-z-]+$/.test(title.id) && !title.querySelector('button,a,form')) {
@@ -716,7 +843,7 @@ export function parseAppPage(html: string, path: string): AppPageData {
       const form = node as HTMLFormElement;
       const forced = form.matches('[data-feedback-form]') ? { protocol: 'feedback-create' as const, entries: [{ name: 'action', value: 'feedback_create' }], title: '提交建议' } : form.matches('[data-feedback-reply-form]') && positiveId(form.getAttribute('data-feedback-reply-form') || undefined) ? { protocol: 'feedback-reply' as const, entries: [{ name: 'action', value: 'feedback_reply_create' }, { name: 'item_id', value: form.getAttribute('data-feedback-reply-form')! }], title: '回复建议' } : undefined;
       const model = register(page, secret, form, forced);
-      if (isAccount && (form.matches('.o-settings-avatar-form') || form.querySelector('[data-avatar-auto-submit]') || model.buttons.some(button => button.label === '上传头像'))) {
+      if ((personal || isAccount) && (form.matches('.o-settings-avatar-form,.o-setup-avatar-form') || form.querySelector('[data-avatar-auto-submit]') || model.buttons.some(button => button.label === '上传头像'))) {
         const avatar = model.fields.find(field => field.type === 'file' && field.name === 'img');
         if (avatar && avatar.label === avatar.name) avatar.label = '头像图片';
         if (avatar && model.fields.length === 1 && model.buttons.length === 1 && model.buttons[0].label === '提交') {
@@ -724,7 +851,9 @@ export function parseAppPage(html: string, path: string): AppPageData {
           if (model.title === '提交') model.title = '上传头像';
         }
       }
-      return [{ key: key(), kind: 'form', formKey: model.key }];
+      const receipt = readForms.get(form);
+      return [{ key: key(), kind: 'form', formKey: model.key,
+        ...(receipt && !model.fields.length && model.buttons.length === 1 ? { readReceiptFor: receipt } : {}) }];
     }
     if (isLeaderboard && !anchor && node.matches('.o-rank-list > li')) {
       const topic = node.querySelector('a.o-rank-main'), target = competitionLink(topic, '/msg');
@@ -836,13 +965,13 @@ export function parseAppPage(html: string, path: string): AppPageData {
     if (node.matches('button[data-feedback-expand],[data-feedback-more],[data-feedback-thread]')) return [];
     if (node.tagName === 'BUTTON') {
       const controlsId = node.getAttribute('aria-controls'), target = controlsId ? doc.getElementById(controlsId) : null;
-      if (target && !node.hasAttribute('data-feedback-thread-toggle')) { ignored.add(target); return [{ key: key(), kind: 'details', label: text(node) || '展开说明', children: Array.from(target.childNodes).flatMap((child) => walk(child, true)) }]; }
-      return text(node) ? [{ key: key(), kind: 'unavailable', label: text(node), reason: '此按钮的交互协议尚未识别，请刷新页面数据后重试。' }] : [];
+      if (target && target !== node && !target.contains(node) && main?.contains(target) && !ignored.has(target) && !node.hasAttribute('data-feedback-thread-toggle')) { ignored.add(target); return [{ key: key(), kind: 'details', label: text(node) || '展开说明', children: Array.from(target.childNodes).flatMap((child) => walk(child, true)) }]; }
+      return text(node) ? [{ key: key(), kind: 'unavailable', label: text(node), reason: '此操作需在论坛网页中完成。' }] : [];
     }
     if (isNotice && !anchor && node.matches('p') && node.closest('.o-message-item') && !node.closest('.o-message-body,.o-content') &&
         !containsControls(node) && !node.querySelector('img,[id]') && node.querySelectorAll('a').length === 1) {
       const link = node.querySelector('a[href]');
-      if (link && text(link) === text(node) && /^查看通知\s*[→›»]?$/.test(text(link))) return walk(link, reveal);
+      if (link && text(link) === text(node) && /^查看(?:通知|帖子|主题|回复)\s*[→›»]?$/.test(text(link))) return walk(link, reveal);
     }
     if (node.tagName === 'A') {
       const link = href(node.getAttribute('href'), sourcePath), label = text(node) || node.getAttribute('aria-label') || node.getAttribute('title');
@@ -854,7 +983,9 @@ export function parseAppPage(html: string, path: string): AppPageData {
       }
       const url = new URL(link.href, FORUM_ORIGIN);
       const item: AppPageNode = { key: key(), kind: 'link', label, ...link, download: node.hasAttribute('download') || node.hasAttribute('data-download-ready') || (url.pathname === '/attachment' && url.searchParams.get('dl') === '1'), filename: node.getAttribute('download') || undefined };
-      if (isNotice && !link.external && !item.download && url.pathname === '/notice' && /^查看通知\s*[→›»]?$/.test(label) &&
+      if (isNotice && !link.external && !item.download &&
+          (url.pathname === '/notice' && /^查看通知\s*[→›»]?$/.test(label) ||
+           url.pathname === '/msg' && node.closest('.o-message-actions') && /^查看(?:帖子|主题|回复)\s*[→›»]?$/.test(label)) &&
           !node.closest('form,.o-message-body,.o-content,[aria-disabled="true"],.disabled,.is-disabled')) noticeActions.add(item);
       return [item];
     }
@@ -869,7 +1000,7 @@ export function parseAppPage(html: string, path: string): AppPageData {
     }
     if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/user' && node.matches('.o-flw-summary-bar') && !containsControls(node) && Array.from(node.querySelectorAll('*')).every(child => child.matches('span,strong,b,em,i,small,a,br,code,time,mark,s,del,u,sub,sup,abbr'))) return [{ key: key(), kind: 'text', runs: runs(node, sourcePath), anchor }];
     if (/^H[1-6]$/.test(node.tagName)) return [{ key: key(), kind: 'heading', runs: runs(node, sourcePath), level: Number(node.tagName[1]), anchor }];
-    if (isAccount && page.title === '个人设置' && node.matches('p,dt,dd') && Array.from(node.querySelectorAll('a,button,span,strong,b,code,.o-settings-label')).some(child =>
+    if (personal && node.matches('p,dt,dd') && Array.from(node.querySelectorAll('a,button,span,strong,b,code,.o-settings-label')).some(child =>
         ignored.has(child) || sections.get(child)?.kind === 'back' || sections.get(child)?.kind === 'member-id')) {
       return Array.from(node.childNodes).flatMap(child => walk(child, reveal));
     }
@@ -880,18 +1011,35 @@ export function parseAppPage(html: string, path: string): AppPageData {
     if (node.tagName === 'TABLE') return [{ key: key(), kind: 'table', rows: Array.from(node.querySelectorAll('tr')).map((row) => Array.from(row.querySelectorAll('th,td')).map((cell) => runs(cell, sourcePath))) }];
     if (node.tagName === 'DETAILS') return [{ key: key(), kind: 'details', label: text(node.querySelector(':scope > summary')) || '展开详情', children: Array.from(node.childNodes).filter((child) => !(child instanceof Element && child.tagName === 'SUMMARY')).flatMap((child) => walk(child, true)), anchor }];
     if (node.matches('input,select,textarea,summary')) return [];
+    const detail = node === staffDetail;
+    const row = isNotice && (detail || node.matches('.o-message-item')) &&
+      !node.parentElement?.closest('.o-message-item,.o-staff-detail,.o-message-body,.o-content,blockquote,form') ? parseInboxRowState(node) : undefined;
+    if (row) {
+      // Consume the display badge once, before walking its header. Otherwise
+      // a second, plain-text “未读” outlives the successful acknowledgement.
+      const badge = node.querySelector('.o-message-unread');
+      if (badge && !badge.closest('.o-message-body,.o-content,a,form') && !containsControls(badge) &&
+          !badge.querySelector('a,img') && !badge.id) badge.remove();
+      if (staffDetail && !detail) row.messageId = undefined;
+      if (row.messageId && row.unread && noticeInbox) {
+        const action = noticeInbox.kind === 'staff' ? 'staff_message_read' : 'message_read';
+        for (const form of node.querySelectorAll('form')) {
+          if (form.closest('.o-message-body,.o-content') || !form.querySelector('input[name="action"][value="' + action + '"]')) continue;
+          const target = form.querySelector<HTMLInputElement>('input[name="id"],input[name="message_id"]');
+          if (!target || target.value === row.messageId) readForms.set(form, row.messageId);
+        }
+      }
+    }
     const children = Array.from(node.childNodes).flatMap((child) => walk(child, reveal));
     if (!children.length) return [];
     if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/user' && node.matches('section.o-pf-content') && !anchor && node.getAttributeNames().every(name => name === 'class') && Array.from(node.classList).every(name => ['panel', 'o-pf-content'].includes(name))) return children;
-    if (isNotice && node.matches('.o-message-item')) {
-      const unreadLabel = text(node.querySelector('.o-message-unread')) || undefined;
-      const unread = node.classList.contains('is-unread') || Boolean(unreadLabel);
+    if (row) {
       const time = text(node.querySelector('time')) || undefined;
       let messageHref: string | undefined;
       const heading = children[0];
       const actions = children.filter(item => noticeActions.has(item));
       const action = actions[0];
-      if (heading.kind === 'heading' && heading.runs.length === 1 && !heading.anchor &&
+      if (!detail && heading.kind === 'heading' && heading.runs.length === 1 && !heading.anchor &&
           actions.length === 1 && action.kind === 'link') {
         const title = heading.runs[0];
         if (title.text.trim() && (!title.href || targetKey(title.href) === targetKey(action.href))) {
@@ -899,7 +1047,14 @@ export function parseAppPage(html: string, path: string): AppPageData {
           children.splice(children.indexOf(action), 1);
         }
       }
-      return [{ key: key(), kind: 'group', children, anchor, message: { unread, time, unreadLabel, href: messageHref } }];
+      if (row.messageId && noticeInbox) {
+        noticeInbox.items.push({
+          ...row, id: noticeInbox.kind + ':' + row.messageId, time,
+          title: text(node.querySelector('h2')) || page.title, body: text(node.querySelector('.o-message-body')),
+          href: messageHref || (heading.kind === 'heading' && heading.runs[0]?.href) || sourcePath,
+        });
+      }
+      return [{ key: key(), kind: 'group', children, anchor, message: { ...row, time, href: messageHref, detail } }];
     }
     if (node.matches('ul,ol')) return [{ key: key(), kind: 'list', children, anchor }];
     if (node.matches('li,article,section,.panel,.w-card,.o-ranks-card,.o-event-hero,.o-pf-hero')) return [{ key: key(), kind: 'group', children, anchor }];
@@ -947,6 +1102,7 @@ export function parseAppPage(html: string, path: string): AppPageData {
     page.nodes = compact(page.nodes);
   }
   if (new URL(sourcePath, FORUM_ORIGIN).pathname === '/register' && page.forms.some((form) => form.reason?.includes('专用确认流程'))) page.nodes.unshift({ key: 'app-registration-entry', kind: 'link', label: '进入 App 注册与申请查询', href: sourcePath });
+  if (noticeInbox?.items.length) secret.noticeInbox = noticeInbox;
   if (page.nodes.length) page.status = 'ready';
   else page.issues.push('正文格式暂未识别，刷新后仍无内容时请反馈当前入口。');
   return page;
@@ -987,7 +1143,7 @@ export async function submitAppPageForm(page: AppPageData, formKey: string, valu
   if (!secret || !descriptor || !button || secret.stale.has(formKey)) throw new AppPageError('操作上下文已变化，请刷新后核对结果。', 'expired', true);
   if (secret.busy) throw new AppPageError('上一项操作尚未完成，请稍候。', 'busy');
   if (secret.retryAt > Date.now()) throw new AppPageError('操作较频繁，请稍后重试。', 'rate_limited', false, Math.ceil((secret.retryAt - Date.now()) / 1000));
-  if (descriptor.protocol === 'unsupported' || model?.disabled || button.disabled) throw new AppPageError(model?.reason || button.reason || '当前动作协议未识别，请刷新数据后重试。');
+  if (descriptor.protocol === 'unsupported' || model?.disabled || button.disabled) throw new AppPageError(model?.reason || button.reason || '该操作暂时不可用，请刷新后重试。');
   if (button.confirmation && !options.confirmed) throw new AppPageError('请先核对并确认这项操作。', 'invalid_input');
   const entries = descriptor.entries.map((field) => ({ ...field }));
   if (Object.keys(values).some((name) => !descriptor.fields.some((field) => field.name === name && !field.disabled))) throw new AppPageError('表单包含页面未提供的字段。', 'invalid_input');
@@ -1046,12 +1202,19 @@ export async function submitAppPageForm(page: AppPageData, formKey: string, valu
         throw new AppPageError(message, response.status === 401 ? 'login_required' : response.status === 429 ? 'rate_limited' : reload ? 'expired' : 'invalid_input', reload, secret.retryAt > Date.now() ? Math.ceil((secret.retryAt - Date.now()) / 1000) : undefined);
       }
       if (!payload) throw new AppPageError('服务器未返回可核验结果，请保留输入并刷新，勿重复提交。', 'uncertain', true);
+      if (descriptor.protocol === 'community' && value(entries, 'action') === 'report' && payload.ok !== true) {
+        throw new AppPageError('举报结果尚未确认，请勿重复提交。', 'uncertain', true);
+      }
       if (descriptor.protocol === 'daily-checkin' || descriptor.protocol === 'daily-makeup') {
         if (typeof payload.calendar !== 'string' || !Number.isSafeInteger(payload.streak) || descriptor.protocol === 'daily-checkin' && !Number.isSafeInteger(payload.xp)) throw new AppPageError('签到结果尚未完整确认，请刷新核对今日记录。', 'uncertain', true);
         secret.stale.add(formKey);
         return { kind: 'confirmed', message: typeof payload.message === 'string' ? payload.message : descriptor.protocol === 'daily-checkin' ? `签到已确认，连续 ${String(payload.streak)} 天` : '补签记录已确认。' };
       }
       if (descriptor.protocol === 'github' && payload.ok === true && typeof payload.authorize_url === 'string') { const url = new URL(payload.authorize_url); if (url.origin === 'https://github.com' && url.pathname === '/login/oauth/authorize' && !url.username && !url.password) return { kind: 'authorize', location: url.href }; throw new AppPageError('GitHub 授权地址未通过核对，请刷新表单。', 'uncertain', true); }
+      if (descriptor.protocol === 'github-unlink' && (payload.ok !== true || typeof payload.location !== 'string' ||
+          !['/setup', '/setup#github-account', '/login', '/github', '/'].includes(payload.location))) {
+        throw new AppPageError('解绑结果尚未确认，请刷新账号状态。', 'uncertain', true);
+      }
       let location: string | undefined;
       const returned = descriptor.protocol === 'checkout' ? payload.redirect : payload.location || payload.redirect;
       if (typeof returned === 'string') { try { location = endpoint(returned, page.sourcePath) + new URL(returned, FORUM_ORIGIN).hash; } catch { throw new AppPageError('返回地址不属于本社区，请刷新核对操作结果。', 'uncertain', true); } }

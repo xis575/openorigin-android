@@ -1,4 +1,5 @@
 import { FORUM_ORIGIN, forumUrl } from './native';
+import { parseBoardInfo, type BoardInfo } from './extra-page-controls';
 
 export interface Section { id: number; name: string; description: string; postCount?: number; lastUpdated?: string }
 export interface Post {
@@ -20,6 +21,7 @@ export interface HomeData {
   treasure?: TreasureData;
 }
 export interface FeedControls {
+  boardInfo?: BoardInfo;
   jump?: { current: number; max: number; path: string };
   orderLinks?: Array<{ title: string; path: string; active: boolean }>;
 }
@@ -269,6 +271,8 @@ export function parsePosts(html: string, path = '/?view=list'): PostPage {
   if (nextUrl && (!['/', '/search'].includes(new URL(nextUrl, FORUM_ORIGIN).pathname) || nextUrl === path)) nextUrl = undefined;
   const source = new URL(path, FORUM_ORIGIN);
   const controls: FeedControls = {};
+  const board = parseBoardInfo(doc, source);
+  if (board) controls.boardInfo = board;
   const pageField = doc.querySelector<HTMLInputElement>('.o-pagination .o-page-jump input[type="number"][name="url"]:not(:disabled)');
   const max = Number(pageField?.max), current = Number(pageField?.value || source.searchParams.get('url') || 1);
   if (Number.isSafeInteger(max) && max > 1 && Number.isSafeInteger(current) && current >= 1 && current <= max) {

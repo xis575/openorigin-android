@@ -46,6 +46,7 @@ interface Field { name: string; value: string }
 interface Descriptor { serverAction: string; fields: Field[] }
 interface PrivateContext {
   csrf: string;
+  accountKey: string;
   descriptors: Partial<Record<TopicAction, Descriptor>>;
   stale: Set<TopicAction>;
   shared: { busy: boolean; uncertain: Set<TopicAction>; images: TopicReplyImage[] };
@@ -102,6 +103,19 @@ function usableForm(form: HTMLFormElement, topicId: string): Descriptor | undefi
   return { serverAction: action, fields };
 }
 
+// Compare the same member markers used by the forum header and activity poller.
+// Keep the markers private and do not use display names, which can be edited.
+function replyAccountKey(doc: Document) {
+  const account = doc.querySelector('meta[name="xp-member"]')?.getAttribute('data-account') || '';
+  const href = doc.querySelector('.o-account a[href*="/user?identity="]')?.getAttribute('href');
+  let profile = '';
+  if (href) {
+    try { profile = new URL(forumUrl(href)).searchParams.get('identity') || ''; }
+    catch { /* An external link is not a member identity. */ }
+  }
+  return JSON.stringify([account, profile]);
+}
+
 export function parseTopicActionContext(html: string, path: string): TopicActionContext {
   const sourcePath = topicActionPath(path);
   const topicId = new URL(sourcePath, FORUM_ORIGIN).searchParams.get('id')!;
@@ -123,7 +137,7 @@ export function parseTopicActionContext(html: string, path: string): TopicAction
       reply: { enabled: false, supportsImages: false, targets: [], reason },
     },
   };
-  const secret: PrivateContext = { csrf, descriptors: {}, stale: new Set(), shared: { busy: false, uncertain: new Set(), images: [] } };
+  const secret: PrivateContext = { csrf, accountKey: replyAccountKey(doc), descriptors: {}, stale: new Set(), shared: { busy: false, uncertain: new Set(), images: [] } };
   privateContexts.set(context, secret);
   if (status !== 'ready' || !csrfValid(csrf)) return context;
 
@@ -250,14 +264,35 @@ function nextContext(context: TopicActionContext, secret: PrivateContext): [Topi
 }
 
 export function mergeTopicReplyTargets(current: TopicActionContext, page: TopicActionContext): TopicActionContext {
+  return mergeReplyTargets(current, page, 'same-draft');
+}
+
+// A background GET may render a fresh image_draft and operation_id every time.
+// Import quote targets only. The incoming form is never the authority for edits,
+// existing uploads, or submission, even when the original composer has no text.
+export function mergeDiscussionReplyTargets(current: TopicActionContext, page: TopicActionContext): TopicActionContext {
+  return mergeReplyTargets(current, page, 'discussion');
+}
+
+function mergeReplyTargets(current: TopicActionContext, page: TopicActionContext, mode: 'same-draft' | 'discussion'): TopicActionContext {
   const original = privateContexts.get(current), incoming = privateContexts.get(page);
   const descriptor = original?.descriptors.reply, pageDescriptor = incoming?.descriptors.reply;
-  const incompatible = () => new CommunityActionError('讨论权限或图片草稿已变化。未发表输入仍保留，请刷新核对后重新选择回复对象。', { code: 'context_expired', requiresReload: true });
-  if (!original || !incoming || !descriptor || !pageDescriptor || current.topicId !== page.topicId || current.status !== 'ready' || page.status !== 'ready' || !current.authenticated || !page.authenticated || !current.actions.reply.enabled || !page.actions.reply.enabled) throw incompatible();
-  if (original.shared.busy || incoming.shared.busy) throw new CommunityActionError('当前互动尚未确认，请等待完成后刷新核对讨论。未发表输入仍保留。', { code: 'busy', requiresReload: true });
+  const incompatible = () => new CommunityActionError('讨论权限或回复对象已变化。未发表输入仍保留，请刷新核对后重新选择回复对象。', { code: 'context_expired', requiresReload: true });
+  if (!original || !incoming || !descriptor || !pageDescriptor || current.topicId !== page.topicId ||
+      current.status !== 'ready' || page.status !== 'ready' || current.locked || page.locked ||
+      !current.authenticated || !page.authenticated || !current.actions.reply.enabled || !page.actions.reply.enabled) throw incompatible();
+  if (original.shared.busy || incoming.shared.busy) throw new CommunityActionError('当前互动尚未确认，请等待完成后刷新核对讨论。未发表输入仍保留。', { code: 'busy', requiresReload: mode === 'same-draft' });
   if (original.stale.has('reply') || incoming.stale.has('reply') || original.shared.uncertain.has('reply') || incoming.shared.uncertain.has('reply')) throw incompatible();
   const version = fieldValue(descriptor.fields, 'expected_visibility_version');
-  if (!csrfValid(original.csrf) || original.csrf !== incoming.csrf || descriptor.serverAction !== pageDescriptor.serverAction || !version || !/^\d+$/.test(version) || version !== fieldValue(pageDescriptor.fields, 'expected_visibility_version') || fieldValue(descriptor.fields, 'image_draft') !== fieldValue(pageDescriptor.fields, 'image_draft') || current.actions.reply.maxLength !== page.actions.reply.maxLength || current.actions.reply.supportsImages !== page.actions.reply.supportsImages || ['parent_id', 'quote_type', 'quote_id'].some(name => fieldValue(descriptor.fields, name) === undefined || fieldValue(pageDescriptor.fields, name) === undefined)) throw incompatible();
+  if (!csrfValid(original.csrf) || original.csrf !== incoming.csrf || original.accountKey !== incoming.accountKey ||
+      descriptor.serverAction !== pageDescriptor.serverAction || !version || !/^\d+$/.test(version) ||
+      version !== fieldValue(pageDescriptor.fields, 'expected_visibility_version') ||
+      current.actions.reply.maxLength !== page.actions.reply.maxLength ||
+      current.actions.reply.supportsImages !== page.actions.reply.supportsImages ||
+      ['parent_id', 'quote_type', 'quote_id'].some(name => fieldValue(descriptor.fields, name) === undefined ||
+        fieldValue(pageDescriptor.fields, name) === undefined)) throw incompatible();
+  const draft = fieldValue(descriptor.fields, 'image_draft'), nextDraft = fieldValue(pageDescriptor.fields, 'image_draft');
+  if (draft !== nextDraft && (mode === 'same-draft' || !draft?.trim() || !nextDraft?.trim())) throw incompatible();
   const targets = current.actions.reply.targets.map(target => ({ ...target }));
   for (const target of page.actions.reply.targets) {
     const previous = targets.find(candidate => candidate.key === target.key || Boolean(target.anchorId && candidate.anchorId === target.anchorId));
@@ -387,7 +422,7 @@ export function addTopicReplyImages(context: TopicActionContext, files: File[]):
 
 export function retainTopicReplyImages(previous: TopicActionContext, next: TopicActionContext): boolean {
   const original = privateContexts.get(previous), current = privateContexts.get(next);
-  if (!original?.shared.images.length) return true;
+  if (!original?.shared.images.length || original.shared === current?.shared) return true;
   const draft = original.descriptors.reply && fieldValue(original.descriptors.reply.fields, 'image_draft');
   if (!current || next.topicId !== previous.topicId || !next.actions.reply.supportsImages || !draft || fieldValue(current.descriptors.reply?.fields || [], 'image_draft') !== draft) return false;
   current.shared.images = original.shared.images;

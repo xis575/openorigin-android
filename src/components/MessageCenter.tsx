@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, 
 import { Button, Card } from 'konsta/react';
 import { ArrowRight, Bell, ChevronRight, CircleAlert, LogIn, Mail, MessageCircle, ShieldCheck, SlidersHorizontal, SquarePen } from 'lucide-react';
 import FeedTail from './FeedTail';
+import { useNoticeRead } from './NoticeRead';
 import { NotificationCard } from './ActivityCards';
 import type { HomeData } from '../lib/forum';
 import { loadMessageInbox, MessageAccessError, messageRoutes, type InboxMessage, type MessageInbox, type MessageKind } from '../lib/messages';
@@ -67,6 +68,7 @@ export default function MessageCenter({ rootRef, active = true, user, onLogin, o
   const [revision, setRevision] = useState(0);
   const [pages, setPages] = useState<MessageInbox[]>([]);
   const inbox = pages[0];
+  const reads = useNoticeRead(rootRef, active && Boolean(user) && inbox?.kind === kind, pages, user?.profileUrl);
   const nextUrl = useMemo(() => {
     const next = pages.at(-1)?.nextUrl;
     if (!next) return;
@@ -193,6 +195,13 @@ export default function MessageCenter({ rootRef, active = true, user, onLogin, o
     <div id="inbox-content" role="tabpanel" aria-labelledby={`inbox-tab-${kind}`} aria-busy={loading || loadingMore}>
       {guest ? <div className="oo-inbox-state"><span className="oo-inbox-state-icon"><Bell size={35} strokeWidth={1.5} /></span><h2>{user ? '请重新登录后查看消息' : '让每一次交流都有回声'}</h2><p>{user ? '当前登录状态已失效，重新登录即可继续。' : '登录 openorigin，接收回复、私信和站务消息。'}</p><Button rounded large onClick={onLogin}><LogIn size={18} />登录账号<ArrowRight size={18} /></Button></div> : <>
         {!error?.nextPage && errorBanner}
+        {reads.expired ? <div className="oo-inbox-error" role="alert">
+          <CircleAlert size={18} /><span>已读状态未同步，请刷新消息。</span>
+          <button type="button" disabled={!active || loading} onClick={retry}>刷新</button>
+        </div> : reads.failed && <div className="oo-inbox-error" role="alert">
+          <CircleAlert size={18} /><span>已读状态未同步</span>
+          <button type="button" disabled={!active || loading} onClick={reads.retry}>重试</button>
+        </div>}
         {!inbox && !error ? <div className="oo-inbox-skeletons" role="status" aria-label="正在加载消息">
           {[0, 1, 2, 3].map((item) => <div className="oo-inbox-skeleton" key={item}><span /><div><i /><i /></div></div>)}
         </div> : inbox?.status === 'unsupported' && !error ? <div className="oo-inbox-state">
@@ -201,7 +210,9 @@ export default function MessageCenter({ rootRef, active = true, user, onLogin, o
           <Button rounded inline disabled={loading} onClick={retry}>重试</Button>
           <Button rounded tonal onClick={() => openAppPage(messageRoutes[kind])}>其他可用操作<ArrowRight size={18} /></Button>
         </div> : items.length > 0 && kind !== 'letters' ? <div className="oo-inbox-list oo-inbox-updates">
-          {items.map(item => <NotificationCard key={item.id} {...item} compact staff={kind === 'staff'} onOpen={open} />)}
+          {items.map(item => <NotificationCard key={item.id} {...item} compact staff={kind === 'staff'}
+            unread={item.unread && !reads.isRead(item.messageId)}
+            onOpen={href => { reads.open(item.messageId); open(href); }} />)}
         </div> : items.length > 0 ? <Card className="oo-inbox-card" contentWrap={false}>
           <div className="oo-inbox-list">{items.map((item) => <ConversationRow key={item.id} item={item} onOpen={open} />)}</div>
         </Card> : !error && inbox?.status === 'ready' && <div className="oo-inbox-state">

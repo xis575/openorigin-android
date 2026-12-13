@@ -208,10 +208,25 @@ describe('评论分页的实际解析与交互', () => {
     expect(fields.get('reply')).toBe('已有未发表输入'); expect(fields.get('operation_id')).toBe('fixture-original-operation');
   });
 
-  it.each(['version', 'draft'])('后续页的%s变化时保留输入并明确要求刷新核对', async changed => {
+  it('分页仅重新分配图片草稿时，文字和回复按钮可用且不打扰阅读', async () => {
     fetchMock.mockReset();
     fetchMock.mockResolvedValueOnce(response(memberPage([1], 2)))
-      .mockResolvedValueOnce(response(memberPage([2], undefined, true, changed === 'version' ? '8' : '7', changed === 'draft' ? 'changed-draft' : 'fixture-paged-image-draft')));
+      .mockResolvedValueOnce(response(memberPage([2], undefined, true, '7', 'changed-draft')));
+    await render(undefined, true);
+    await act(async () => host.querySelector<HTMLButtonElement>('.oo-reader-reply-entry')!.click());
+    const textarea = host.querySelector<HTMLTextAreaElement>('[aria-label="回复内容"]')!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '正在编辑'); textarea.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => approachTail());
+    expect(host.querySelector('.oo-reader-action-error')).toBeNull();
+    expect(textarea.value).toBe('正在编辑');
+    expect(host.querySelector<HTMLButtonElement>('.oo-reader-compose-actions button[type="submit"]')!.disabled).toBe(false);
+    expect(fetchMock.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true);
+  });
+
+  it('后续页的权限版本变化时保留输入并明确要求刷新核对', async () => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(response(memberPage([1], 2)))
+      .mockResolvedValueOnce(response(memberPage([2], undefined, true, '8', 'fixture-paged-image-draft')));
     await render(undefined, true);
     await act(async () => host.querySelector<HTMLButtonElement>('.oo-reader-reply-entry')!.click());
     const textarea = host.querySelector<HTMLTextAreaElement>('[aria-label="回复内容"]')!;

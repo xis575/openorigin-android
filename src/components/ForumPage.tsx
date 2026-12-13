@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from 'konsta/react';
 import { ArrowLeft, ArrowRight, Check, ChevronRight, CircleAlert, Download, LoaderCircle, LogIn, Medal, RefreshCw, X } from 'lucide-react';
 import type { HomeData } from '../lib/forum';
@@ -11,11 +11,15 @@ import FootprintSearch from './FootprintSearch';
 import FootprintCard, { footprintPrompt } from './FootprintCard';
 import { FootprintError, submitFootprintAction, type FootprintAction } from '../lib/footprints';
 import { GrowthTimeline, NotificationCard } from './ActivityCards';
+import { useNoticeRead } from './NoticeRead';
 import ForumHub, { ShortcutIcon } from './ForumHub';
 import { usePullRefresh } from './PullRefresh';
-import { FORUM_ORIGIN, notify } from '../lib/native';
-import { AppPageError, loadAppPage, loadAppPageCalendar, loadAppPageDiscussion, refreshAppPageCaptcha, submitAppPageForm, type AppPageData, type AppPageDiscussion, type AppPageField, type AppPageForm, type AppPageNode, type AppPageValues, type AppRun } from '../lib/app-page';
+import { copyText, FORUM_ORIGIN, notify } from '../lib/native';
+import { AppPageError, appPageNoticeInbox, loadAppPage, loadAppPageCalendar, loadAppPageDiscussion, refreshAppPageCaptcha, submitAppPageForm, type AppPageData, type AppPageDiscussion, type AppPageField, type AppPageForm, type AppPageNode, type AppPageValues, type AppRun } from '../lib/app-page';
 import './ForumPage.css';
+import type { AccountIdentity } from '../lib/setup-ui';
+import { IdentityCard, PasswordInput, ProfileText, SecurityRow, PreferenceSwitch } from './SettingsPanels';
+import { ExtraPageControls } from './ExtraPageControls';
 import MemberRow from './MemberRow';
 import Wardrobe from './Wardrobe';
 import { EventEntry, EventOverview, RankEntry, RankTabs } from './CompetitionCards';
@@ -67,6 +71,13 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
   const switching = loadedPath !== path;
   const blocked = loading || switching || !pageCurrent;
   const showingPrevious = switching && page?.status === 'ready' && pageCurrent;
+  const noticePages = useMemo(() => {
+    const inbox = pageCurrent && page?.status === 'ready' && appPageNoticeInbox(page);
+    return inbox ? [inbox] : [];
+  }, [page, pageCurrent]);
+  const readingNotices = active && !blocked && !!identity && accountStateCurrent && !busy && !needsReload &&
+    !confirmation && !leave && !zipDialog && !zipBusy && Boolean(noticePages[0]?.readToken);
+  const reads = useNoticeRead(scroll, readingNotices, noticePages, identity);
   const pull = usePullRefresh({
     enabled: active && !loading && !busy && !zipBusy && !confirmation && !leave && !zipDialog,
     refreshing: loading && Boolean(page) && pageCurrent,
@@ -150,6 +161,10 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
   }, [hasDraft, confirmation, busy, leave, active]);
   useEffect(() => {
     const resume = () => {
+      // The Android photo picker can resume the WebView before delivering the file.
+      const picker = screen.current?.querySelector<HTMLInputElement>('.oo-id-input[data-picking]');
+      if (picker) { delete picker.dataset.picking; return; }
+      if (document.querySelector('.oo-avatar-studio')) return;
       if (active && !loading && !inFlight.current && !hasDraft && !zipBusy && !zipDialog && !confirmation && !leave) setRevision(value => value + 1);
     };
     window.addEventListener('openorigin:resume', resume);
@@ -274,12 +289,15 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
   function fieldInput(form: AppPageForm, field: AppPageField): ReactNode {
     const data = drafts[form.key]?.[field.name] ?? field.initial;
     const shared = { name: field.name, required: field.required, disabled: blocked || Boolean(busy) || field.disabled, readOnly: field.readOnly, placeholder: field.placeholder, 'aria-label': field.label };
+    if (field.type === 'password') return <PasswordInput {...shared} value={String(data)} minLength={field.minLength}
+      maxLength={field.maxLength} pattern={field.pattern} autoComplete={settings && ['password', 'rpassword'].includes(field.name) ? 'new-password' : 'current-password'}
+      onChange={event => update(form, field.name, event.target.value)} />;
     if (field.type === 'textarea') return <textarea {...shared} rows={4} value={String(data)} minLength={field.minLength} maxLength={field.maxLength} onChange={(event) => update(form, field.name, event.target.value)} />;
     if (field.type === 'select') return <select {...shared} multiple={field.multiple} value={data as string | string[]} onChange={(event) => update(form, field.name, field.multiple ? Array.from(event.target.selectedOptions).map((option) => option.value) : event.target.value)}>{field.options?.map((option, index) => <option key={`${index}-${option.value}`} value={option.value} disabled={option.disabled}>{option.label}</option>)}</select>;
     if (field.type === 'checkbox' || field.type === 'radio') return <input {...shared} type={field.type} checked={data === true} onChange={(event) => update(form, field.name, event.target.checked)} />;
-    return <input {...shared} type={field.type} value={String(data)} minLength={field.minLength} maxLength={field.maxLength} min={field.min} max={field.max} step={field.step} pattern={field.pattern} autoComplete={field.type === 'password' ? 'current-password' : 'off'} onChange={(event) => update(form, field.name, event.target.value)} />;
+    return <input {...shared} type={field.type} value={String(data)} minLength={field.minLength} maxLength={field.maxLength} min={field.min} max={field.max} step={field.step} pattern={field.pattern} autoComplete="off" onChange={(event) => update(form, field.name, event.target.value)} />;
   }
-  function renderForm(key: string): ReactNode {
+  function renderForm(key: string, member?: AccountIdentity): ReactNode {
     if (!accountStateCurrent) return <div className="oo-forum-state"><p>{t("登录后继续填写。同一账号重新登录会保留未提交的输入。")}</p><Button rounded onClick={onLogin}>{t("登录账号")}</Button></div>;
     const form = formModels.get(key);
     if (!form) return <p className="oo-forum-unavailable">{t("表单上下文已变化，请刷新后重试。")}</p>;
@@ -292,20 +310,48 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
       const request = { formKey: form.key, buttonKey: button.key, values, confirmation: button.confirmation };
       if (button.confirmation) setConfirmation(request); else void execute(request);
     };
-    return <form className="oo-forum-form" onSubmit={submit} aria-label={form.title} aria-busy={busy === form.key}>
-      {form.fields.length > 0 && !(form.buttons.length === 1 && form.buttons[0].label === form.title) && <h3>{form.title}</h3>}
+    if (member && form.fields.length === 1 && form.fields[0].type === 'file') {
+      const field = form.fields[0], button = form.buttons[0];
+      const value = drafts[form.key]?.[field.name];
+      const file = Array.isArray(value) && value[0] instanceof File ? value[0] : undefined;
+      const disabled = blocked || Boolean(busy) || needsReload || !button || button.disabled;
+      return <form className="oo-id-form" onSubmit={submit} aria-label={form.title} aria-busy={busy === form.key}>
+        <IdentityCard identity={member} field={field} file={file} disabled={disabled} navigate={navigate}
+          onFile={selected => update(form, field.name, selected ? [selected] : field.initial)} />
+        {(form.reason || button?.reason) && <p className="oo-forum-unavailable">{form.reason || button.reason}</p>}
+        {file && button && <button className="oo-avatar-submit" type="submit" disabled={disabled} data-submit-key={button.key}>
+          {busy === form.key ? <LoaderCircle size={17} className="oo-spin" /> : <Check size={17} />}{t('上传头像')}</button>}
+      </form>;
+    }
+    const profile = settings && form.fields.some(field => ['nickname', 'jiesao'].includes(field.name));
+    const prefs = page?.sourcePath.startsWith('/account?') && new URL(page.sourcePath, FORUM_ORIGIN).searchParams.get('view') === 'preferences';
+    return <form className={'oo-forum-form' + (profile ? ' is-profile-edit' : prefs ? ' is-pref-edit' : '')} onSubmit={submit} aria-label={form.title} aria-busy={busy === form.key}>
+      {profile ? <h3>{t('个人资料')}</h3> : form.fields.length > 0 && !(form.buttons.length === 1 && form.buttons[0].label === form.title) && <h3>{form.title}</h3>}
       {form.fields.map((field, index) => {
         if (field.type === 'file') return <FilePicker key={field.name} field={field}
           value={drafts[form.key]?.[field.name] ?? field.initial} disabled={blocked || !!busy || field.disabled || field.readOnly}
           onChange={value => update(form, field.name, value)} />;
         const options = field.options;
+        const value = String(drafts[form.key]?.[field.name] ?? field.initial);
+        const disabled = blocked || Boolean(busy) || field.disabled || field.readOnly;
+        if (profile && ['nickname', 'jiesao'].includes(field.name) && ['text', 'textarea'].includes(field.type)) {
+          return <ProfileText key={field.name} field={field} value={value} disabled={disabled}
+            onChange={next => update(form, field.name, next)} />;
+        }
+        if (prefs && field.type === 'select' && !field.multiple && options?.length === 2 &&
+            options.some(o => o.label === '接收') && options.some(o => o.label === '不接收') &&
+            options[0].value !== options[1].value && options.some(o => o.value === value)) {
+          return <PreferenceSwitch key={field.name} field={field} value={value} disabled={disabled}
+            onChange={next => update(form, field.name, next)} />;
+        }
         if (field.type === 'select' && !field.multiple && options && options.length > 1 && options.length <= 5 &&
             options.every(option => option.label && option.label.length <= 20) && new Set(options.map(option => option.value)).size === options.length) {
           return <ChoiceGroup key={field.name} name={field.name} label={field.label} options={options} hint={field.help}
             disabled={blocked || Boolean(busy) || field.disabled || field.readOnly} required={field.required}
             value={String(drafts[form.key]?.[field.name] ?? field.initial)} onChange={value => update(form, field.name, value)} />;
         }
-        return <label className={`oo-forum-field${['checkbox', 'radio'].includes(field.type) ? ' is-choice' : ''}`} key={`${field.name}-${index}`}><span>{field.label}{field.required && <small> *</small>}</span>{fieldInput(form, field)}{field.help && <small>{field.help}</small>}</label>;
+        const Field = field.type === 'password' ? 'div' : 'label';
+        return <Field className={`oo-forum-field${['checkbox', 'radio'].includes(field.type) ? ' is-choice' : ''}`} key={`${field.name}-${index}`}><span>{field.label}{field.required && <small> *</small>}</span>{fieldInput(form, field)}{field.help && <small>{field.help}</small>}</Field>;
       })}
       {form.captcha && <button type="button" className="oo-forum-captcha" disabled={blocked || Boolean(busy)} aria-label={t("刷新验证码")} onClick={() => { try { setPage(refreshAppPageCaptcha(page!, form.key)); update(form, 'verify', ''); } catch (failure) { setError(failure instanceof Error ? failure.message : '验证码刷新失败。'); } }}><img src={form.captcha.src} alt={form.captcha.label} /><span><RefreshCw size={14} />{t("换一张验证码")}</span></button>}
       {form.reason && <p className="oo-forum-unavailable">{form.reason}</p>}
@@ -323,6 +369,12 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
       if (node.kind === 'back') return null;
       if (node.kind === 'feedback-card') return <FeedbackCard key={node.key} data={node} open={navigate}>{render(node.children)}</FeedbackCard>;
       if (node.kind === 'guide-section') return <GuideSection key={node.key} data={node} path={path}>{render(node.children)}</GuideSection>;
+      if (node.kind === 'extra-control') return <ExtraPageControls key={node.key} control={node.control} open={navigate} />;
+      if (node.kind === 'identity-card') return accountStateCurrent ? <div key={identity + node.key} className="oo-profile-top" data-page-anchor={node.anchor}>
+        {node.identity.uploadKey ? renderForm(node.identity.uploadKey, node.identity)
+          : <IdentityCard identity={node.identity} disabled={blocked} navigate={navigate} />}</div> : null;
+      if (node.kind === 'security-row') return accountStateCurrent ? <SecurityRow key={identity + node.key} item={node.item} anchor={node.anchor}>
+        {node.children.length ? render(node.children) : null}</SecurityRow> : null;
       if (node.kind === 'member-id') return accountStateCurrent ? <MemberId key={node.key} member={node} /> : null;
       if (node.kind === 'link' && node.label === '返回个人主页' && !node.external && !node.download && next?.kind === 'navigation' && next.variant === 'account') return null;
       if (node.kind === 'footprint-action' || node.kind === 'footprint-entry') return <FootprintCard key={node.key} node={node}
@@ -368,7 +420,9 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
         // Only combine a plain notification header and body. Keep independent links,
         // read-state forms and attachments outside the card's primary button.
         const [heading, ...rest] = node.children;
-        if (heading?.kind === 'heading' && heading.runs.length === 1 && !heading.anchor) {
+        const { messageId, detail } = node.message;
+        const unread = node.message.unread && !reads.isRead(messageId);
+        if (!detail && heading?.kind === 'heading' && heading.runs.length === 1 && !heading.anchor) {
           const title = heading.runs[0];
           const body: string[] = [];
           let index = 0;
@@ -378,11 +432,22 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
             if (value !== node.message.time && value !== node.message.unreadLabel) body.push(value);
             index++;
           }
-          return <article className={`oo-forum-message${node.message.unread ? ' is-unread' : ''}`} key={node.key} data-page-anchor={node.anchor}>
-            <NotificationCard {...node.message} title={title.text} href={title.href || node.message.href} body={body.join('\n')} onOpen={navigate} />
+          return <article className={`oo-forum-message${unread ? ' is-unread' : ''}`} key={node.key} data-page-anchor={node.anchor}>
+            <NotificationCard title={title.text} href={title.href || node.message.href} body={body.join('\n')} time={node.message.time}
+              staff={noticePages[0]?.kind === 'staff'} unread={unread} unreadLabel={node.message.unreadLabel} messageId={messageId}
+              onOpen={href => { if (unread) reads.open(messageId); navigate(href); }} />
             {render(rest.slice(index))}
           </article>;
         }
+        // Preserve rich headers, message detail links and independent actions.
+        return <section className="oo-forum-group" key={node.key} data-page-anchor={node.anchor}
+          data-notice-id={unread ? messageId : undefined}
+          onClickCapture={event => {
+            if (unread && event.target instanceof Element && event.target.closest('button') && !event.target.closest('form')) reads.open(messageId);
+          }}>
+          {unread && <span className="oo-inbox-unread"><span />{node.message.unreadLabel || t('未读')}</span>}
+          {render(node.children)}
+        </section>;
       }
       if (node.kind === 'group' || node.kind === 'list') {
         const stack = node.children.some(child => child.kind === 'group' && child.message);
@@ -397,6 +462,7 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
       if (node.kind === 'event-overview') return <EventOverview key={node.key} node={node}>{render(node.children)}</EventOverview>;
       if (node.kind === 'tabs') return <RankTabs key={node.key} node={node} render={render} />;
       if (node.kind === 'table') return <div className="oo-forum-table" key={node.key}><table><tbody>{node.rows.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex}>{inline(cell)}</td>)}</tr>)}</tbody></table></div>;
+      if (node.kind === 'form' && node.readReceiptFor && reads.isRead(node.readReceiptFor)) return null;
       if (node.kind === 'form') return <div className="oo-form-slot" key={node.key}>{renderForm(node.formKey)}</div>;
       if (node.kind === 'checkin') return <CheckinCard key={node.key} summary={node.summary}>{render(node.children)}</CheckinCard>;
       if (node.kind === 'growth-value') return <div className="oo-growth-value" key={node.key}><Medal size={19} /><span>{t(node.label)}</span><strong>{node.value}</strong>
@@ -422,18 +488,32 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
         const key = node.discussionKey, state = remote[key];
         return <section className="oo-forum-remote" key={node.key}><button type="button" disabled={blocked || state?.loading} onClick={() => void expand(key, false)}>{state?.loading ? <LoaderCircle size={16} className="oo-spin" /> : <RefreshCw size={15} />}{state?.data ? `刷新${node.label}` : node.label}</button>{state?.error && <p role="alert">{state.error}</p>}{state?.data && render(state.data.nodes)}</section>;
       }
+      if (node.kind === 'unavailable' && node.reason === '此操作需在论坛网页中完成。') {
+        const rest = nodes.filter((n): n is typeof node => n.kind === 'unavailable' && n.reason === node.reason);
+        if (rest[0] !== node) return null;
+        const url = new URL(path, FORUM_ORIGIN);
+        return <details className="oo-forum-details oo-web-only" key={node.key}><summary>
+          {t('网页专属操作')} · {rest.length}<ChevronRight size={17} /></summary>
+          <div><p>{rest.map(n => n.label).join('、')}</p><small>{t(node.reason)}</small>
+          {url.origin === FORUM_ORIGIN && !url.search && <button type="button" className="oo-forum-link"
+            onClick={() => void copyText(url.origin + url.pathname)}>{t('复制页面链接')}</button>}</div></details>;
+      }
       if (node.kind === 'unavailable') return <div className="oo-forum-unavailable" key={node.key}><strong>{node.label}</strong><p>{node.reason}</p></div>;
       return null;
     });
   }
 
   const settings = pageCurrent && page?.title === '个人设置';
-  return <section className="oo-forum-page" ref={screen} aria-label={pageCurrent && page?.title || '社区功能'}>
+  return <section className="oo-forum-page" ref={screen} data-settings={settings || undefined} aria-label={pageCurrent && page?.title || '社区功能'}>
     <header className="oo-forum-toolbar"><button type="button" className={settings ? 'oo-account-back' : undefined} aria-label={t("返回")} onClick={goBack}><ArrowLeft size={23} />{settings && t("返回")}</button><strong>{pageCurrent && page?.title || '社区功能'}</strong><ForumPageTools path={path} title={pageCurrent && page?.title || '社区功能'} active={active} disabled={blocked || Boolean(busy) || zipBusy} onTop={() => scroll.current?.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })} /></header>
     <div className="oo-forum-scroll" ref={scroll} aria-busy={loading} inert={Boolean(confirmation || leave)} {...pull.bindings}>
       {pull.indicator}
       {pageCurrent && error && <div className="oo-forum-error" role="alert"><CircleAlert size={18} /><p>{showingPrevious && t('切换失败，仍显示上次的内容。')}{error}</p><button type="button" aria-label={page && !switching ? t('刷新页面数据') : undefined} disabled={loading || Boolean(busy) || zipBusy}
         onClick={() => setRevision(value => value + 1)}>{t(switching ? '重试' : needsReload ? '刷新核对' : page ? '刷新' : '重试')}</button></div>}
+      {readingNotices && reads.expired ? <div className="oo-forum-error" role="status"><CircleAlert size={18} /><p>{t('已读状态未同步')}</p>
+        <button type="button" onClick={() => setRevision(value => value + 1)}>{t('刷新')}</button></div> :
+       readingNotices && reads.failed && <div className="oo-forum-error" role="status"><CircleAlert size={18} /><p>{t('已读状态未同步')}</p>
+        <button type="button" onClick={reads.retry}>{t('重试')}</button></div>}
       {pageCurrent && accountStateCurrent && notice && <div className="oo-forum-notice" role="status">{noticeConfirmed ? <Check size={17} /> : <CircleAlert size={17} />}<p>{notice}</p></div>}
       {pageCurrent && accountStateCurrent && details.length > 0 && <section className="oo-forum-response"><h2>{t("服务器返回的结果")}</h2><p>{t("此内容仅在当前页面显示，请按需保存。")}</p><pre>{details.join('\n')}</pre></section>}
       {(loading && !page) || !pageCurrent ? <div className="oo-forum-state" role="status"><LoaderCircle className="oo-spin" size={26} /><p>{t("正在读取社区数据…")}</p></div> : page?.status === 'login_required' ? <div className="oo-forum-state"><LogIn size={34} /><h2>{t("登录后继续")}</h2><p>{t("此功能需要使用社区账号。")}</p><Button rounded onClick={onLogin}>{t("登录账号")}<ArrowRight size={17} /></Button></div> : page?.status === 'ready' ? render(page.nodes) : error ? null : <div className="oo-forum-state"><CircleAlert size={31} /><h2>{t("当前内容暂未能读取")}</h2><p>{page?.issues.join(' ') || '没有取得已识别的数据，请重新读取后再操作。'}</p><Button rounded tonal onClick={() => setRevision((value) => value + 1)}>{t("重新读取")}<RefreshCw size={16} /></Button></div>}
