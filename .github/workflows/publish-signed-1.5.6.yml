@@ -1,0 +1,33 @@
+name: Publish signed Android 1.5.6
+on:
+  push:
+    branches: [publish/v1.5.6]
+permissions:
+  contents: write
+  actions: read
+concurrency: publish-signed-1-5-6
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify release inputs and publish v1.5.6
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: b6e71b2197f8df7aa6cf54470e4d627e22f037fb
+          APK: openorigin-1.5.6-release.apk
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49216172286" --jq '.head_sha + ":" + .conclusion')" = "$SOURCE:success"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$SOURCE"
+          cd .release
+          test "$(wc -c < "$APK")" -eq 590125
+          test "$(sha256sum "$APK")" = '422998697a7155cb3bec651533e494f95f96c8ed056cd9df2cd4d0306060010a  openorigin-1.5.6-release.apk'
+          sha256sum --check "$APK.sha256"
+          gh release create v1.5.6 --draft --target "$SOURCE" --title 'OpenOrigin 1.5.6 · 限制整页放大，图片和视频独立缩放' --notes-file notes.md
+          gh release upload v1.5.6 "$APK" "$APK.sha256"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v1.5.6") | .assets[] | select(.name == "openorigin-1.5.6-release.apk") | .digest')" = 'sha256:422998697a7155cb3bec651533e494f95f96c8ed056cd9df2cd4d0306060010a'
+          gh release edit v1.5.6 --draft=false --prerelease=false --latest
