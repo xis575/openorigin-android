@@ -8,7 +8,7 @@ openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 A
 
 [下载与版本记录](https://github.com/xis575/openorigin-android/releases) · [报告问题](https://github.com/xis575/openorigin-android/issues) · [论坛](https://openorigin.link/)
 
-**最新正式版 1.5.6 · 构建 24**　[下载 Android APK](https://github.com/xis575/openorigin-android/releases/download/v1.5.6/openorigin-1.5.6-release.apk) · [更新说明与校验文件](https://github.com/xis575/openorigin-android/releases/tag/v1.5.6) · [论坛原帖](https://openorigin.link/msg?id=1067)
+**最新正式版 1.5.9 · 构建 27**　[下载 Android APK](https://github.com/xis575/openorigin-android/releases/download/v1.5.9/openorigin-1.5.9-release.apk) · [更新说明与校验文件](https://github.com/xis575/openorigin-android/releases/tag/v1.5.9) · [论坛原帖](https://openorigin.link/msg?id=1067)
 
 已安装正式版可直接覆盖安装。进入「我的 → 设置 → 关于 App → 检查更新」可立即检查，无需逐版安装。开启自动检查后，应用启动或回到前台时会定期检查新版本。
 
@@ -25,6 +25,13 @@ openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 A
 - **关于 App**：当前版本、开源许可与 GitHub 仓库；检查正式 Release，下载后由安卓系统确认安装。
 
 论坛功能使用 App 界面承接。系统文件选择、分享和 APK 安装使用 Android 自带界面；帖子中的站外引用提供复制链接操作。
+
+## 1.5.9 · 楼中楼、毛玻璃导航与消息分类
+
+- 同一楼的回复先展示两条，点「查看全部」原地展开。点引用直达对应回复，可切换「只看楼主」，分享和举报都在对应楼层。
+- 首页、板块、个人中心和多处工具栏采用毛玻璃背景。切换页面、收起回复或打开筛选有过渡动画，支持减少动态效果、减少透明度和增强对比度。
+- 消息分类滚动时固定在顶部。已读判断扣除被顶栏、分类栏和底部导航挡住的部分。
+- 1.5.6 可直接升级到 1.5.9。[查看本版验收记录](docs/VERIFICATION.md)。
 
 ## 1.5.6 · 图片和全屏视频独立缩放
 
