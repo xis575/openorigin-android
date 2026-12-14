@@ -8,7 +8,7 @@ openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 A
 
 [下载与版本记录](https://github.com/xis575/openorigin-android/releases) · [报告问题](https://github.com/xis575/openorigin-android/issues) · [论坛](https://openorigin.link/)
 
-**最新正式版 1.5.4 · 构建 22**　[下载 Android APK](https://github.com/xis575/openorigin-android/releases/download/v1.5.4/openorigin-1.5.4-release.apk) · [更新说明与校验文件](https://github.com/xis575/openorigin-android/releases/tag/v1.5.4) · [论坛原帖](https://openorigin.link/msg?id=1067)
+**最新正式版 1.5.6 · 构建 24**　[下载 Android APK](https://github.com/xis575/openorigin-android/releases/download/v1.5.6/openorigin-1.5.6-release.apk) · [更新说明与校验文件](https://github.com/xis575/openorigin-android/releases/tag/v1.5.6) · [论坛原帖](https://openorigin.link/msg?id=1067)
 
 已安装正式版可直接覆盖安装。进入「我的 → 设置 → 关于 App → 检查更新」可立即检查，无需逐版安装。开启自动检查后，应用启动或回到前台时会定期检查新版本。
 
@@ -25,6 +25,13 @@ openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 A
 - **关于 App**：当前版本、开源许可与 GitHub 仓库；检查正式 Release，下载后由安卓系统确认安装。
 
 论坛功能使用 App 界面承接。系统文件选择、分享和 APK 安装使用 Android 自带界面；帖子中的站外引用提供复制链接操作。
+
+## 1.5.6 · 图片和全屏视频独立缩放
+
+- 双指张开不再放大整个页面。浏览帖子、回复评论或编辑内容时，单指滑动和下拉刷新照常使用。
+- 点开正文或评论里的图片后可双指放大至 4 倍，拖动查看细节。切换图片自动还原，关闭预览回到原来的阅读位置。
+- 全屏视频可单独放大、拖动和还原。头像裁剪只调整选中的头像。
+- 1.5.5 是内部验证版，正式版 1.5.4 可以直接升到 1.5.6。详见[验收记录](docs/VERIFICATION.md)。
 
 ## 1.5.4 · 手机端旧帖编辑与附件上传
 
