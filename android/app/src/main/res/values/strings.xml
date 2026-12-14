@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">openorigin</string>
+    <string name="video_zoom_reset">%1$d%% · 还原</string>
 </resources>

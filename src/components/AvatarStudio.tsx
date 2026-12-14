@@ -1,3 +1,4 @@
+import { useMediaSurface } from '../lib/page-gestures';
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Minus, Plus, RotateCcw, RotateCw } from 'lucide-react';
@@ -44,6 +45,7 @@ export default function AvatarStudio({ file, onCancel, onApply, disabled = false
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const locked = disabled || busy || !image;
+  useMediaSurface(canvas, !locked);
 
   useLayoutEffect(() => {
     const sheet = dialog.current!;

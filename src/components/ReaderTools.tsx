@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Link2, List, Share2, X } from 'lucide-react';
 import { copyText, forumUrl, shareForumPage } from '../lib/native';
 import type { ReaderReply } from '../lib/post';
 import { useUiText } from '../lib/ui-language';
+import { useImageZoom } from './useImageZoom';
 import './ReaderTools.css';
 
 function headings(body: HTMLElement) {
@@ -62,7 +63,8 @@ export function ReadingTools({ bodyRef, html, collapsed, onCollapse, onDiscuss }
 
 function useReaderDialog() {
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // Open before the gallery reports its initial bounds to Android on the first frame.
+  useLayoutEffect(() => {
     const el = dialog.current;
     if (!el) return;
     if (typeof el.showModal === 'function') el.showModal();
@@ -86,35 +88,31 @@ export function readerGallery(root: HTMLElement, target: Element): ReaderGallery
   return { images, initial: images.indexOf(image.src) };
 }
 
+function GalleryImage({ src, move, onError }: { src: string; move: (step: -1 | 1) => void; onError: () => void }) {
+  const { t } = useUiText();
+  const { zoomed, transform, bindings } = useImageZoom(move);
+  return <button type="button" aria-label={t(zoomed ? '缩小图片' : '放大图片')} className={zoomed ? 'is-zoomed' : ''} {...bindings}>
+    <img referrerPolicy="no-referrer" src={src} alt="" draggable={false} style={{ transform }} onError={onError}/>
+  </button>;
+}
+
 export function ImageViewer({ gallery, close }: { gallery: ReaderGallery; close: () => void }) {
   const { t } = useUiText();
   const dialog = useReaderDialog();
   const [index, setIndex] = useState(gallery.initial);
-  const [zoom, setZoom] = useState(false);
   const [failed, setFailed] = useState(false);
-  const touch = useRef<{ x: number; y: number } | null>(null);
   function move(shift: number) {
     if (index + shift < 0 || index + shift >= gallery.images.length) return;
-    setZoom(false); setFailed(false); setIndex(index + shift);
+    setFailed(false); setIndex(index + shift);
   }
   return <dialog ref={dialog} className="oo-post-gallery" aria-label={t('查看大图')}
     onKeyDown={event => { if (event.key === 'ArrowLeft') move(-1); if (event.key === 'ArrowRight') move(1); }}
     onCancel={event => { event.preventDefault(); close(); }}>
     <header><span aria-live="polite">{index + 1} / {gallery.images.length}</span>
       <button type="button" aria-label={t('关闭图片')} onClick={close}><X/></button></header>
-    <div className="oo-gallery-view" key={index} onTouchStart={event => {
-      touch.current = !zoom && event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
-    }} onTouchEnd={event => {
-      if (!touch.current || !event.changedTouches.length) return;
-      const x = event.changedTouches[0].clientX - touch.current.x;
-      const y = event.changedTouches[0].clientY - touch.current.y;
-      touch.current = null;
-      if (Math.abs(x) > Math.max(52, Math.abs(y) * 1.5)) { event.preventDefault(); move(x > 0 ? -1 : 1); }
-    }}>
+    <div className="oo-gallery-view" key={index}>
       {failed ? <button type="button" onClick={() => setFailed(false)}>{t('图片加载失败')} · {t('重试')}</button>
-        : <button type="button" aria-label={t(zoom ? '缩小图片' : '放大图片')} className={zoom ? 'is-zoomed' : ''} onClick={() => setZoom(value => !value)}>
-          <img referrerPolicy="no-referrer" src={gallery.images[index]} alt="" onError={() => setFailed(true)}/>
-        </button>}
+        : <GalleryImage src={gallery.images[index]} move={move} onError={() => setFailed(true)}/>}
     </div>
     {gallery.images.length > 1 && <footer>
       <button type="button" aria-label={t('上一张')} disabled={!index} onClick={() => move(-1)}><ChevronLeft/></button>

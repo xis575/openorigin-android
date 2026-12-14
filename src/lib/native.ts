@@ -10,6 +10,7 @@ declare global {
       download?(url: string, fileName: string): void;
       saveAccountCard?(uid: string, requestId: string): void;
       ready?(): void;
+      setMediaSurface?(left: number, top: number, right: number, bottom: number): void;
       downloadAppUpdate?(url: string, sha256: string, size: number): void;
       cancelAppUpdate?(): void;
       installAppUpdate?(): void;

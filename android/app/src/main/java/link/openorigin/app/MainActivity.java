@@ -90,7 +90,7 @@ public final class MainActivity extends Activity {
             + "frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'";
 
     private InsetSurfaceLayout root;
-    private WebView mainWebView;
+    private PageWebView mainWebView;
     private WebView detailWebView;
     private LinearLayout detailPanel;
     private LinearLayout toolbar;
@@ -109,7 +109,7 @@ public final class MainActivity extends Activity {
     private Download pendingDownload;
     private AccountCard pendingCard;
     private final ExecutorService downloads = Executors.newSingleThreadExecutor();
-    private View fullScreenVideo;
+    private FullscreenVideoLayout fullScreenVideo;
     private WebChromeClient.CustomViewCallback videoCallback;
     private int beforeVideoFlags;
     private String forumCss = "";
@@ -167,8 +167,8 @@ public final class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptCookie(true);
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
         createLayout();
-        configureWebView(mainWebView, true);
-        configureWebView(detailWebView, false);
+        configureWebView(mainWebView);
+        configureWebView(detailWebView);
         mainWebView.addJavascriptInterface(new NativeBridge(), "OpenOriginAndroid");
         mainWebView.setWebViewClient(new MainClient());
         detailWebView.setWebViewClient(new DetailClient());
@@ -251,7 +251,7 @@ public final class MainActivity extends Activity {
                 return WindowInsets.CONSUMED;
             });
         }
-        mainWebView = new WebView(this);
+        mainWebView = new PageWebView(this);
         root.addView(mainWebView, matchParent());
         detailPanel = new LinearLayout(this);
         detailPanel.setOrientation(LinearLayout.VERTICAL);
@@ -284,7 +284,7 @@ public final class MainActivity extends Activity {
         detailPanel.addView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
         FrameLayout content = new FrameLayout(this);
         detailPanel.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        detailWebView = new WebView(this);
+        detailWebView = new PageWebView(this);
         content.addView(detailWebView, matchParent());
         errorPanel = new LinearLayout(this);
         errorPanel.setOrientation(LinearLayout.VERTICAL);
@@ -328,8 +328,16 @@ public final class MainActivity extends Activity {
         return button;
     }
 
+    // Zoom belongs to the media viewer, never to an entire browsing surface.
+    private static void lockPageZoom(WebSettings settings) {
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setLoadWithOverviewMode(false);
+    }
+
     @SuppressWarnings("deprecation")
-    private void configureWebView(WebView view, boolean main) {
+    private void configureWebView(WebView view) {
         WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -344,9 +352,7 @@ public final class MainActivity extends Activity {
         settings.setSupportMultipleWindows(true);
         settings.setGeolocationEnabled(false);
         settings.setSaveFormData(false);
-        settings.setBuiltInZoomControls(!main);
-        settings.setDisplayZoomControls(false);
-        settings.setLoadWithOverviewMode(true);
+        lockPageZoom(settings);
         settings.setUseWideViewPort(true);
         if (Build.VERSION.SDK_INT >= 26) settings.setSafeBrowsingEnabled(true);
         if (Build.VERSION.SDK_INT >= 29) settings.setForceDark(WebSettings.FORCE_DARK_OFF);
@@ -356,6 +362,13 @@ public final class MainActivity extends Activity {
     }
 
     public final class NativeBridge {
+        @JavascriptInterface public void setMediaSurface(float left, float top, float right, float bottom) {
+            runOnUiThread(() -> {
+                if (!isDestroyed() && hostResumed && !detailVisible && trustedMain()) {
+                    mainWebView.setMediaSurface(left, top, right, bottom);
+                }
+            });
+        }
         @JavascriptInterface public void downloadAppUpdate(String url, String sha256, long size) {
             runOnUiThread(() -> { if (trustedMain() && appUpdater != null) appUpdater.download(url, sha256, size); });
         }
@@ -432,6 +445,7 @@ public final class MainActivity extends Activity {
         }
         @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
             ++mainDocumentGeneration;
+            mainWebView.clearMediaSurface();
             appRouterReady = false;
             appNavigationInFlight = false;
             appNavigationRetryRequested = false;
@@ -545,6 +559,7 @@ public final class MainActivity extends Activity {
         @Override public boolean onCreateWindow(WebView view, boolean dialog, boolean userGesture, Message resultMsg) {
             if (!userGesture) return false;
             WebView popup = new WebView(MainActivity.this);
+            lockPageZoom(popup.getSettings());
             popup.getSettings().setJavaScriptEnabled(false);
             popup.getSettings().setAllowFileAccess(false);
             popup.getSettings().setAllowContentAccess(false);
@@ -610,10 +625,10 @@ public final class MainActivity extends Activity {
         @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) { callback.invoke(origin, false, false); }
         @Override public void onShowCustomView(View view, CustomViewCallback callback) {
             if (fullScreenVideo != null) { callback.onCustomViewHidden(); return; }
-            fullScreenVideo = view;
+            fullScreenVideo = new FullscreenVideoLayout(MainActivity.this, view);
             videoCallback = callback;
             beforeVideoFlags = getWindow().getDecorView().getSystemUiVisibility();
-            root.addView(view, matchParent());
+            root.addView(fullScreenVideo, matchParent());
             if (Build.VERSION.SDK_INT >= 30) {
                 WindowInsetsController controller = getWindow().getInsetsController();
                 if (controller != null) { controller.hide(WindowInsets.Type.systemBars()); controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); }
@@ -719,6 +734,7 @@ public final class MainActivity extends Activity {
     private void notifyMainResume() {
         if (mainWebView == null || isDestroyed()) return;
         boolean active = hostResumed && !detailVisible;
+        if (!active) mainWebView.clearMediaSurface();
         String event = active ? "openorigin:resume" : "openorigin:pause";
         mainWebView.evaluateJavascript("window.__openoriginNativeActive=" + active + ";window.dispatchEvent(new Event('" + event + "'))", null);
     }
@@ -756,8 +772,10 @@ public final class MainActivity extends Activity {
     }
     private void hideVideo() {
         if (fullScreenVideo == null) return;
-        root.removeView(fullScreenVideo);
+        FullscreenVideoLayout container = fullScreenVideo;
         fullScreenVideo = null;
+        container.releasePlayer();
+        root.removeView(container);
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = getWindow().getInsetsController();
             if (controller != null) controller.show(WindowInsets.Type.systemBars());
@@ -1209,6 +1227,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPause() {
         hostResumed = false;
+        if (mainWebView != null) mainWebView.clearMediaSurface();
         if (mainWebView != null) mainWebView.evaluateJavascript("window.__openoriginNativeActive=false;window.dispatchEvent(new Event('openorigin:pause'))", null);
         if (appUpdater != null) appUpdater.onHostPause(); CookieManager.getInstance().flush(); super.onPause();
     }
