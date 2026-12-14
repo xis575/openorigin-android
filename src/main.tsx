@@ -6,6 +6,7 @@ import { UiLanguageProvider } from './lib/ui-language';
 import './styles.css';
 import './feed-layout.css';
 import './coolapk.css';
+import './components/Glass.css';
 
 const removePageGuard = guardPageZoom(document);
 if (import.meta.hot) import.meta.hot.dispose(removePageGuard);

@@ -12,6 +12,7 @@ let ack: () => Promise<Response>;
 const ok = async () => Response.json({ notice_unread: 1, unread: 1, staff_unread: 0 });
 let pageSize = 3;
 let offset = 0;
+let tabsHeight = 0;
 let token = 'unit-only-receipt';
 const rect = (y: number, height: number) => new DOMRect(0, y, 340, height);
 function html(view: string) {
@@ -43,9 +44,10 @@ beforeEach(() => {
     return new Response(html(url.includes('view=staff') ? 'staff' : 'notifications'),
       { headers: { 'Content-Type': 'text/html' } });
   }));
-  pageSize = 3; offset = 0; token = 'unit-only-receipt'; requests = []; ack = ok;
+  pageSize = 3; offset = 0; tabsHeight = 0; token = 'unit-only-receipt'; requests = []; ack = ok;
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
     if (this === host) return rect(0, 235);
+    if (this.matches('.oo-inbox-tabs')) return rect(0, tabsHeight);
     return rect((Number(this.dataset.noticeId) - 101) * (pageSize > 20 ? 8 : 100) - offset, pageSize > 20 ? 8 : 100);
   });
   document.body.append(host); root = createRoot(host);
@@ -57,6 +59,17 @@ afterEach(async () => {
 });
 
 describe('通知已读与帖子访问是两个独立动作', () => {
+  it('吸顶分类栏下的部分通知不能算已读，重新露出后才回执', async () => {
+    tabsHeight = 62;
+    await render();
+    await wait();
+    expect(requests.map(x => x.ids)).toEqual([['102']]);
+    expect(badges()).toBe(2);
+    offset = -30;
+    host.dispatchEvent(new Event('scroll')); await wait();
+    expect(requests.map(x => x.ids)).toEqual([['102'], ['101']]);
+  });
+
   it('只发送可见卡片，不将预载、部分露出、遮挡或后台页面标为已读', async () => {
     await render(false); await wait();
     expect(requests).toHaveLength(0);

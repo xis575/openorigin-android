@@ -29,6 +29,25 @@ describe('社区页面明确操作按钮', () => {
     await open(); await act(async () => button('系统分享').click()); expect(shareForumPage).toHaveBeenCalledExactlyOnceWith('合成资料页', path);
     await open(); await act(async () => button('回到顶部').click()); expect(onTop).toHaveBeenCalledOnce(); expect(fetch).not.toHaveBeenCalled();
   });
+  it('快速重复返回只退出一次，收起期间不能再次执行分享', async () => {
+    await mount(); await open();
+    const shade = host.querySelector<HTMLElement>('.oo-forum-tools-shade')!;
+    const exit = { onfinish: () => {} };
+    const animate = vi.fn(() => exit);
+    Object.defineProperty(shade, 'animate', { value: animate });
+    await act(async () => {
+      window.dispatchEvent(new Event('openorigin:back', { cancelable: true }));
+      window.dispatchEvent(new Event('openorigin:back', { cancelable: true }));
+      button('系统分享').click();
+    });
+    expect(animate).toHaveBeenCalledOnce();
+    expect(parentBack).not.toHaveBeenCalled();
+    expect(shareForumPage).not.toHaveBeenCalled();
+    await act(async () => exit.onfinish());
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+  });
+
   it('系统返回先关闭操作面板，再次返回交给原页面', async () => {
     await mount(); await open(); const first = new Event('openorigin:back', { cancelable: true });
     await act(async () => { window.dispatchEvent(first); });

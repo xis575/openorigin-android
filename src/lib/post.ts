@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify';
+import { parseReplyReaction, type ReplyReaction } from './reply-reaction';
 import { replyControls, type AppPageData } from './app-page';
 import { FORUM_ORIGIN, forumUrl } from './native';
 import { parseTopicActionContext, type TopicActionContext } from './community-actions';
@@ -10,6 +11,7 @@ export interface ReaderReply {
   id: string; author: string; authorUrl?: string; avatar?: string; time?: string; floor?: string;
   html: string; notice?: string; nested: boolean; href: string; likes?: string;
   isAuthor?: boolean; pinned?: boolean;
+  parentId?: string; level?: string; reaction?: ReplyReaction;
   report?: AppPageData; manage?: boolean; excerpt?: string;
   share?: { path: string; excerpt?: string; level?: number };
 }
@@ -79,7 +81,7 @@ export function sanitizePostHtml(html: string, sourcePath: string, prefix = 'pos
     node.setAttribute('data-reader-anchor', original);
   });
   fragment.querySelectorAll('[class]').forEach((node) => {
-    const allowed = Array.from(node.classList).filter((name) => /^(o-table-wrap|o-md-table|o-code-block|o-inline-image|o-sticker|language-[a-z0-9_-]+)$/.test(name));
+    const allowed = Array.from(node.classList).filter((name) => /^(o-table-wrap|o-md-table|o-code-block|o-inline-image|o-sticker|o-quote|o-reply-images|language-[a-z0-9_-]+)$/.test(name));
     if (allowed.length) node.className = allowed.join(' ');
     else node.removeAttribute('class');
   });
@@ -253,6 +255,7 @@ export function parsePost(html: string, path: string): ReaderPost {
     const content = bodyColumn?.querySelector(':scope > .o-content') || row.querySelector(':scope > .o-content');
     const notice = bodyColumn?.querySelector(':scope > .o-reply-deleted, :scope > .o-locked-content') || row.querySelector(':scope > .o-reply-deleted');
     if (!content && !notice) return [];
+    const parent = row.parentElement?.closest('.o-reply, .o-reply-child');
     const replyId = row.id || `reply-${index}`;
     const images = bodyColumn?.querySelector(':scope > .o-reply-images') || row.querySelector(':scope > .o-reply-images');
     const quote = bodyColumn?.querySelector(':scope > .o-quote');
@@ -269,7 +272,10 @@ export function parsePost(html: string, path: string): ReaderPost {
       floor: text(authorRow?.querySelector('.o-floor')) || undefined,
       html: sanitizePostHtml((quote?.outerHTML || '') + (content?.innerHTML || '') + (images?.outerHTML || ''), sourcePath, `reply-${id}-${index}`),
       notice: text(notice) || undefined,
-      nested: Boolean(row.parentElement?.closest('.o-reply, .o-reply-child')),
+      nested: Boolean(parent),
+      parentId: parent?.id || undefined,
+      level: text(authorRow?.querySelector('.o-level')) || undefined,
+      reaction: notice || gate ? undefined : parseReplyReaction(row, id),
       href: sourcePath.split('#')[0] + '#' + encodeURIComponent(replyId),
       likes: text(bodyColumn?.querySelector(':scope > .o-reply-footer .o-reply-like-count')) || undefined,
     }];

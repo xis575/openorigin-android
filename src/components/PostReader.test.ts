@@ -92,6 +92,24 @@ describe('帖子互动界面与真实协议集成', () => {
     expect(openAppPage).not.toHaveBeenCalled();
   });
 
+  it('收起过渡中立即重开：取消退出，不丢草稿也不误发', async () => {
+    await render();
+    const open = host.querySelector<HTMLButtonElement>('.oo-reader-reply-entry')!;
+    await click(open);
+    await draft('尚未发送');
+    const panel = host.querySelector<HTMLElement>('.oo-reader-action-panel')!;
+    const exit = { cancel: vi.fn(), onfinish: () => {} };
+    Object.defineProperty(panel, 'animate', { value: () => exit });
+    await click(button('收起编辑区'));
+    expect(panel.inert).toBe(true);
+    await click(open);
+    expect(exit.cancel).toHaveBeenCalledOnce();
+    await act(async () => exit.onfinish());
+    expect(panel.inert).toBe(false);
+    expect(host.querySelector('textarea')?.value).toBe('尚未发送');
+    expect(posts()).toHaveLength(0);
+  });
+
   it('引用回复采用页面目标；权限失败保留输入，显式刷新也不丢草稿', async () => {
     await render();
     await click(Array.from(host.querySelectorAll<HTMLButtonElement>('.oo-reader-reply-main button')).find((item) => item.textContent === '回复')!);

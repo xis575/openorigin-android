@@ -181,6 +181,13 @@ export default function MessageCenter({ rootRef, active = true, user, onLogin, o
     <button type="button" disabled={!active || loading} onClick={error.nextPage ? loadMore : retry}>重试</button>
   </div>;
   const guest = !user || inbox?.status === 'guest';
+  function switchKind(next: MessageKind) {
+    if (next === kind) return;
+    rootRef.current?.scrollTo?.({ top: 0, behavior: 'instant' });
+    setKind(next);
+    onKindChange?.(next);
+  }
+
   const selected = kinds.find((item) => item.id === kind)!;
 
   return <section className="oo-inbox" aria-label="消息中心">
@@ -190,9 +197,13 @@ export default function MessageCenter({ rootRef, active = true, user, onLogin, o
         onClick={() => openAppPage(messageRoutes[kind])}><SlidersHorizontal size={17} aria-hidden="true" />分类与筛选</button>}
       {!guest && kind === 'letters' && <Button rounded inline className="oo-inbox-compose" onClick={compose}><SquarePen size={17} />发私信</Button>}
     </header>
-    <div className="oo-inbox-tabs" role="tablist" aria-label="消息类型">{kinds.map(({ id, label, Icon }) => <button key={id} type="button" role="tab" id={`inbox-tab-${id}`} aria-selected={kind === id} aria-controls="inbox-content" className={kind === id ? 'is-active' : ''} onClick={() => { setKind(id); onKindChange?.(id); }}><Icon size={17} /><span>{label}</span></button>)}</div>
+    <div className="oo-inbox-tabs" data-kind={kind} role="tablist" aria-label="消息类型">
+      {kinds.map(({ id, label, Icon }) => <button key={id} type="button" role="tab" id={`inbox-tab-${id}`}
+        aria-selected={kind === id} aria-controls="inbox-content" className={kind === id ? 'is-active' : ''}
+        onClick={() => switchKind(id)}><Icon size={17} /><span>{label}</span></button>)}
+    </div>
 
-    <div id="inbox-content" role="tabpanel" aria-labelledby={`inbox-tab-${kind}`} aria-busy={loading || loadingMore}>
+    <div key={kind} id="inbox-content" role="tabpanel" aria-labelledby={`inbox-tab-${kind}`} aria-busy={loading || loadingMore}>
       {guest ? <div className="oo-inbox-state"><span className="oo-inbox-state-icon"><Bell size={35} strokeWidth={1.5} /></span><h2>{user ? '请重新登录后查看消息' : '让每一次交流都有回声'}</h2><p>{user ? '当前登录状态已失效，重新登录即可继续。' : '登录 openorigin，接收回复、私信和站务消息。'}</p><Button rounded large onClick={onLogin}><LogIn size={18} />登录账号<ArrowRight size={18} /></Button></div> : <>
         {!error?.nextPage && errorBanner}
         {reads.expired ? <div className="oo-inbox-error" role="alert">

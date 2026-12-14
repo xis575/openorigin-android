@@ -1,0 +1,176 @@
+/* A bar can only blur pixels in its own viewport. Extend the actual scroll
+   surface behind it, keeping the original list origin and focus clearance. */
+.oo-main {
+  margin-top: calc(0px - var(--oo-top-inset, 0px));
+  padding-top: var(--oo-top-inset, 0px);
+  padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px));
+  scroll-padding-top: var(--oo-top-inset, 0px);
+  scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+}
+.oo-main-profile { scroll-padding-top: calc(56px + env(safe-area-inset-top, 0px)); }
+.oo-main-messages { scroll-padding-top: calc(64px + var(--oo-top-inset, 0px)); }
+.oo-cool-profile-toolbar {
+  padding-top: env(safe-area-inset-top, 0px);
+  height: calc(56px + env(safe-area-inset-top, 0px));
+}
+.oo-filter-screen { scroll-padding-top: 56px; }
+
+/* One toolbar row on secondary screens. The spacer participates in scrolling,
+   unlike a border. Leave status-bar insets and each screen's own padding intact. */
+:is(.oo-forum-scroll, .oo-editor-scroll, .oo-thread-history, .oo-app-panel-scroll,
+    .oo-about-scroll, .oo-language-scroll, .oo-wallet-scroll, .oo-treasure-scroll, .oo-ai-news-scroll) {
+  --oo-overlap: 56px;
+  margin-top: calc(0px - var(--oo-overlap));
+  scroll-padding-top: calc(var(--oo-overlap) + 8px);
+}
+:is(.oo-forum-scroll, .oo-editor-scroll, .oo-thread-history, .oo-app-panel-scroll,
+    .oo-about-scroll, .oo-language-scroll, .oo-wallet-scroll, .oo-treasure-scroll, .oo-ai-news-scroll)::before {
+  content: '';
+  display: block;
+  height: var(--oo-overlap);
+}
+:is(.oo-forum-scroll, .oo-thread-history) > .oo-pull { top: calc(var(--oo-overlap) + 6px); }
+.oo-forum-scroll .oo-fitting { top: var(--oo-overlap); }
+.oo-forum-toolbar, .oo-editor-header, .oo-thread-toolbar, .oo-app-panel > header,
+    .oo-about-toolbar, .oo-language-page > header, .oo-wallet-toolbar, .oo-treasure-toolbar, .oo-ai-news-toolbar {
+  z-index: 4;
+}
+
+/* This tab list stays mounted across inbox changes. Only the selection moves. */
+.oo-inbox-tabs {
+  position: sticky;
+  top: var(--oo-top-inset, 0px);
+  z-index: 3;
+  isolation: isolate;
+}
+.oo-inbox-tabs::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  top: 5px;
+  bottom: 5px;
+  left: 5px;
+  width: calc((100% - 18px) / 3);
+  border-radius: 13px;
+  background: var(--oo-surface);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 9%);
+}
+.oo-inbox-tabs[data-kind=letters]::before { transform: translateX(calc(100% + 4px)); }
+.oo-inbox-tabs[data-kind=staff]::before { transform: translateX(calc(200% + 8px)); }
+.oo-inbox-tabs > button.is-active { background: transparent; box-shadow: none; }
+.oo-inbox-tabs > button:focus-visible { outline-offset: -3px; }
+
+/* Opaque by default. No filters on lists, user text, input fields or media.
+   Never turn .oo-forum-toolbar into a containing block: its More panel covers
+   the entire page, so the backing layer belongs to the page instead. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media not (prefers-reduced-transparency: reduce) {
+    :root {
+      --oo-glass: rgba(255,255,255,.67);
+      --oo-glass-nav: rgba(255,255,255,.78);
+      --oo-glass-field: rgba(77,86,112,.09);
+      --oo-glass-label: rgba(0,0,0,.68);
+      --oo-glass-effect: saturate(150%) blur(16px);
+      --oo-scrim-effect: blur(4px);
+    }
+    :root.dark {
+      --oo-glass: rgba(28,28,30,.72);
+      --oo-glass-nav: rgba(28,28,30,.81);
+      --oo-glass-field: rgba(255,255,255,.10);
+      --oo-glass-label: rgba(255,255,255,.87);
+    }
+    @media (forced-colors: active), (prefers-contrast: more) {
+      :root, :root.dark {
+        --oo-glass: var(--oo-surface);
+        --oo-glass-nav: var(--oo-surface);
+        --oo-glass-field: var(--oo-surface-high);
+        --oo-glass-label: var(--oo-text);
+        --oo-glass-effect: none;
+        --oo-scrim-effect: none;
+      }
+    }
+    .oo-topbar > .oo-cool-header, .oo-topbar .oo-navbar > div:first-child {
+      background: transparent !important;
+    }
+    .oo-topbar .oo-cool-search, .oo-reader .oo-reader-reply-entry,
+    .oo-topbar .oo-cool-channels > button:not(.is-active) {
+      background-color: var(--oo-glass-field);
+    }
+    .oo-topbar .oo-cool-search:focus-within { background-color: var(--oo-surface); }
+    .oo-forum-toolbar { background: transparent; }
+    .oo-forum-page::before {
+      content: '';
+      position: absolute;
+      inset: 0 0 auto;
+      height: 56px;
+      z-index: 3;
+      pointer-events: none;
+    }
+    .oo-forum-page::before,
+    .oo-topbar, .oo-forum-nav, .oo-inbox-tabs, .oo-cool-profile-toolbar, .oo-filter-screen > header,
+        .oo-app-panel > header, .oo-about-toolbar, .oo-language-page > header, .oo-wallet-toolbar,
+        .oo-treasure-toolbar, .oo-ai-news-toolbar, .oo-thread-toolbar, .oo-editor-header,
+        .oo-reader-bottom, .oo-reader-replies > header, .oo-reader-action-panel, .oo-reader-menu {
+      --oo-secondary: var(--oo-glass-label);
+      background-color: var(--oo-glass);
+      -webkit-backdrop-filter: var(--oo-glass-effect);
+      backdrop-filter: var(--oo-glass-effect);
+    }
+    .oo-forum-nav, .oo-reader-menu, .oo-inbox-tabs {
+      background-color: var(--oo-glass-nav);
+      box-shadow: 0 4px 18px rgba(0,0,0,.09), 0 1px 3px rgba(0,0,0,.04);
+    }
+    .oo-reader-share-sheet::backdrop, .oo-reply-report-sheet::backdrop,
+    .oo-link-shade, .oo-forum-tools-shade, .oo-thread-leave-shade,
+    .oo-forum-dialog-backdrop, .oo-editor-dialog-backdrop, .oo-reader-leave-shade {
+      -webkit-backdrop-filter: var(--oo-scrim-effect);
+      backdrop-filter: var(--oo-scrim-effect);
+    }
+  }
+}
+
+.oo-forum-indicator { background: var(--oo-primary-soft); }
+:root.dark .oo-forum-indicator { background: rgba(135,183,255,.22); }
+@media (forced-colors: active), (prefers-contrast: more) {
+  .oo-inbox-tabs > button.is-active, .oo-forum-nav > button.is-active { outline: 2px solid currentColor; outline-offset: -2px; }
+}
+:is(.oo-filter-screen, .oo-link-sheet, .oo-forum-tools-shade)[data-leaving] > * { pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .oo-filter-screen { animation: oo-screen-enter .22s cubic-bezier(.2,0,0,1); }
+  .oo-inbox-tabs::before { transition: transform .24s cubic-bezier(.2,0,0,1); }
+  .oo-forum-indicator {
+    opacity: calc(.8 + var(--oo-navigation-press, 0) * .2);
+  }
+  .oo-forum-nav > button, .oo-inbox-tabs > button,
+  .oo-cool-profile-toolbar > button, .oo-cool-profile-grid > button, .oo-cool-profile-more > button,
+  .oo-cool-topics > button, .oo-category-card, .oo-profile-wallet, .oo-filter-trigger,
+  .oo-feed-actions button, .oo-inbox-categories {
+    transition: color .16s, opacity .16s, background-color .16s, transform .16s cubic-bezier(.2,0,0,1);
+  }
+  :is(.oo-forum-nav, .oo-inbox-tabs, .oo-cool-profile-grid, .oo-feed-actions,
+      .oo-cool-profile-toolbar) > button:enabled:active,
+  .oo-filter-trigger:enabled:active, .oo-inbox-categories:enabled:active { transform: scale(.95); }
+  .oo-cool-profile-more > button:enabled:active, .oo-profile-wallet:enabled:active,
+  .oo-category-card:enabled:active { transform: scale(.98); background-color: var(--oo-surface-high); }
+  .oo-forum-nav > button.is-active svg, .oo-inbox-tabs > button.is-active svg,
+  .oo-cool-channels > button.is-active svg { animation: oo-select-pop .26s ease-out; }
+  .oo-cool-search { transition: background-color .18s, box-shadow .18s; }
+
+  #inbox-content { animation: oo-tab-enter .2s cubic-bezier(.2,0,0,1); }
+  .oo-link-shade, .oo-forum-tools-shade, .oo-thread-leave-shade,
+  .oo-forum-dialog-backdrop, .oo-editor-dialog-backdrop, .oo-reader-leave-shade,
+  .oo-reply-report-sheet::backdrop, .oo-reader-share-sheet::backdrop {
+    animation: oo-scrim-in .16s ease-out;
+  }
+  .oo-link-sheet > section, .oo-forum-tools-panel { animation: oo-panel-in .24s cubic-bezier(.2,0,0,1); }
+  .oo-reader-menu { transform-origin: right top; animation: oo-pop-in .18s cubic-bezier(.2,0,0,1); }
+  .oo-thread-leave-shade > section, .oo-forum-dialog, .oo-editor-dialog,
+  .oo-reader-leave-shade > section, .oo-coin-dialog, .oo-zip-dialog {
+    animation: oo-pop-in .2s cubic-bezier(.2,0,0,1);
+  }
+  @keyframes oo-scrim-in { from { opacity: 0; } }
+  @keyframes oo-panel-in { from { opacity: .2; transform: translateY(32px); } }
+  @keyframes oo-pop-in { from { opacity: .2; transform: scale(.955); } }
+  @keyframes oo-select-pop { 45% { transform: translateY(-1px) scale(1.1); } }
+}

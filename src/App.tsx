@@ -25,6 +25,7 @@ import MessageThread from './components/MessageThread';
 import ForumPage from './components/ForumPage';
 import PostEditor from './components/PostEditor';
 import AppPanels, { ContentLinkSheet } from './components/AppPanels';
+import { dismissSurface } from './components/dismissSurface';
 import AboutApp, { UpdateNotice } from './components/AboutApp';
 import { useAutoUpdate } from './lib/use-auto-update';
 import AiNewsPage from './components/AiNewsPage';
@@ -178,6 +179,10 @@ export default function App() {
   const [closingScreen, setClosingScreen] = useState<Screen | null>(null);
   const [notification, setNotification] = useState('');
   const [contentLink, setContentLink] = useState<string | null>(null);
+  const linkSheet = useRef<HTMLDivElement>(null);
+  const filtersScreen = useRef<HTMLElement>(null);
+  const dismissLink = useCallback(() => dismissSurface(linkSheet, () => setContentLink(null)), []);
+  const dismissFilters = useCallback(() => dismissSurface(filtersScreen, () => setFiltersOpen(false)), []);
   const exitTimer = useRef<number | undefined>(undefined);
   const backPending = useRef(false);
   const [appearance, setAppearance] = useState<Appearance>(initialAppearance);
@@ -187,6 +192,22 @@ export default function App() {
   const [messageRefresh, setMessageRefresh] = useState(0);
   const [messagePending, setMessagePending] = useState(false);
   const contentRef = useRef<HTMLElement>(null);
+  const topbarRef = useRef<HTMLElement>(null);
+  // Home has two rows, search has one, and the offline banner can wrap.
+  // Keep scrollTop=0 at the first item rather than underneath the floating bar.
+  useLayoutEffect(() => {
+    const bar = topbarRef.current;
+    const main = contentRef.current;
+    if (!bar || !main) return;
+    function measure() {
+      main?.style.setProperty('--oo-top-inset', (bar?.offsetHeight || 0) + 'px');
+    }
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [tab]);
   const readingPosition = useRef<{ card: HTMLElement; offset: number; top: number } | null>(null);
   const refreshController = useRef<AbortController | null>(null);
   const loadMoreController = useRef<AbortController | null>(null);
@@ -548,8 +569,8 @@ export default function App() {
       event.preventDefault();
       queueMicrotask(() => {
         if ((event as Event & { ooHandledByScreen?: boolean }).ooHandledByScreen) return;
-        if (contentLink) setContentLink(null);
-        else if (filtersOpen) setFiltersOpen(false);
+        if (contentLink) dismissLink();
+        else if (filtersOpen) dismissFilters();
         else if (registrationRulePath && authOpen) closeScreen('auth');
         else if (registrationRulePath) closeScreen('registration-rules');
         else if (registrationPath) closeScreen('registration');
@@ -839,7 +860,7 @@ export default function App() {
     <VisitedTopicsProvider profile={home && !(homeRequest.afterAuth && (homeLoading || homeError)) ? user?.profileUrl ?? null : undefined}>
     <KonstaApp theme="material" dark safeAreas={false} className="oo-app">
       <Page className={`oo-page${restored ? ' is-restored' : ''}${settle ? ' oo-settle-back' : ''}`}>
-        <header hidden={tab === 'profile'} inert={overlayOpen} aria-hidden={overlayOpen} className="oo-topbar">
+        <header ref={topbarRef} hidden={tab === 'profile'} inert={overlayOpen} aria-hidden={overlayOpen} className="oo-topbar">
           {tab === 'home' && <CommunityHeader {...searchBar} feed={isSearching ? undefined : feedMode} onFeed={changeFeed} />}
           {tab === 'categories' && <Navbar className="oo-navbar" title={t('发现板块')} titleClassName="oo-nav-title"
             left={showingCategoryPosts ? <Button clear inline className="oo-icon-button" aria-label={t("返回全部板块")} onClick={backToBoards}><ArrowLeft size={23} /></Button> : undefined}
@@ -899,8 +920,8 @@ export default function App() {
         {registrationPath && registrationRulePath && <div className={`oo-screen-enter${closingScreen === 'registration-rules' ? ' is-closing' : ''}`} inert={authOpen || Boolean(contentLink)} aria-hidden={authOpen || Boolean(contentLink)}><ForumPage key={`registration-rule:${registrationRulePath}`} path={registrationRulePath} user={user ?? null} active={!authOpen && !contentLink} onBack={() => closeScreen('registration-rules')} onLogin={() => requestLogin(undefined, true)} onNavigate={openRegistrationRules} onDownload={downloadForumFile} /></div>}
         {authOpen && <div className={`oo-screen-enter oo-auth-screen${closingScreen === 'auth' ? ' is-closing' : ''}`}><AuthPanel onSuccess={finishLogin} onClose={() => closeScreen('auth')} /></div>}
 
-        {filtersOpen && <SearchFilters sections={sections} value={searchFilters} query={searchInput} section={selectedSection} onClose={() => setFiltersOpen(false)} onApply={applySearch} />}
-        {contentLink && <ContentLinkSheet url={contentLink} onClose={() => setContentLink(null)} />}
+        {filtersOpen && <SearchFilters ref={filtersScreen} sections={sections} value={searchFilters} query={searchInput} section={selectedSection} onClose={dismissFilters} onApply={applySearch} />}
+        {contentLink && <ContentLinkSheet ref={linkSheet} key={contentLink} url={contentLink} onClose={dismissLink} />}
         {notification && <div className="oo-app-notification" role="status">{notification}</div>}
         {!overlayOpen && <ForumNavigation active={tab} hidden={navHidden} onNavigate={selectTab} onCreate={() => requestLogin(forumRoutes.create)} />}
       </Page>

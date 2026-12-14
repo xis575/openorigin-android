@@ -81,7 +81,12 @@ export function readerGallery(root: HTMLElement, target: Element): ReaderGallery
   if (!image) return;
   const links = Array.from(root.querySelectorAll<HTMLImageElement>('img:not(.o-sticker)')).filter(item => {
     const link = item.closest('a');
-    return item.src.startsWith('https://') && (!link || link.getAttribute('href') === item.getAttribute('src') || item.closest('.o-inline-image'));
+    if (!item.src.startsWith('https://')) return false;
+    if (!link || item.closest('.o-inline-image')) return true;
+    // The sanitizer keeps local links relative but resolves image sources to HTTPS.
+    const href = link.getAttribute('href');
+    if (!href) return false;
+    try { return new URL(href, forumUrl('/')).href === item.src; } catch { return false; }
   });
   if (!links.includes(image)) return;
   const images = [...new Set(links.map(item => item.src))];

@@ -81,7 +81,13 @@ function foreground(root: HTMLElement) {
 function visible(root: HTMLElement, rows: HTMLElement[]) {
   const bounds = root.getBoundingClientRect();
   const nav = document.querySelector('.oo-forum-nav:not(.is-hidden):not([inert])')?.getBoundingClientRect();
-  const top = Math.max(bounds.top, 0), bottom = Math.min(bounds.bottom, window.innerHeight, nav?.height ? nav.top : Infinity);
+  // A translucent toolbar still occludes the notification below it.
+  const toolbar = root.previousElementSibling;
+  const barBottom = toolbar?.matches('.oo-topbar, .oo-forum-toolbar') ? toolbar.getBoundingClientRect().bottom : 0;
+  const tabs = root.querySelector('.oo-inbox-tabs')?.getBoundingClientRect();
+  const top = Math.max(0, bounds.top, barBottom, tabs?.bottom || 0);
+  const bottom = Math.min(bounds.bottom, window.innerHeight, nav?.height ? nav.top : Infinity);
+  if (top >= bottom) return [];
   const left = Math.max(0, bounds.left), right = Math.min(bounds.right, window.innerWidth);
   return rows.filter(row => {
     if (!row.isConnected || row.closest('[hidden],[inert],[aria-hidden="true"]')) return false;

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type Ref } from 'react';
 import { ArrowLeft, RotateCcw, Search, X } from 'lucide-react';
 import type { ForumSearch, Section } from '../lib/forum';
 import { useUiText } from '../lib/ui-language';
@@ -42,7 +42,7 @@ export function AppliedFilters({ sections, value, section, query, onApply }: Omi
   </div>;
 }
 
-export default function SearchFilters({ sections, value, section, query, onClose, onApply }: Props) {
+export default function SearchFilters({ ref, sections, value, section, query, onClose, onApply }: Props & { ref?: Ref<HTMLElement> }) {
   const { t } = useUiText();
   const [keyword, setKeyword] = useState(query);
   const [author, setAuthor] = useState(value.author || '');
@@ -54,7 +54,7 @@ export default function SearchFilters({ sections, value, section, query, onClose
     event.preventDefault();
     onApply(keyword.trim(), { author: author.trim() || undefined, level: level || undefined, attach: attach === '1' || attach === '0' ? attach : undefined, scope }, board ? Number(board) : undefined);
   }
-  return <section className="oo-filter-screen" aria-label={t("高级搜索")}>
+  return <section ref={ref} className="oo-filter-screen" aria-label={t("高级搜索")}>
     <header><button type="button" aria-label={t("返回")} onClick={onClose}><ArrowLeft size={23} /></button><h1>{t("搜索筛选")}</h1><button type="button" aria-label={t("重置筛选")} onClick={() => { setKeyword(''); setAuthor(''); setBoard(''); setLevel(''); setAttach(''); setScope('topics'); }}><RotateCcw size={20} /></button></header>
     <form onSubmit={submit}>
       <label>{t("关键词")}<input value={keyword} onChange={e => setKeyword(e.target.value)} placeholder={t("搜索帖子或讨论")} autoFocus type="search" /></label>
