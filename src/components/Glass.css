@@ -93,8 +93,7 @@
     .oo-topbar > .oo-cool-header, .oo-topbar .oo-navbar > div:first-child {
       background: transparent !important;
     }
-    .oo-topbar .oo-cool-search, .oo-reader .oo-reader-reply-entry,
-    .oo-topbar .oo-cool-channels > button:not(.is-active) {
+    .oo-topbar .oo-cool-search, .oo-reader .oo-reader-reply-entry {
       background-color: var(--oo-glass-field);
     }
     .oo-topbar .oo-cool-search:focus-within { background-color: var(--oo-surface); }

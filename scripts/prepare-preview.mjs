@@ -1,17 +1,17 @@
-// Generate a *separate* preview project from the tagged release. Use: node scripts/prepare-preview.mjs ../preview-28
+// Generate a *separate* preview project from the tagged release. Use: node scripts/prepare-preview.mjs ../preview-32
 import { build } from 'vite';
 import { cp, mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve, relative, sep } from 'node:path';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const kind = { version: '1.5.10', code: 28, id: 'link.openorigin.app.preview', name: 'openorigin 预览' };
+const kind = { version: '1.5.14', code: 32, id: 'link.openorigin.app.preview', name: 'openorigin 预览' };
 const config = await readFile(resolve(root, 'android/app/build.gradle'), 'utf8');
 if (!config.includes("versionName '" + kind.version + "'") ||
     !config.split(/\r?\n/).some(line => line.trim() === 'versionCode ' + kind.code)) {
   throw Error('Preview version does not match Gradle configuration');
 }
-const destination = resolve(process.argv[2] || '../preview-28');
+const destination = resolve(process.argv[2] || '../preview-32');
 const target = resolve(destination, 'android');
 // Never merge with an existing build or rearrange production files.
 await mkdir(destination);

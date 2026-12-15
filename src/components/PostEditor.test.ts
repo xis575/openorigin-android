@@ -220,6 +220,7 @@ describe('编辑器返回：读取可取消，提交和未保存输入仍受保�
     expect(fetchMock.mock.calls[1][1]!.method).toBe('POST');
     const signal = fetchMock.mock.calls[1][1]!.signal!;
     expect(button('返回').disabled).toBe(true);
+    expect(host.querySelector('.oo-editor-header [role=status]')?.textContent).toContain('正在发布');
 
     const event = await back('android');
     expect(event?.defaultPrevented).toBe(true);
@@ -343,6 +344,17 @@ describe('移动发帖选项使用论坛原始控件', () => {
     expect(data.get('visibility')).toBe('author_only');
   });
 
+  it('长发布选项可直接跳到正文，不弹键盘、不改选项也不提交', async () => {
+    fetchMock.mockResolvedValueOnce(compose());
+    await mount();
+    const anchor = host.querySelector<HTMLElement>('.oo-editor-body-bar')!;
+    anchor.scrollIntoView = vi.fn();
+    await click('跳至正文');
+    expect(anchor.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+    expect(document.activeElement).not.toBe(host.querySelector('.oo-editor-body'));
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it('重新读取后按选项真实值恢复，不能按新版列表位置选错板块', async () => {
     fetchMock.mockResolvedValueOnce(compose()).mockResolvedValueOnce(compose(true));
     await mount(); await choice('11'); await choice('b');
@@ -358,6 +370,31 @@ describe('移动发帖选项使用论坛原始控件', () => {
 });
 
 describe('对照编辑与格式面板', () => {
+  it.each(['toolbar', 'android'] as const)('%s 返回逐层关闭格式、对照与预览，不误退出或提交', async method => {
+    fetchMock.mockResolvedValueOnce(html()).mockResolvedValueOnce(json({ html: '<p>预览</p>' }));
+    const props = await mount();
+    await enterDraft('尚未发表');
+    await click('对照');
+    await click('字色与字号');
+    await back(method);
+    expect(host.querySelector('.oo-style-panel')).toBeNull();
+    expect(host.querySelector('.oo-editor-compare')).not.toBeNull();
+    await back(method);
+    expect(host.querySelector('.oo-editor-compare')).toBeNull();
+    expect(host.querySelector('[role=dialog]')).toBeNull();
+    await click('预览');
+    await back(method);
+    expect(host.querySelector<HTMLTextAreaElement>('.oo-editor-body')?.hidden).toBe(false);
+    expect(host.querySelector<HTMLTextAreaElement>('.oo-editor-body')?.value).toBe('尚未发表');
+    expect(host.querySelector('[role=dialog]')).toBeNull();
+    await back(method);
+    expect(host.querySelector('[role=dialog]')).not.toBeNull();
+    expect(host.querySelector('.oo-editor-header')?.hasAttribute('inert')).toBe(true);
+    expect(host.querySelector('.oo-editor-scroll')?.hasAttribute('inert')).toBe(true);
+    expect(props.onBack).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls).toHaveLength(2);
+  });
+
   it('调整字色可以撤销；对照、预览共用同一结果，编辑时不自动请求', async () => {
     fetchMock.mockResolvedValueOnce(html())
       .mockResolvedValueOnce(json({ html: '<span class="o-text-red">服务端红字</span>' }))

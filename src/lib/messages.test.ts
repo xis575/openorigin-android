@@ -115,6 +115,33 @@ describe('消息中心真实页面边界', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it.each(['/account?view=cases&case_id=42#case-42', '/appeal?id=38#answer', '/notice?view=staff&id=71'])('保留站务消息的实际目的地 %s', href => {
+    const row = '<article class="o-message-item" data-message-id="98"><h2>本人站务案件有更新</h2>' +
+      '<div class="o-message-body"><a href="/msg?id=30">正文链接</a></div>' +
+      '<p class="o-message-actions"><a href="' + href + '">查看详情 →</a></p></article>';
+    const item = parseMessageInbox(row, 'notifications').items[0];
+    expect(item).toMatchObject({ caseUpdate: true, messageId: '98', href });
+  });
+
+  it('主收件箱优先具体站务详情，标题或操作栏的相对地址基于通知页解析', () => {
+    const item = (h: string, a: string) => parseMessageInbox(
+      '<article class="o-message-item"><h2><a href="' + h + '">本人站务案件有更新</a></h2>' +
+      '<div class="o-message-actions"><a href="' + a + '">查看详情 →</a></div></article>', 'notifications').items[0];
+    const list = '/account?view=cases', detail = '?view=staff&id=14#update';
+    expect(item(list, detail).href).toBe('/notice' + detail);
+    expect(item(detail, list).href).toBe('/notice' + detail);
+  });
+
+  it('不把已读编号、正文和无效链接当作案件目标，不从正文推断站务通知', () => {
+    const item = parseMessageInbox(`<article class="o-message-item" data-message-id="37">
+      <h2>通知</h2><div class="o-message-body"><h2>本人站务案件有更新</h2><a href="/appeal?id=7">查看详情</a></div>
+      <a disabled class="disabled" href="/account?view=cases">查看详情</a>
+      <a download href="/appeal?id=8">查看详情</a><a href="https://example.test/notice">查看详情</a>
+      <a href="/actions/community">查看详情</a></article>`, 'notifications').items[0];
+    expect(item.caseUpdate).toBeUndefined();
+    expect(item.href).toBe('/notice');
+  });
+
   it('拒绝外站、危险协议、伪装域名、账号嵌入及操作端点作为消息目标', () => {
     const invalidUrls = [
       'https://example.com/msg?id=1', 'javascript:alert(1)', 'http://openorigin.link/msg?id=1',

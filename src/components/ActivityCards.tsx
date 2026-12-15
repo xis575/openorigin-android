@@ -31,10 +31,11 @@ interface NotificationProps {
   unreadLabel?: string;
   staff?: boolean;
   compact?: boolean;
+  caseUpdate?: boolean;
   onOpen: (href: string) => void;
 }
 
-export function NotificationCard({ messageId, title, href, body, time, author, avatar, unread, unreadLabel, staff, compact, onOpen }: NotificationProps) {
+export function NotificationCard({ messageId, title, href, body, time, author, avatar, unread, unreadLabel, staff, compact, caseUpdate, onOpen }: NotificationProps) {
   const { t } = useUiText();
   const [failed, setFailed] = useState<string>();
   const { Icon, tone } = activityStyle(title + ' ' + (body?.slice(0, 50) || ''), staff);
@@ -57,6 +58,38 @@ export function NotificationCard({ messageId, title, href, body, time, author, a
   </>;
   const className = `oo-activity-card ${compact ? 'oo-inbox-row' : 'oo-forum-message-open'}${unread ? ' is-unread' : ''}`;
   const noticeId = unread ? messageId : undefined;
+  // Ordinary notifications can point at the whole account list rather than at
+  // a case. Never manufacture a case ID from the notification's read receipt.
+  if (caseUpdate && !staff && (!target || target.origin === FORUM_ORIGIN)) {
+    const list = target?.pathname === '/account' && !target.hash &&
+      Array.from(target.searchParams.keys()).every(key => key === 'view');
+    const inbox = target?.pathname === '/notice' && target.searchParams.get('view') !== 'staff' &&
+      Array.from(target.searchParams.keys()).every(key => ['view', 'category', 'filter', 'url'].includes(key));
+    const original = href && target && !inbox && target.pathname !== '/' ? href : undefined;
+    const staffPath = '/notice?view=staff';
+    const direct = original && !list ? original : undefined;
+    const showStaff = !direct;
+    const primary = direct || staffPath;
+    const alt = list ? original : undefined;
+    return <div className={className + ' oo-case-update'} data-notice-id={noticeId}>
+      <button type="button" className="oo-case-main" onClick={() => onOpen(primary)}>
+        <span className="oo-activity-head">
+          <span className="oo-activity-icon" data-tone="jade" aria-hidden="true"><ShieldCheck size={20} /></span>
+          <strong className="oo-activity-title">{title}</strong>
+          {unread && <span className="oo-inbox-unread"><span />{unreadLabel || t('未读')}</span>}
+        </span>
+        {body ? <span className="oo-activity-body">{body}</span> : showStaff &&
+          <span className="oo-case-summary">{t('这条提醒没有附上案件说明，可按时间查找站务通知。')}</span>}
+        <span className="oo-activity-foot">
+          {time && <time><Clock3 size={13} aria-hidden="true" />{time}</time>}
+          <span className="oo-activity-go">{t(showStaff ? '查看站务通知' : '查看详情')}<ChevronRight size={14} aria-hidden="true" /></span>
+        </span>
+      </button>
+      {alt && <button type="button" className="oo-case-secondary" onClick={() => onOpen(alt)}>
+        <ShieldCheck size={16} aria-hidden="true" />{t('处置与申诉')}<ChevronRight size={16} aria-hidden="true" />
+      </button>}
+    </div>;
+  }
   return href ? <button type="button" data-notice-id={noticeId} className={className} onClick={() => onOpen(href)}>{contents}</button>
     : <div data-notice-id={noticeId} className={className}>{contents}</div>;
 }

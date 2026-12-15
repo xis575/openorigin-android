@@ -8,7 +8,8 @@ import { openForumPage } from './lib/native';
 vi.mock('./lib/forum', async original => ({ ...await original<typeof import('./lib/forum')>(), loadHome: vi.fn(), loadPosts: vi.fn() }));
 vi.mock('konsta/react', () => {
   const frame = ({ children }: { children?: ReactNode }) => createElement('div', null, children);
-  return { App: frame, Page: frame, Navbar: frame, Searchbar: frame, Button: frame };
+  return { App: frame, Page: frame, Navbar: frame, Searchbar: frame,
+    Button: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => createElement('button', { onClick }, children) };
 });
 vi.mock('./components/CommunityHighlights', () => ({ default: () => null }));
 vi.mock('./components/FeedPostCard', () => ({ default: () => null }));
@@ -190,5 +191,35 @@ describe('搜索框、当前条件与快捷操作', () => {
     await click('.oo-applied-filters [aria-label*="作者：A"]');
     expect(loadPosts).toHaveBeenLastCalledWith(expect.objectContaining({ filters: {}, query: undefined }), expect.any(AbortSignal));
     expect(host.querySelector('.oo-feed-heading h2')?.textContent).toBe('社区动态');
+  });
+});
+
+describe('板块查找与搜索空状态', () => {
+  it('只在本地按简介筛选板块，清空与系统返回不丢失板块总览', async () => {
+    await render();
+    await click('[data-action="categories"]');
+    await click('.oo-board-heading button');
+    const before = vi.mocked(loadPosts).mock.calls.length;
+    const search = input('按板块名或简介查找');
+    await value(search, '介绍');
+    expect(host.querySelector('.oo-category-card')).toBeTruthy();
+    await value(search, '不匹配');
+    expect(host.querySelector('.oo-category-card')).toBeNull();
+    expect(host.textContent).toContain('没有匹配的板块');
+    await value(search, '');
+    expect(host.querySelector('.oo-category-card')).toBeTruthy();
+    await androidBack('#categories');
+    expect(host.querySelector('.oo-board-heading input')).toBeNull();
+    expect(loadPosts).toHaveBeenCalledTimes(before);
+  });
+
+  it('结果为空时可直接修改筛选，已填内容不丢失', async () => {
+    await render();
+    await click('[aria-label="打开完整筛选"]');
+    await value(input('作者昵称或 UID'), '某个作者');
+    await submit();
+    expect(host.textContent).toContain('调整筛选');
+    await click('.oo-empty button');
+    expect(input('作者昵称或 UID').value).toBe('某个作者');
   });
 });

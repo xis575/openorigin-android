@@ -139,17 +139,26 @@
 .oo-reader-action-panel { min-height: 0; max-height: 55vh; overflow: auto; overscroll-behavior: contain; padding: 10px 16px 13px; border-top: 1px solid var(--oo-outline); background: var(--oo-surface); }
 /* When replying, the composer replaces the toolbar at the bottom edge. */
 .oo-reader-action-panel[data-panel=reply] {
+  display: flex;
+  flex-direction: column;
   padding-bottom: calc(13px + env(safe-area-inset-bottom, 0px));
   max-height: max(55vh, calc(300px + env(safe-area-inset-bottom, 0px)));
 }
-.oo-reader-action-panel > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; min-height: 33px; }
+.oo-reader-action-panel[data-panel=reply] > form { display: flex; flex-direction: column; min-height: 0; }
+/* Keep close, attach and send within reach while the keyboard or several
+   pending images limit the space available for the draft. */
+.oo-reader-compose-fields { overflow-y: auto; overscroll-behavior: contain; min-height: 62px; }
+.oo-reader-action-panel > header { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; min-height: 33px; }
 .oo-reader-action-panel > header > strong { min-width: 0; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
-.oo-reader-action-panel > header > button { display: grid; place-items: center; flex-shrink: 0; width: 36px; height: 33px; border: none; background: transparent; color: var(--oo-secondary); }
+.oo-reader-action-panel > header > button { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 50%; border: none; background: transparent; color: var(--oo-secondary); }
 .oo-reader-action-panel textarea { display: block; resize: none; width: 100%; min-height: 88px; max-height: 24vh; padding: 11px 12px; border-radius: 6px; border: 1px solid var(--oo-outline); outline: none; background: var(--oo-surface-high); color: var(--oo-text); font-family: inherit; font-size: 15px; line-height: 1.65; }
 .oo-reader-action-panel textarea:focus { border-color: var(--oo-primary); }
-.oo-reader-quote-target { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; padding: 6px 9px; border-left: 2px solid var(--oo-primary); color: var(--oo-secondary); background: var(--oo-surface-high); font-size: 12px; }
-.oo-reader-quote-target > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.oo-reader-quote-target > button { min-height: 32px; padding: 3px; border: none; background: transparent; color: var(--oo-primary-strong); font-size: 11px; }
+.oo-reader-quote-target { display: flex; flex: 1; min-width: 0; align-items: center; gap: 7px; font-size: 14px; font-weight: 500; }
+.oo-reader-quote-target > svg { flex: none; color: var(--oo-primary-strong); }
+.oo-reader-quote-target > span { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.45; max-height: 3em; overflow: auto; }
+.oo-reader-quote-target > button { flex-shrink: 0; min-height: 44px; padding: 0 6px; border: none; border-radius: 12px; background: transparent; color: var(--oo-primary-strong); font-size: 12px; }
+.oo-reader-quote-target > button:active, .oo-reader-action-panel > header > button:active { background: var(--oo-primary-soft); }
+.oo-reader-compose-actions { flex-shrink: 0; flex-wrap: wrap; }
 .oo-reader-compose-actions, .oo-reader-rating-actions { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .oo-reader-compose-actions > button:first-child, .oo-reader-rating-actions > button:first-child { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0; border: none; background: transparent; color: var(--oo-secondary); font-size: 12px; }
 .oo-reader-compose-actions > span, .oo-reader-rating-actions > span { flex: 1; text-align: right; color: var(--oo-secondary); font-size: 11px; }
@@ -157,7 +166,7 @@
 .oo-reader-rating > p { margin: 0; text-align: center; color: var(--oo-secondary); font-size: 12px; }
 .oo-reader-stars { display: flex; justify-content: center; gap: 5px; margin: 12px 0 7px; }
 .oo-reader-stars > button { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: none; background: transparent; color: var(--oo-primary-strong); }
-.oo-reader-reply-images{max-height:180px;overflow:auto;display:grid;gap:8px;padding:8px 0}.oo-reader-reply-images article{display:flex;gap:10px;align-items:center}.oo-reader-reply-images img{width:54px;height:54px;object-fit:cover;border-radius:8px}.oo-reader-reply-images article>div{display:flex;flex-direction:column;gap:4px;min-width:0}.oo-reader-reply-images span{font-size:12px}.oo-reader-reply-images small{font-size:11px;color:var(--oo-secondary);overflow-wrap:anywhere}.oo-reader-reply-images button{border:0;background:none;color:var(--oo-primary-strong);padding:4px 10px 4px 0;font-size:12px}.oo-reader-leave-shade{position:absolute;inset:0;z-index:100;background:#0005;display:grid;place-items:center;padding:24px}.oo-reader-leave-shade>section{background:var(--oo-surface);color:var(--oo-text);padding:24px;border-radius:20px;max-width:360px}.oo-reader-leave-shade h2{font-size:18px;margin:0 0 12px}.oo-reader-leave-shade p{font-size:14px;line-height:1.7;color:var(--oo-secondary)}.oo-reader-leave-shade button{margin-top:10px}
+.oo-reader-reply-images{display:grid;gap:8px;padding:8px 0}.oo-reader-reply-images article{display:flex;gap:10px;align-items:center}.oo-reader-reply-images img{width:54px;height:54px;object-fit:cover;border-radius:8px}.oo-reader-reply-images article>div{display:flex;flex-direction:column;gap:4px;min-width:0}.oo-reader-reply-images span{font-size:12px}.oo-reader-reply-images small{font-size:11px;color:var(--oo-secondary);overflow-wrap:anywhere}.oo-reader-reply-images button{min-height:40px;border:0;background:none;color:var(--oo-primary-strong);padding:4px 10px 4px 0;font-size:12px}.oo-reader-leave-shade{position:absolute;inset:0;z-index:100;background:#0005;display:grid;place-items:center;padding:24px}.oo-reader-leave-shade>section{max-height:100%;overflow:auto;background:var(--oo-surface);color:var(--oo-text);padding:24px;border-radius:20px;max-width:360px}.oo-reader-leave-shade h2{font-size:18px;margin:0 0 12px}.oo-reader-leave-shade p{font-size:14px;line-height:1.7;color:var(--oo-secondary)}.oo-reader-leave-shade button{margin-top:10px}
 
 @media (prefers-reduced-motion: no-preference) {
   .oo-reader-action-panel { animation: oo-composer-enter .24s cubic-bezier(.2,0,0,1); }

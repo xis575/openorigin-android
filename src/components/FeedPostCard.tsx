@@ -1,6 +1,6 @@
 import { memo, useEffect, useState } from 'react';
 import { useUiText } from '../lib/ui-language';
-import { ChevronRight, LockKeyhole, MessageCircle, Share2, UserRound } from 'lucide-react';
+import { ChevronRight, Coins, Eye, Heart, LockKeyhole, MessageCircle, Share2, UserRound } from 'lucide-react';
 import type { Post } from '../lib/forum';
 import { ReadBadge, useTopicRead } from '../lib/visited';
 
@@ -34,9 +34,9 @@ function FeedPostCard({ post, sectionName = post.section, onOpen, onShare }: Fee
     {post.tags.length > 0 && <div className="oo-cool-post-tags">{post.tags.slice(0, 4).map((tag) => { const link = post.tagLinks?.find((item) => item.name === tag); return link ? <button type="button" key={tag} onClick={() => onOpen(link.href)}>#{tag}</button> : <span key={tag}>#{tag}</span>; })}</div>}{post.locked && <div className="oo-cool-post-lock"><LockKeyhole size={12} />{post.locked}</div>}
     <footer className="oo-cool-post-footer">
       {(post.receivedCoins || post.views || post.likes) && <div className="oo-feed-metrics">
-        {post.receivedCoins && <span>{t('获投O币')} <bdi>{post.receivedCoins}</bdi></span>}
-        {post.views && <span>{t('浏览')} <bdi>{post.views}</bdi></span>}
-        {post.likes && <span>{t('点赞')} <bdi>{post.likes}</bdi></span>}
+        {post.receivedCoins && <span title={t('获投O币')}><Coins size={15} aria-hidden="true" /><span className="sr-only">{t('获投O币')}</span><bdi>{post.receivedCoins}</bdi></span>}
+        {post.views && <span title={t('浏览')}><Eye size={15} aria-hidden="true" /><span className="sr-only">{t('浏览')}</span><bdi>{post.views}</bdi></span>}
+        {post.likes && <span title={t('点赞')}><Heart size={15} aria-hidden="true" /><span className="sr-only">{t('点赞')}</span><bdi>{post.likes}</bdi></span>}
       </div>}
       <div className="oo-feed-actions">
         <button type="button" onClick={event => onOpen(post.href.split('#')[0] + '#post-comments', event.currentTarget.closest('article'))}>

@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, Clock3, Coins, Eye, Heart, MessageCircle, UserRound } from 'lucide-react';
+import { ArrowRight, Clock3, Coins, Eye, Heart, MessageCircle, Share2, UserRound } from 'lucide-react';
 import type { AppTopicCard } from '../lib/app-page';
 import { useUiText } from '../lib/ui-language';
-import { FORUM_ORIGIN } from '../lib/native';
+import { FORUM_ORIGIN, shareForumPage } from '../lib/native';
 import { ReadBadge, useTopicRead } from '../lib/visited';
 
 export function ForumAvatar({ src, name }: { src?: string; name: string }) {
@@ -23,6 +23,7 @@ export function ForumTopicMetrics({ metrics }: { metrics: Array<AppTopicCard['me
 
 export default function ForumTopicCard({ topic, onNavigate, children }: { topic: AppTopicCard; onNavigate: (path: string) => void; children?: ReactNode }) {
   const { t } = useUiText();
+  const [failedCover, setFailedCover] = useState<string>();
   const visited = useTopicRead(new URL(topic.href, FORUM_ORIGIN).searchParams.get('id'));
   return <article className={`oo-cool-post oo-forum-topic${visited ? ' is-visited' : ''}`}>
     {(topic.author || topic.time) && <header className="oo-cool-post-header"><ForumAvatar src={topic.avatar} name={topic.author || ''} /><div className="oo-cool-post-author">
@@ -31,13 +32,17 @@ export default function ForumTopicCard({ topic, onNavigate, children }: { topic:
     </div></header>}
     {topic.badges.length > 0 && <div className="oo-forum-topic-badges">{topic.badges.map((badge, index) => <span key={index} title={badge.detail}>{badge.label}</span>)}</div>}
     <button type="button" className="oo-cool-post-content" aria-label={`${t('阅读：')}${topic.title}${visited ? ' · ' + t('已读') : ''}`} onClick={() => onNavigate(topic.href)}><h2>{topic.title}</h2>
-      {topic.cover && <div className="oo-cool-post-media"><img src={topic.cover} alt={t("帖子图片")} loading="lazy" referrerPolicy="no-referrer" /></div>}
+      {topic.cover && topic.cover !== failedCover && <div className="oo-cool-post-media"><img src={topic.cover} onError={() => setFailedCover(topic.cover)} alt={t("帖子图片")} loading="lazy" referrerPolicy="no-referrer" /></div>}
       {topic.summary && <p className="oo-cool-post-summary">{topic.summary}</p>}
       <span className="oo-forum-topic-open">{t("阅读帖子")}<ArrowRight size={15} />{visited && <ReadBadge />}</span>
     </button>
     {topic.tags.length > 0 && <div className="oo-forum-topic-tags" aria-label={t("帖子标签")}>{topic.tags.map((tag, index) => tag.href ? <button type="button" key={index} onClick={() => onNavigate(tag.href!)}>{tag.label}</button> : <span key={index}>{tag.label}</span>)}</div>}
     <ForumTopicMetrics metrics={topic.metrics} />
     {topic.latestReply && <p className="oo-forum-topic-latest" title={topic.latestReply.detail}><Clock3 size={14} aria-hidden="true" />{topic.latestReply.detail || topic.latestReply.text}{topic.latestReply.detail && !topic.latestReply.detail.includes(topic.latestReply.text) && <span> · {topic.latestReply.text}</span>}</p>}
+    <div className="oo-feed-actions oo-topic-shortcuts">
+      <button type="button" onClick={() => onNavigate(topic.href.split('#')[0] + '#post-comments')}><MessageCircle size={17} />{t('查看评论')}</button>
+      <button type="button" onClick={() => shareForumPage(topic.title, topic.href)} aria-label={t('分享帖子')}><Share2 size={17} />{t('分享')}</button>
+    </div>
     {children}
   </article>;
 }

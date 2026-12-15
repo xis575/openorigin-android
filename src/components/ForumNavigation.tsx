@@ -134,7 +134,9 @@ export default function ForumNavigation({ active, onNavigate, onCreate, hidden =
   }
 
   function pointerDown(event: ReactPointerEvent<HTMLElement>) {
-    if (hidden || event.button !== 0) return;
+    // A drag can end without a click. Never consume the next independent tap.
+    suppressClick.current = false;
+    if (hidden || event.button !== 0 || event.isPrimary === false || physics.current.pointer) return;
     const button = (event.target as Element).closest<HTMLButtonElement>('[data-destination]');
     if (!button) return;
     const index = destinations.findIndex((item) => item.id === button.dataset.destination);
@@ -173,5 +175,5 @@ export default function ForumNavigation({ active, onNavigate, onCreate, hidden =
     return <button type="button" key={id} data-destination={id} className={active === id ? 'is-active' : ''} aria-current={active === id ? 'page' : undefined} onClick={() => onNavigate(id)}><OriginIcon name={icon} size={22} /><span>{t(label)}</span></button>;
   }
 
-  return <nav ref={navRef} className={`oo-forum-nav${hidden ? ' is-hidden' : ''}`} inert={hidden} aria-hidden={hidden || undefined} aria-label={t('主导航')} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={(event) => pointerEnd(event)} onPointerCancel={(event) => pointerEnd(event, true)} onClickCapture={(event) => { if (suppressClick.current) { suppressClick.current = false; event.preventDefault(); event.stopPropagation(); } }}><span className="oo-forum-indicator" ref={indicatorRef} aria-hidden="true" />{destination(0)}{destination(1)}<button type="button" className="oo-forum-create" aria-label={t('发布新帖子')} onClick={onCreate}><OriginIcon name="compose" size={23} /></button>{destination(2)}{destination(3)}</nav>;
+  return <nav ref={navRef} className={`oo-forum-nav${hidden ? ' is-hidden' : ''}`} inert={hidden} aria-hidden={hidden || undefined} aria-label={t('主导航')} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={(event) => pointerEnd(event)} onPointerCancel={(event) => pointerEnd(event, true)} onClickCapture={(event) => { if (suppressClick.current && event.detail !== 0) { suppressClick.current = false; event.preventDefault(); event.stopPropagation(); } }}><span className="oo-forum-indicator" ref={indicatorRef} aria-hidden="true" />{destination(0)}{destination(1)}<button type="button" className="oo-forum-create" aria-label={t('发布新帖子')} onClick={onCreate}><OriginIcon name="compose" size={23} /></button>{destination(2)}{destination(3)}</nav>;
 }

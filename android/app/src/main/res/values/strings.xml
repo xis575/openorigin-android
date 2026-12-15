@@ -1,4 +1,30 @@
 <resources>
     <string name="app_name">openorigin</string>
     <string name="video_zoom_reset">%1$d%% · 还原</string>
+    <string name="recovery_startup">首页未能正常打开</string>
+    <string name="recovery_renderer">页面意外中断</string>
+    <string name="recovery_detail">请重新打开首页。未保存的内容可能已丢失，应用不会自动提交。若刚才已点发送，请先核对结果。\n\n如问题反复出现，请尝试更新 Android 系统 WebView 组件。</string>
+    <string name="recovery_home">重新打开首页</string>
+    <string name="recovery_return">返回上一个应用</string>
+    <string name="recovery_secondary">页面意外中断，已返回社区。请先核对上次操作结果。</string>
+    <string name="webview_require_title">更新 WebView，体验新版社区</string>
+    <string name="webview_require_description">当前系统 WebView：%1$s\n\n新版社区需要 WebView 111 或更高版本。请更新系统组件后重新检查，或重新启动 App。</string>
+    <string name="webview_update">更新 Android System WebView</string>
+    <string name="webview_recheck">重新检查</string>
+    <string name="webview_unknown">未知</string>
+    <string name="webview_recheck_hint">系统 WebView 仍需更新，更新后请重新检查或重启 App。</string>
+    <string name="forum_unavailable">暂时连接不上论坛</string>
+    <string name="forum_reconnect">重新连接</string>
+    <string name="github_login">GitHub 登录</string>
+    <string name="github_authorization">github.com · 登录授权</string>
+    <string name="page_confirm">确定</string>
+    <string name="page_cancel">取消</string>
+    <string name="page_before_unload">离开当前页面？尚未提交的内容可能不会保存。</string>
+    <string name="detail_share">分享</string>
+    <string name="detail_share_label">分享此页面</string>
+    <string name="detail_back_label">返回</string>
+    <string name="detail_close_label">关闭页面</string>
+    <string name="update_alert_channel">版本更新</string>
+    <string name="update_alert_title">OpenOrigin %1$s 已发布</string>
+    <string name="update_alert_body">轻触查看更新内容，再决定是否下载安装。</string>
 </resources>

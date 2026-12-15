@@ -378,3 +378,72 @@ it('足迹整卡打开帖子；移除先针对标题确认，系统返回只取�
   expect(props.onBack).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
 });
+
+describe('意见箱逐条回复', () => {
+  const thread = (id = '12'): AppPageDiscussion => {
+    const composerKey = 'feedback-reply-7';
+    return {
+      composerKey,
+      nodes: [
+        { key: id, kind: 'group', feedbackReply: { id, author: '小白', op: true }, children: [
+          { kind: 'text', key: 'author', runs: [{ text: '小白' }] },
+          { kind: 'text', key: 'body', runs: [{ text: '讨论正文' }] },
+        ] },
+        { kind: 'form', key: 'editor', formKey: composerKey },
+      ],
+      forms: [{ key: composerKey, title: '参与讨论', fields: [
+        { name: 'reply_to_id', type: 'select', label: '回复对象', required: false, disabled: false, readOnly: false, initial: '',
+          options: [{ value: '', label: '回复建议', disabled: false }, { value: id, label: '回复 小白', disabled: false }] },
+        { name: 'content', type: 'textarea', label: '回复建议', required: true, disabled: false, readOnly: false, initial: '', maxLength: 300 },
+      ], buttons: [{ key: 'reply-submit', label: '发送回复', disabled: false }] }],
+    };
+  };
+  const composer = () => host.querySelector<HTMLTextAreaElement>('.oo-box-compose textarea')!;
+  async function write() {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(composer(), '保留文字');
+      composer().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+  beforeEach(async () => {
+    const data = page();
+    data.nodes.push({ kind: 'discussion', label: '讨论 1', key: 'thread', discussionKey: 'discussion-7' });
+    mocks.load.mockResolvedValue(data);
+    mocks.discussion.mockResolvedValue(thread());
+    await render(accountA); await click('讨论 1');
+  });
+
+  it('逐条选择回复对象，收起再打开保留目标和输入，提交只发当前 ID', async () => {
+    expect(host.querySelector('.oo-box-compose select')).toBeNull();
+    await click('回复 小白'); expect(document.activeElement).toBe(composer());
+    await write(); expect(host.textContent).toContain('4 / 300');
+    await click('收起讨论'); expect(composer()).toBeNull();
+    expect(host.textContent).toContain('草稿');
+    await click('讨论 1'); expect(mocks.discussion).toHaveBeenCalledOnce();
+    expect(composer().value).toBe('保留文字');
+    await click('发送回复');
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    expect(mocks.submit.mock.calls[0].slice(1, 4)).toEqual(['feedback-reply-7', { content: '保留文字', reply_to_id: '12' }, 'reply-submit']);
+    await click('关闭操作提示'); expect(host.querySelector('.oo-forum-notice')).toBeNull();
+  });
+
+  it('刷新后若目标已消失，禁止静默改发给别人，仍可保留正文取消引用', async () => {
+    await click('回复 小白'); await write();
+    mocks.discussion.mockResolvedValue(thread('13'));
+    await click('刷新讨论');
+    expect(host.textContent).toContain('回复对象已不可用');
+    await click('发送回复'); expect(mocks.submit).not.toHaveBeenCalled();
+    await click('取消回复对象'); expect(composer().value).toBe('保留文字');
+    await click('发送回复');
+    expect(mocks.submit.mock.calls[0][2]).toEqual({ content: '保留文字', reply_to_id: '' });
+  });
+
+  it('访客只能阅读讨论，未提供回复表单时不显示回复控件', async () => {
+    const data = thread();
+    mocks.discussion.mockResolvedValue({ nodes: data.nodes.slice(0, 1), forms: [] });
+    await click('刷新讨论');
+    expect(host.textContent).toContain('讨论正文');
+    expect(composer()).toBeNull();
+    expect(host.querySelector('.oo-box-actions button')).toBeNull();
+  });
+});

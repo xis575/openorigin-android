@@ -1,6 +1,6 @@
 import { setupHeader, securityItem, type AccountIdentity, type SecurityItem } from './setup-ui';
 import { noticeSubmitLabel, parseExtraPageControl, type ExtraPageControl } from './extra-page-controls';
-import { inboxReadToken, parseInboxRowState, type MessageInbox } from './messages';
+import { inboxReadToken, noticeRowTarget, parseInboxRowState, type MessageInbox } from './messages';
 import { parseFootprints, type FootprintNode } from './footprints';
 import { parseWardrobe, type WardrobeData } from './wardrobe';
 import { calendarCells, checkinSummary, growthProgress, growthValue, type CheckinSummary, type CalendarCell } from './checkin';
@@ -34,7 +34,7 @@ export type AppPageNode =
   | { key: string; kind: 'text' | 'heading'; runs: AppRun[]; level?: number; anchor?: string }
   | { key: string; kind: 'image'; src: string; alt: string; small?: boolean }
   | { key: string; kind: 'link'; label: string; href: string; external?: boolean; download?: boolean; filename?: string }
-  | { key: string; kind: 'group' | 'list' | 'details'; label?: string; children: AppPageNode[]; anchor?: string; message?: { messageId?: string; unread: boolean; time?: string; unreadLabel?: string; href?: string; detail?: boolean } }
+  | { key: string; kind: 'group' | 'list' | 'details'; feedbackReply?: { id: string; author: string; role?: string; op: boolean }; label?: string; children: AppPageNode[]; anchor?: string; message?: { messageId?: string; caseUpdate?: boolean; unread: boolean; time?: string; unreadLabel?: string; href?: string; detail?: boolean } }
   | { key: string; kind: 'growth-timeline'; entries: GrowthEntry[] }
   | { key: string; kind: 'tabs'; label?: string; tabs: Array<{ label: string; selected?: boolean; disabled?: boolean; children: AppPageNode[] }> }
   | { key: string; kind: 'rank-entry'; position: string; name: string; href: string; avatar?: string; badges: string[]; score: string; children: AppPageNode[] }
@@ -64,9 +64,9 @@ export interface AppPageField {
   options?: Array<{ value: string; label: string; disabled: boolean }>; multiple?: boolean; accept?: string;
 }
 export interface AppPageForm { key: string; title: string; fields: AppPageField[]; buttons: Array<{ key: string; label: string; disabled: boolean; reason?: string; confirmation?: string }>; captcha?: { src: string; label: string }; reason?: string }
-export interface AppPageData { status: 'ready' | 'login_required' | 'unsupported'; sourcePath: string; title: string; nodes: AppPageNode[]; forms: AppPageForm[]; issues: string[] }
+export interface AppPageData { emptyCases?: boolean; status: 'ready' | 'login_required' | 'unsupported'; sourcePath: string; title: string; nodes: AppPageNode[]; forms: AppPageForm[]; issues: string[] }
 export type AppPageValues = Record<string, string | boolean | string[] | File[]>;
-export interface AppPageDiscussion { nodes: AppPageNode[]; forms: AppPageForm[] }
+export interface AppPageDiscussion { nodes: AppPageNode[]; forms: AppPageForm[]; composerKey?: string }
 export type AppPageSubmitResult = { kind: 'navigate'; location: string } | { kind: 'authorize'; location: string } | { kind: 'confirmed'; message: string; location?: string; details?: string[] } | { kind: 'page'; page: AppPageData; message: string; error: boolean; confirmed: boolean };
 export class AppPageError extends Error {
   readonly code: 'unsupported' | 'invalid_input' | 'login_required' | 'busy' | 'uncertain' | 'network' | 'expired' | 'rate_limited';
@@ -567,6 +567,17 @@ export function parseAppPage(html: string, path: string): AppPageData {
     return { key: key(), kind: 'form', formKey: model.key };
   }
   const isAccount = pageUrl.pathname === '/account';
+  if (isAccount && !main.querySelector('.o-case-card')) {
+    // Account sections share their empty-state markup. Only classify the case list itself.
+    const visible = (node: Element) => !node.closest('[hidden],[aria-hidden="true"],template,dialog:not([open]),nav,.o-content,form,blockquote');
+    const headings = Array.from(main.querySelectorAll('h1,h2,h3')).filter(visible);
+    const cases = /^(cases?|appeals?)$/.test(pageUrl.searchParams.get('view') || '') ||
+      headings.some(heading => /^(处置|处罚)与申诉$/.test(text(heading)));
+    const empty = Array.from(main.querySelectorAll('.o-account-empty,h2,h3,h4,p,strong')).some(node =>
+      visible(node) && (cases && node.matches('.o-account-empty') ||
+        /^(?:目前|当前)?(?:没有|暂无|无)(?:任何)?(?:处置|处罚)(?:或|和|与)申诉记录[。！!]?/.test(text(node).replace(/\s+/g, ''))));
+    if (empty) page.emptyCases = true;
+  }
   const isEvent = pageUrl.pathname === '/events';
   // Only known, non-action fragments are consumed. Sibling links and forms still go through walk().
   function competitionLink(element: Element | null, route: string) {
@@ -598,7 +609,7 @@ export function parseAppPage(html: string, path: string): AppPageData {
   const noticeInbox: MessageInbox | undefined = noticeKind && (!requestedView || requestedView === noticeKind)
     ? { kind: noticeKind, status: 'ready', sourcePath, items: [], readToken: inboxReadToken(doc, noticeKind) } : undefined;
   const readForms = new WeakMap<Element, string>();
-  const noticeActions = new WeakSet<AppPageNode>();
+  const noticeActions = new WeakMap<AppPageNode, Element>();
   const noticePager = (label: string): AppPageNode => ({
     key: key(), kind: 'navigation', variant: 'pagination', label: '分页', items: [{ label, current: true }], children: [],
   });
@@ -973,7 +984,7 @@ export function parseAppPage(html: string, path: string): AppPageData {
     if (isNotice && !anchor && node.matches('p') && node.closest('.o-message-item') && !node.closest('.o-message-body,.o-content') &&
         !containsControls(node) && !node.querySelector('img,[id]') && node.querySelectorAll('a').length === 1) {
       const link = node.querySelector('a[href]');
-      if (link && text(link) === text(node) && /^查看(?:通知|帖子|主题|回复)\s*[→›»]?$/.test(text(link))) return walk(link, reveal);
+      if (link && text(link) === text(node) && /^查看(?:通知|帖子|主题|回复|详情)\s*[→›»]?$/.test(text(link))) return walk(link, reveal);
     }
     if (node.tagName === 'A') {
       const link = href(node.getAttribute('href'), sourcePath), label = text(node) || node.getAttribute('aria-label') || node.getAttribute('title');
@@ -985,10 +996,7 @@ export function parseAppPage(html: string, path: string): AppPageData {
       }
       const url = new URL(link.href, FORUM_ORIGIN);
       const item: AppPageNode = { key: key(), kind: 'link', label, ...link, download: node.hasAttribute('download') || node.hasAttribute('data-download-ready') || (url.pathname === '/attachment' && url.searchParams.get('dl') === '1'), filename: node.getAttribute('download') || undefined };
-      if (isNotice && !link.external && !item.download &&
-          (url.pathname === '/notice' && /^查看通知\s*[→›»]?$/.test(label) ||
-           url.pathname === '/msg' && node.closest('.o-message-actions') && /^查看(?:帖子|主题|回复)\s*[→›»]?$/.test(label)) &&
-          !node.closest('form,.o-message-body,.o-content,[aria-disabled="true"],.disabled,.is-disabled')) noticeActions.add(item);
+      if (isNotice && !link.external && !item.download) noticeActions.set(item, node);
       return [item];
     }
     if (node.tagName === 'IMG') {
@@ -1039,24 +1047,33 @@ export function parseAppPage(html: string, path: string): AppPageData {
       const time = text(node.querySelector('time')) || undefined;
       let messageHref: string | undefined;
       const heading = children[0];
-      const actions = children.filter(item => noticeActions.has(item));
-      const action = actions[0];
+      const target = noticeRowTarget(node, sourcePath);
+      const caseUpdate = target.caseUpdate;
+      const action = target.action && children.find(item => noticeActions.get(item) === target.action);
       if (!detail && heading.kind === 'heading' && heading.runs.length === 1 && !heading.anchor &&
-          actions.length === 1 && action.kind === 'link') {
+          action?.kind === 'link' && !action.download) {
         const title = heading.runs[0];
         if (title.text.trim() && (!title.href || targetKey(title.href) === targetKey(action.href))) {
           messageHref = action.href;
           children.splice(children.indexOf(action), 1);
+        } else if (caseUpdate && title.href && !title.external && title.text.trim() && target.href === action.href) {
+          // The title opened a generic case list but the explicit action names a detail.
+          // Keep both real URLs: promote the detail and retain the original title link.
+          messageHref = action.href;
+          action.href = title.href;
+          action.label = new URL(title.href, FORUM_ORIGIN).pathname === '/account' ? '处置与申诉' : title.text;
+          title.href = messageHref;
         }
       }
+      if (caseUpdate && !detail && !messageHref && !target.action) messageHref = target.href;
       if (row.messageId && noticeInbox) {
         noticeInbox.items.push({
           ...row, id: noticeInbox.kind + ':' + row.messageId, time,
-          title: text(node.querySelector('h2')) || page.title, body: text(node.querySelector('.o-message-body')),
-          href: messageHref || (heading.kind === 'heading' && heading.runs[0]?.href) || sourcePath,
+          title: target.title || page.title, caseUpdate, body: text(node.querySelector('.o-message-body')),
+          href: messageHref || (caseUpdate && target.href) || (heading.kind === 'heading' && heading.runs[0]?.href) || sourcePath,
         });
       }
-      return [{ key: key(), kind: 'group', children, anchor, message: { ...row, time, href: messageHref, detail } }];
+      return [{ key: key(), kind: 'group', children, anchor, message: { ...row, caseUpdate, time, href: messageHref, detail } }];
     }
     if (node.matches('ul,ol')) return [{ key: key(), kind: 'list', children, anchor }];
     if (node.matches('li,article,section,.panel,.w-card,.o-ranks-card,.o-event-hero,.o-pf-hero')) return [{ key: key(), kind: 'group', children, anchor }];
@@ -1281,29 +1298,40 @@ export async function loadAppPageDiscussion(page: AppPageData, discussionKey: st
     const result = object(await response.json() as unknown);
     if (!Array.isArray(result?.replies)) throw new AppPageError('讨论数据格式尚未识别，请刷新后重试。');
     const nodes: AppPageNode[] = [], forms: AppPageForm[] = [];
+    const replyIds = new Set<string>();
+    const targetOptions = [{ value: '', label: '回复这条建议', disabled: false }];
     for (const raw of result.replies) {
       const reply = object(raw); if (!reply || typeof reply.content !== 'string' || typeof reply.author_name !== 'string') throw new AppPageError('讨论内容未能完整读取，请重试。');
+      const id = String(reply.id);
+      // Never attach a reply shortcut to an ambiguous or rounded target.
+      if (!positiveId(id) || (typeof reply.id !== 'string' && !Number.isSafeInteger(reply.id)) || replyIds.has(id)) throw new AppPageError('讨论对象已变化，请刷新讨论后重试。');
+      replyIds.add(id);
+      targetOptions.push({ value: id, label: '回复 ' + reply.author_name, disabled: false });
       const author = typeof reply.author_url === 'string' ? href(reply.author_url, page.sourcePath) : undefined;
-      const children: AppPageNode[] = [{ key: `reply-author-${String(reply.id)}`, kind: 'text', runs: [{ text: reply.author_name, ...(author || {}), strong: true }, { text: typeof reply.created_label === 'string' ? ` · ${reply.created_label}` : '' }] }, { key: `reply-body-${String(reply.id)}`, kind: 'text', runs: [{ text: reply.content }] }];
+      const children: AppPageNode[] = [{ key: `reply-author-${id}`, kind: 'text', runs: [{ text: reply.author_name, ...(author || {}), strong: true }, { text: typeof reply.created_label === 'string' ? ` · ${reply.created_label}` : '' }] }, { key: `reply-body-${id}`, kind: 'text', runs: [{ text: reply.content }] }];
       if (typeof reply.reply_to_name === 'string' && reply.reply_to_name.trim()) {
-        children.splice(1, 0, { key: 'reply-target-' + String(reply.id), kind: 'text', runs: [{ text: '回复 @' + reply.reply_to_name.trim(), strong: true }] });
+        children.splice(1, 0, { key: 'reply-target-' + id, kind: 'text', runs: [{ text: '回复 @' + reply.reply_to_name.trim(), strong: true }] });
       }
-      if (reply.can_delete === true && positiveId(String(reply.id))) {
-        const key = `feedback-reply-delete-${String(reply.id)}`, buttonKey = `${key}-submit-0`, confirmation = '删除这条讨论回复？删除后无法恢复。';
-        secret.forms.set(key, { protocol: 'feedback-reply-delete', endpoint: '/actions/community', entries: [{ name: 'action', value: 'feedback_reply_delete' }, { name: 'id', value: String(reply.id) }], fields: [], buttons: { [buttonKey]: { confirmation } }, csrfOverride: true, checkedValues: {} });
-        forms.push({ key, title: '删除讨论回复', fields: [], buttons: [{ key: buttonKey, label: '删除回复', disabled: false, confirmation }] }); children.push({ key: `reply-delete-${String(reply.id)}`, kind: 'form', formKey: key });
+      if (reply.can_delete === true) {
+        const key = `feedback-reply-delete-${id}`, buttonKey = `${key}-submit-0`, confirmation = '删除这条讨论回复？删除后无法恢复。';
+        secret.forms.set(key, { protocol: 'feedback-reply-delete', endpoint: '/actions/community', entries: [{ name: 'action', value: 'feedback_reply_delete' }, { name: 'id', value: id }], fields: [], buttons: { [buttonKey]: { confirmation } }, csrfOverride: true, checkedValues: {} });
+        forms.push({ key, title: '删除讨论回复', fields: [], buttons: [{ key: buttonKey, label: '删除回复', disabled: false, confirmation }] }); children.push({ key: `reply-delete-${id}`, kind: 'form', formKey: key });
       }
-      nodes.push({ key: `reply-${String(reply.id)}`, kind: 'group', children });
+      nodes.push({ key: 'reply-' + id, kind: 'group', children, feedbackReply: {
+        id, author: reply.author_name, op: reply.is_op === true,
+        role: reply.role_key && typeof reply.role_label === 'string' ? reply.role_label.trim() : undefined,
+      } });
     }
     if (!nodes.length) nodes.push({ key: 'discussion-empty', kind: 'text', runs: [{ text: '还没有讨论。' }] });
     if (discussion.loggedIn && csrfValid(secret.csrf)) {
       const key = `feedback-reply-${discussion.itemId}`, buttonKey = `${key}-submit-0`;
       const field: AppPageField = { name: 'content', label: '回复建议', type: 'textarea', initial: '', required: true, disabled: false, readOnly: false, maxLength: 300 };
-      const targetOptions = [{ value: '', label: '回复这条建议', disabled: false }, ...result.replies.flatMap((raw) => { const reply = object(raw); return reply && positiveId(String(reply.id)) && typeof reply.author_name === 'string' ? [{ value: String(reply.id), label: `回复 ${reply.author_name}`, disabled: false }] : []; })];
       const target: AppPageField = { name: 'reply_to_id', label: '回复对象', type: 'select', initial: '', options: targetOptions, required: false, disabled: false, readOnly: false };
       secret.forms.set(key, { protocol: 'feedback-reply', endpoint: '/actions/community', entries: [{ name: 'action', value: 'feedback_reply_create' }, { name: 'item_id', value: discussion.itemId }], fields: [target, field], buttons: { [buttonKey]: {} }, csrfOverride: true, checkedValues: {} });
       forms.push({ key, title: '参与讨论', fields: [target, field], buttons: [{ key: buttonKey, label: '发送回复', disabled: false }] }); nodes.push({ key: `reply-compose-${key}`, kind: 'form', formKey: key });
-    } else nodes.push({ key: 'discussion-login', kind: 'link', label: '登录后参与讨论', href: '/login' });
+      return { nodes, forms, composerKey: key };
+    }
+    nodes.push({ key: 'discussion-login', kind: 'link', label: '登录后参与讨论', href: '/login' });
     return { nodes, forms };
   });
 }

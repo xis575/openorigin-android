@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { App as KonstaApp, Button, Navbar, Page } from 'konsta/react';
-import { ArrowLeft, Bell, ChevronRight, Home, Layers3, Search, UserRound, WifiOff, AlertCircle } from 'lucide-react';
+import { ArrowLeft, Bell, ChevronRight, Home, Layers3, Search, UserRound, WifiOff, AlertCircle, X } from 'lucide-react';
 import { forumRoutes, loadHome, loadPosts, postsPath, type HomeData, type Post, type PostPage, type FeedControls, type ForumSearch } from './lib/forum';
 import { FORUM_ORIGIN, openForumPage, openAppPage, shareForumPage, syncNativeTheme, showContentLink, downloadForumFile } from './lib/native';
 import { resolveAppDestination } from './lib/app-navigation';
 import AuthPanel from './components/AuthPanel';
+import ScreenRecovery from './components/ScreenRecovery';
 import MessageCenter from './components/MessageCenter';
 import { NoticeReadProvider } from './components/NoticeRead';
 import CommunityHeader from './components/CommunityHeader';
@@ -154,6 +155,7 @@ export default function App() {
   const [firstPagePath, setFirstPagePath] = useState<string | undefined>(history.state?.ooFirstPage);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [messageKind, setMessageKind] = useState<MessageKind>(['notifications', 'letters', 'staff'].includes(history.state?.ooMessageKind) ? history.state.ooMessageKind : 'notifications');
+  const [boardLookup, setBoardLookup] = useState<string | null>(null);
   const [navHidden, setNavHidden] = useState(false);
   const lastScroll = useRef(0);
   const tabScroll = useRef(new Map<string, number>());
@@ -187,7 +189,10 @@ export default function App() {
   const backPending = useRef(false);
   const [appearance, setAppearance] = useState<Appearance>(initialAppearance);
   const [treasureFilters, setTreasureFilters] = useState<TreasureFilters>({ query: '', extension: '' });
-  const [online, setOnline] = useState(navigator.onLine);
+  const [online, setOnline] = useState(navigator.onLine !== false);
+  const connected = useRef(online);
+  const deferredFeed = useRef(false);
+  const homeController = useRef<AbortController | null>(null);
   const [foreground, setForeground] = useState(() => !document.hidden && (window as Window & { __openoriginNativeActive?: boolean }).__openoriginNativeActive !== false);
   const [messageRefresh, setMessageRefresh] = useState(0);
   const [messagePending, setMessagePending] = useState(false);
@@ -214,6 +219,9 @@ export default function App() {
   const searchRef = useRef<HTMLFormElement>(null);
 
   const sections = home?.sections ?? [];
+  const boardTerm = boardLookup?.normalize('NFKC').trim().toLowerCase();
+  const visibleSections = boardTerm ? sections.filter(item =>
+    [item.name, item.description].some(text => text?.normalize('NFKC').toLowerCase().includes(boardTerm))) : sections;
   const section = sections.find((item) => item.id === selectedSection);
   const sectionNames = useMemo(() => new Map(home?.sections.map(item => [item.id, item.name])), [home?.sections]);
   const user = home?.user;
@@ -229,6 +237,10 @@ export default function App() {
   const isSearching = Boolean(query || firstPagePath?.startsWith('/search?') || Object.values(searchFilters).some(Boolean)
     || (tab === 'home' && selectedSection !== undefined && !firstPagePath));
   const overlayOpen = authOpen || Boolean(readerPath || registrationPath || threadPath || pagePath || editorPath || localScreen || contentLink) || filtersOpen;
+  const [notificationCheck, setNotificationCheck] = useState(0);
+  useEffect(() => {
+    if (localScreen !== 'about') setNotificationCheck(0);
+  }, [localScreen]);
   const automatic = useAutoUpdate(foreground && online && localScreen !== 'about');
   const canPage = showingFeed && foreground && online && !overlayOpen && !postsLoading;
   const screenState = () => ({ ooPageLayer: pageLayer, ooParentIsPanel: history.state?.ooParentIsPanel === true, ooReader: readerPath, ooRegister: registrationPath, ooRegistrationRule: registrationRulePath, ooThread: threadPath, ooPage: pagePath, ooEditor: editorPath, ooLocal: localScreen, ooTab: tab, ooSection: selectedSection, ooFromBoardList: showingCategoryPosts && history.state?.ooFromBoardList === true, ooQuery: query, ooSearchInput: searchInput, ooFilters: searchFilters, ooFeed: feedMode, ooFirstPage: firstPagePath, ooMessageKind: messageKind, ooDepth: appHistoryDepth(), ooAuthOverlay: authOpen && history.state?.ooAuthOverlay === true, ooRegistrationFromAuth: Boolean(registrationPath) && history.state?.ooRegistrationFromAuth === true, ooRegistrationOverlay: Boolean(registrationPath) && history.state?.ooRegistrationOverlay === true });
@@ -279,7 +291,7 @@ export default function App() {
   }, [messageRefresh]);
   useEffect(() => { if (tab !== 'messages' || !user) setMessagePending(false); }, [tab, user?.profileUrl]);
   const pull = usePullRefresh({
-    enabled: !overlayOpen && (showingFeed || tab === 'categories' || (tab === 'messages' && Boolean(user))),
+    enabled: online && !overlayOpen && (showingFeed || tab === 'categories' || (tab === 'messages' && Boolean(user))),
     refreshing: tab === 'messages' ? messagePending : showingFeed ? postsLoading && Boolean(postPage)
       : tab === 'categories' && homeLoading && Boolean(home),
     onRefresh: refresh,
@@ -288,13 +300,19 @@ export default function App() {
   // Sharing and the file picker both resume the activity. Revalidate the
   // account, not a healthy paged list, unless the identity actually changed.
   const resumeCommunity = useEffectEvent(() => {
-    const retryFeed = !postPage && Boolean(postsError);
+    if (!connected.current) return;
+    const retryFeed = deferredFeed.current && !postPage?.posts.length || !postPage && Boolean(postsError);
     setHomeRequest({ afterAuth: false });
     if (retryFeed) setPostsRevision(value => value + 1);
   });
 
   useEffect(() => {
+    if (!connected.current) {
+      setHomeLoading(false);
+      return;
+    }
     const controller = new AbortController();
+    homeController.current = controller;
     setHomeLoading(true);
     setHomeError('');
     loadHome(controller.signal).then(result => {
@@ -305,8 +323,14 @@ export default function App() {
       setHome(result);
     }).catch((error) => {
       if (!controller.signal.aborted) setHomeError(messageFrom(error));
-    }).finally(() => { if (!controller.signal.aborted) setHomeLoading(false); });
-    return () => controller.abort();
+    }).finally(() => {
+      if (homeController.current === controller) homeController.current = null;
+      if (!controller.signal.aborted) setHomeLoading(false);
+    });
+    return () => {
+      controller.abort();
+      if (homeController.current === controller) homeController.current = null;
+    };
   }, [homeRequest]);
 
   // Drop another channel's data before paint, but keep this feed mounted during refresh.
@@ -316,6 +340,15 @@ export default function App() {
   }, [feedRequest]);
 
   useLayoutEffect(() => {
+    if (!connected.current) {
+      deferredFeed.current = true;
+      setPostsLoading(false);
+      setPostsError('');
+      setMoreError('');
+      setLoadingMore(false);
+      return;
+    }
+    deferredFeed.current = false;
     const controller = new AbortController();
     refreshController.current = controller;
     setLoadingMore(false);
@@ -333,6 +366,7 @@ export default function App() {
     });
     return () => {
       controller.abort();
+      if (refreshController.current === controller) refreshController.current = null;
       loadMoreController.current?.abort();
       loadMoreController.current = null;
     };
@@ -495,8 +529,30 @@ export default function App() {
     const onVisibility = () => setForeground(!paused && !document.hidden);
     const onPause = () => { paused = true; onVisibility(); };
     const onResume = () => { paused = false; onVisibility(); resumeCommunity(); };
-    const onOnline = () => { setOnline(true); resumeCommunity(); };
-    const onOffline = () => setOnline(false);
+    const onOnline = () => {
+      connected.current = true;
+      setOnline(true);
+      resumeCommunity();
+    };
+    const onOffline = () => {
+      connected.current = false;
+      setOnline(false);
+      // Cancel reads, never queue an interaction. Keep already rendered rows
+      // and do not reset a healthy multi-page feed after a brief outage.
+      homeController.current?.abort();
+      setHomeLoading(false);
+      if (refreshController.current) {
+        refreshController.current.abort();
+        refreshController.current = null;
+        deferredFeed.current = true;
+        setPostsLoading(false);
+      }
+      if (loadMoreController.current) {
+        loadMoreController.current.abort();
+        loadMoreController.current = null;
+        setLoadingMore(false);
+      }
+    };
     window.addEventListener('popstate', onPopState);
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('openorigin:pause', onPause);
@@ -516,8 +572,18 @@ export default function App() {
   useEffect(() => {
     const onNavigate = (event: Event) => {
       event.preventDefault();
-      if (backPending.current) return;
       const { path, mode } = (event as CustomEvent<{ path: string; mode?: string }>).detail;
+      if (path === 'https://openorigin.link/__openorigin_app__/about#release-notice') {
+        // Never clear an editor, dialog, reader reply or unsent private message on a warm start.
+        if (localScreen !== 'about' && (overlayOpen || closingScreen || backPending.current)) {
+          setNotification(t('发现新版本。请先完成当前操作，再到「我的 → 版本与更新」查看。'));
+          return;
+        }
+        setNotificationCheck(value => value + 1);
+        automatic.dismiss();
+        if (localScreen === 'about') return;
+      }
+      if (backPending.current) return;
       const destination = resolveAppDestination(path, mode);
       if (destination.kind === 'login') { requestLogin(); return; }
       if (destination.kind === 'register') { openRegistration(destination.path); return; }
@@ -580,6 +646,7 @@ export default function App() {
         else if (localScreen) closeScreen('local');
         else if (threadPath) closeScreen('thread');
         else if (readerPath) closeScreen('post');
+        else if (tab === 'categories' && !showingCategoryPosts && boardLookup !== null) setBoardLookup(null);
         else if (appHistoryDepth() > 0) {
           if (!backPending.current) { backPending.current = true; history.back(); }
         } else { navigate('home', undefined, { replace: true }); }
@@ -592,7 +659,7 @@ export default function App() {
       window.removeEventListener('openorigin:navigate', onNavigate);
       window.removeEventListener('openorigin:back', onBack);
     };
-  }, [tab, selectedSection, query, authOpen, user, readerPath, closingScreen, filtersOpen, registrationPath, registrationRulePath, threadPath, pagePath, editorPath, localScreen, firstPagePath, searchFilters, searchInput, feedMode, messageKind, contentLink, overlayOpen]);
+  }, [tab, selectedSection, boardLookup, query, authOpen, user, readerPath, closingScreen, filtersOpen, registrationPath, registrationRulePath, threadPath, pagePath, editorPath, localScreen, firstPagePath, searchFilters, searchInput, feedMode, messageKind, contentLink, overlayOpen]);
 
   useEffect(() => {
     if (!queuedAuthPath || authOpen || registrationPath) return;
@@ -800,7 +867,8 @@ export default function App() {
     const source = new URL(pagePath, FORUM_ORIGIN);
     const openSection = (destination: string) => {
       const target = new URL(destination, FORUM_ORIGIN);
-      if (target.origin === FORUM_ORIGIN && source.pathname === '/notice' && target.pathname === '/notice' && target.searchParams.get('view') !== 'letters') {
+      if (target.origin === FORUM_ORIGIN && (source.pathname === '/notice' || source.pathname === '/account' && target.searchParams.get('view') === 'staff') &&
+          target.pathname === '/notice' && target.searchParams.get('view') !== 'letters') {
         openAppPage(destination);
       } else openContent(destination);
     };
@@ -848,7 +916,7 @@ export default function App() {
   }
 
   function selectTab(next: Tab) {
-    if (next !== tab) { navigate(next); return; }
+    if (next !== tab) { setBoardLookup(null); navigate(next); return; }
     if (showingCategoryPosts) { backToBoards(); return; }
     // Reselecting the active tab should not discard a search or the current sort.
     contentRef.current?.scrollTo({ top: 0, behavior: 'instant' });
@@ -865,7 +933,7 @@ export default function App() {
           {tab === 'categories' && <Navbar className="oo-navbar" title={t('发现板块')} titleClassName="oo-nav-title"
             left={showingCategoryPosts ? <Button clear inline className="oo-icon-button" aria-label={t("返回全部板块")} onClick={backToBoards}><ArrowLeft size={23} /></Button> : undefined}
             />}
-          {!online && <div className="oo-network" role="status"><WifiOff size={15} />{t("网络已断开，连接后会自动刷新")}</div>}
+          {!online && !(showingFeed && !displayedPosts.length) && !(tab === 'categories' && !showingFeed && !sections.length) && <div className="oo-network" role="status"><WifiOff size={15} />{t("网络已断开，连接后会自动刷新")}</div>}
         </header>
 
         <main inert={overlayOpen} aria-hidden={overlayOpen} ref={contentRef} className={`oo-main oo-main-${tab}`} onScroll={() => { const y = contentRef.current?.scrollTop || 0; const delta = y - lastScroll.current; const atEnd = contentRef.current && y + contentRef.current.clientHeight >= contentRef.current.scrollHeight - 2; if (atEnd || y <= 100) setNavHidden(false); else if (Math.abs(delta) > 5) setNavHidden(delta > 0); lastScroll.current = y; }} {...pull.bindings}>
@@ -887,8 +955,10 @@ export default function App() {
 
             </FeedTools>
             {isSearching && <AppliedFilters sections={sections} value={searchFilters} query={query} section={selectedSection} onApply={(keyword, filters, board) => applySearch(keyword, filters, board, searchInput)} />}
-            {postsError && <div className="oo-error" role="alert"><AlertCircle size={18} /><span>{postsError}</span><button type="button" onClick={() => setPostsRevision(value => value + 1)}>{t("重试")}</button></div>}
-            {postsLoading && !postPage ? <LoadingPosts /> : displayedPosts.length > 0 ? <div className="oo-post-list">{displayedPosts.map((post) => <FeedPostCard key={post.href} post={post} sectionName={post.fallbackSectionId ? sectionNames.get(post.fallbackSectionId) : undefined} onOpen={openFeedPost} onShare={shareForumPage} />)}</div> : !postsError && !postPage?.nextUrl && <EmptyState title={isSearching ? '还没有找到相关帖子' : '这里还没有帖子'} detail={isSearching ? '可以换个关键词，或调整筛选条件。' : '刷新后重新读取社区内容。'} action={isSearching ? undefined : '刷新帖子'} onAction={() => setPostsRevision(value => value + 1)} />}
+            {online && postsError && <div className="oo-error" role="alert"><AlertCircle size={18} /><span>{postsError}</span><button type="button" onClick={() => setPostsRevision(value => value + 1)}>{t("重试")}</button></div>}
+            {!online && !displayedPosts.length
+              ? <EmptyState icon={WifiOff} title="暂时没有网络" detail="重新联网后会自动获取帖子，搜索内容和筛选条件不会丢失。" />
+              : postsLoading && !postPage ? <LoadingPosts /> : displayedPosts.length > 0 ? <div className="oo-post-list">{displayedPosts.map((post) => <FeedPostCard key={post.href} post={post} sectionName={post.fallbackSectionId ? sectionNames.get(post.fallbackSectionId) : undefined} onOpen={openFeedPost} onShare={shareForumPage} />)}</div> : !postsError && !postPage?.nextUrl && <EmptyState title={isSearching ? '还没有找到相关帖子' : '这里还没有帖子'} detail={isSearching ? '可以换个关键词，或调整筛选条件。' : '刷新后重新读取社区内容。'} action={isSearching ? '调整筛选' : '刷新帖子'} onAction={isSearching ? searchBar.onFilters : () => setPostsRevision(value => value + 1)} />}
             {moreError ? <div className="oo-error" role="alert"><AlertCircle size={18} /><span>{moreError}</span><button type="button" disabled={!online} onClick={morePosts}>{t("重试")}</button></div>
               : postPage?.nextUrl && <FeedTail rootRef={contentRef} nextUrl={postPage.nextUrl} enabled={canPage} loading={loadingMore} onLoad={morePosts} />}
             {displayedPosts.length > 0 && !postPage?.nextUrl && <div className="oo-feed-end"><span>{t("保持好奇，继续分享。")}</span></div>}
@@ -897,9 +967,30 @@ export default function App() {
           {tab === 'categories' && !showingCategoryPosts && <section className="oo-categories">
             <CommunityShortcuts onOpen={openForumPage} />
             {home && <DiscoverUpdates home={home} open={openForumPage} />}
-            <div className="oo-section-heading"><h1>{t("全部板块")}</h1><p>{t("选择感兴趣的话题，与同行者交流。")}</p></div>
-            {homeError && <div className="oo-error" role="alert"><AlertCircle size={18} /><span>{homeError}</span><button type="button" onClick={refresh}>{t("重试")}</button></div>}
-            {homeLoading && sections.length === 0 ? <LoadingPosts /> : sections.length > 0 ? <div className="oo-category-grid">{sections.map((item) => <button className="oo-category-card" key={item.id} type="button" onClick={() => navigate('categories', item.id)}><div className="oo-category-card-top"><SectionIcon section={item} /><h2>{item.name}</h2><ChevronRight size={17} /></div><p>{item.description || '发现更多交流与分享'}</p><div className="oo-category-meta">{item.postCount !== undefined && <span className="oo-category-count">{item.postCount.toLocaleString('zh-CN')} {t("篇帖子")}</span>}{item.lastUpdated && <span className="oo-category-updated">{item.lastUpdated}</span>}</div></button>)}</div> : !homeError && <EmptyState icon={Layers3} title={t("暂未取得板块信息")} detail="连接社区后，这里会显示网站的全部板块。" action="重新读取板块" onAction={refresh} />}
+            <div className="oo-board-heading">
+              {boardLookup === null ? <>
+                <h1>{t('全部板块')}{sections.length > 0 && <small>{sections.length}</small>}</h1>
+                {sections.length > 0 && <button type="button" onClick={() => setBoardLookup('')}><Search size={17} />{t('查找板块')}</button>}
+              </> : <>
+                <label>
+                  <Search size={18} aria-hidden="true" />
+                  <input type="search" autoFocus aria-label={t('查找板块')} placeholder={t('按板块名或简介查找')}
+                    autoComplete="off" value={boardLookup} onChange={e => setBoardLookup(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.nativeEvent.isComposing) return;
+                      if (e.key === 'Escape') setBoardLookup(null);
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                    }} />
+                </label>
+                <button type="button" onClick={() => setBoardLookup(null)}><X size={17} />{t('取消')}</button>
+              </>}
+            </div>
+            {boardLookup !== null && <span role="status" className="sr-only">{t('板块')} {visibleSections.length} / {sections.length}</span>}
+            {online && homeError && <div className="oo-error" role="alert"><AlertCircle size={18} /><span>{homeError}</span><button type="button" onClick={refresh}>{t("重试")}</button></div>}
+            {!online && !sections.length ? <EmptyState icon={WifiOff} title="暂时没有网络" detail="重新联网后会自动获取板块。" />
+              : homeLoading && sections.length === 0 ? <LoadingPosts /> : sections.length > 0 && !visibleSections.length
+              ? <EmptyState icon={Search} title="没有匹配的板块" detail="可搜索板块名称或简介中的关键词。" action="清空搜索" onAction={() => setBoardLookup('')} />
+              : sections.length > 0 ? <div className="oo-category-grid">{visibleSections.map((item) => <button className="oo-category-card" key={item.id} type="button" onClick={() => navigate('categories', item.id)}><div className="oo-category-card-top"><SectionIcon section={item} /><h2>{item.name}</h2><ChevronRight size={17} /></div><p>{item.description || '发现更多交流与分享'}</p><div className="oo-category-meta">{item.postCount !== undefined && <span className="oo-category-count">{item.postCount.toLocaleString('zh-CN')} {t("篇帖子")}</span>}{item.lastUpdated && <span className="oo-category-updated">{item.lastUpdated}</span>}</div></button>)}</div> : !homeError && <EmptyState icon={Layers3} title={t("暂未取得板块信息")} detail="连接社区后，这里会显示网站的全部板块。" action="重新读取板块" onAction={refresh} />}
           </section>}
 
           {tab === 'messages' && <MessageCenter rootRef={contentRef} active={foreground && online && !overlayOpen} refreshRevision={messageRefresh} onRefreshComplete={finishMessageRefresh} user={user ?? null} onLogin={() => requestLogin('/notice', true)} initialKind={messageKind} onKindChange={setMessageKind} onOpenThread={openInboxItem} />}
@@ -907,18 +998,49 @@ export default function App() {
           {tab === 'profile' && <ProfileCenter user={user ?? null} onLogin={requestLogin} onOpen={openForumPage} appearance={appearance} onAppearance={setAppearance} />}
           </div>
         </main>
-        {readerPath && <div className={`oo-screen-enter${closingScreen === 'post' ? ' is-closing' : ''}`} key={readerPath} inert={authOpen || Boolean(registrationPath) || Boolean(threadPath)} aria-hidden={authOpen || Boolean(registrationPath) || Boolean(threadPath)}><PostReader path={readerPath} user={user ?? null} online={online} active={foreground && !authOpen && !registrationPath && !contentLink && !threadPath && closingScreen !== 'post'} onBack={() => closeScreen('post')} onLogin={() => requestLogin(undefined, true)} /></div>}
-        {threadPath && <div className={`oo-screen-enter${closingScreen === 'thread' ? ' is-closing' : ''}`} inert={authOpen || Boolean(registrationPath)} aria-hidden={authOpen || Boolean(registrationPath)}><MessageThread path={threadPath} user={user ?? null} active={!authOpen && !registrationPath && !contentLink} onBack={() => closeScreen('thread')} onLogin={() => requestLogin(undefined, true)} onOpenFull={openAppPage} /></div>}
+        {readerPath && <div className={`oo-screen-enter${closingScreen === 'post' ? ' is-closing' : ''}`} key={readerPath} inert={authOpen || Boolean(registrationPath) || Boolean(threadPath)} aria-hidden={authOpen || Boolean(registrationPath) || Boolean(threadPath)}>
+          <ScreenRecovery key={readerPath} onBack={() => closeScreen('post')}>
+            <PostReader path={readerPath} user={user ?? null} online={online} active={foreground && !authOpen && !registrationPath && !contentLink && !threadPath && closingScreen !== 'post'} onBack={() => closeScreen('post')} onLogin={() => requestLogin(undefined, true)} />
+          </ScreenRecovery>
+        </div>}
+        {threadPath && <div className={`oo-screen-enter${closingScreen === 'thread' ? ' is-closing' : ''}`} inert={authOpen || Boolean(registrationPath)} aria-hidden={authOpen || Boolean(registrationPath)}>
+          <ScreenRecovery key={threadPath} onBack={() => closeScreen('thread')}>
+            <MessageThread path={threadPath} user={user ?? null} active={!authOpen && !registrationPath && !contentLink} onBack={() => closeScreen('thread')} onLogin={() => requestLogin(undefined, true)} onOpenFull={openAppPage} />
+          </ScreenRecovery>
+        </div>}
         {pageLayers.map(({ path, layer, covered }) => {
           const inactive = covered || authOpen || Boolean(registrationPath || contentLink);
           return <div key={layer} className={`oo-screen-enter${covered ? ' oo-covered-page' : closingScreen === 'page' ? ' is-closing' : ''}`}
-            inert={inactive} aria-hidden={inactive}>{renderCommunityPage(path, !inactive)}</div>;
+            inert={inactive} aria-hidden={inactive}>
+              {/* Replacing a filter or cursor must preserve the list and scroll position in this layer. */}
+              <ScreenRecovery onBack={() => closeScreen('page')}>{renderCommunityPage(path, !inactive)}</ScreenRecovery>
+            </div>;
         })}
-        {editorPath && <div className={`oo-screen-enter${closingScreen === 'editor' ? ' is-closing' : ''}`} inert={authOpen || Boolean(registrationPath || contentLink)} aria-hidden={authOpen || Boolean(registrationPath || contentLink)}><PostEditor key={editorPath} path={editorPath} user={user ?? null} active={!authOpen && !registrationPath && !contentLink} onBack={() => closeScreen('editor')} onLogin={() => requestLogin(undefined, true)} onNavigate={openContent} /></div>}
-        {localScreen && <div className={`oo-screen-enter${closingScreen === 'local' ? ' is-closing' : ''}`} inert={authOpen || Boolean(registrationPath)} aria-hidden={authOpen || Boolean(registrationPath)}>{localScreen === 'about' ? <AboutApp automatic={automatic} onBack={() => closeScreen('local')} /> : localScreen === 'wallet' ? <WalletPage user={user ?? null} active={!authOpen && !registrationPath && !contentLink} onBack={() => closeScreen('local')} onLogin={() => requestLogin(undefined, true)} onNavigate={openContent} /> : <AppPanels screen={localScreen} user={user ?? null} appearance={appearance} onAppearance={setAppearance} onBack={() => closeScreen('local')} onNavigate={openContent} />}</div>}
-        {registrationPath && <div className={`oo-screen-enter oo-registration-screen${closingScreen === 'registration' ? ' is-closing' : ''}`} style={registrationRulePath ? { zIndex: 65 } : undefined} inert={authOpen || Boolean(registrationRulePath || contentLink)} aria-hidden={authOpen || Boolean(registrationRulePath || contentLink)}><RegistrationPanel key={registrationPath} path={registrationPath} active={!authOpen && !registrationRulePath && !contentLink} onBack={() => closeScreen('registration')} onLogin={registrationLogin} onSuccess={registrationSuccess} onOpen={openAppPage} onOpenRules={openRegistrationRules} /></div>}
-        {registrationPath && registrationRulePath && <div className={`oo-screen-enter${closingScreen === 'registration-rules' ? ' is-closing' : ''}`} inert={authOpen || Boolean(contentLink)} aria-hidden={authOpen || Boolean(contentLink)}><ForumPage key={`registration-rule:${registrationRulePath}`} path={registrationRulePath} user={user ?? null} active={!authOpen && !contentLink} onBack={() => closeScreen('registration-rules')} onLogin={() => requestLogin(undefined, true)} onNavigate={openRegistrationRules} onDownload={downloadForumFile} /></div>}
-        {authOpen && <div className={`oo-screen-enter oo-auth-screen${closingScreen === 'auth' ? ' is-closing' : ''}`}><AuthPanel onSuccess={finishLogin} onClose={() => closeScreen('auth')} /></div>}
+        {editorPath && <div className={`oo-screen-enter${closingScreen === 'editor' ? ' is-closing' : ''}`} inert={authOpen || Boolean(registrationPath || contentLink)} aria-hidden={authOpen || Boolean(registrationPath || contentLink)}>
+          <ScreenRecovery key={editorPath} onBack={() => closeScreen('editor')}>
+            <PostEditor key={editorPath} path={editorPath} user={user ?? null} active={!authOpen && !registrationPath && !contentLink} onBack={() => closeScreen('editor')} onLogin={() => requestLogin(undefined, true)} onNavigate={openContent} />
+          </ScreenRecovery>
+        </div>}
+        {localScreen && <div className={`oo-screen-enter${closingScreen === 'local' ? ' is-closing' : ''}`} inert={authOpen || Boolean(registrationPath)} aria-hidden={authOpen || Boolean(registrationPath)}>
+          <ScreenRecovery key={localScreen} onBack={() => closeScreen('local')}>
+            {localScreen === 'about' ? <AboutApp notificationCheck={notificationCheck} automatic={automatic} onBack={() => closeScreen('local')} /> : localScreen === 'wallet' ? <WalletPage user={user ?? null} active={!authOpen && !registrationPath && !contentLink} onBack={() => closeScreen('local')} onLogin={() => requestLogin(undefined, true)} onNavigate={openContent} /> : <AppPanels screen={localScreen} user={user ?? null} appearance={appearance} onAppearance={setAppearance} onBack={() => closeScreen('local')} onNavigate={openContent} />}
+          </ScreenRecovery>
+        </div>}
+        {registrationPath && <div className={`oo-screen-enter oo-registration-screen${closingScreen === 'registration' ? ' is-closing' : ''}`} style={registrationRulePath ? { zIndex: 65 } : undefined} inert={authOpen || Boolean(registrationRulePath || contentLink)} aria-hidden={authOpen || Boolean(registrationRulePath || contentLink)}>
+          <ScreenRecovery key={registrationPath} onBack={() => closeScreen('registration')}>
+            <RegistrationPanel key={registrationPath} path={registrationPath} active={!authOpen && !registrationRulePath && !contentLink} onBack={() => closeScreen('registration')} onLogin={registrationLogin} onSuccess={registrationSuccess} onOpen={openAppPage} onOpenRules={openRegistrationRules} />
+          </ScreenRecovery>
+        </div>}
+        {registrationPath && registrationRulePath && <div className={`oo-screen-enter${closingScreen === 'registration-rules' ? ' is-closing' : ''}`} inert={authOpen || Boolean(contentLink)} aria-hidden={authOpen || Boolean(contentLink)}>
+          <ScreenRecovery key={registrationRulePath} onBack={() => closeScreen('registration-rules')}>
+            <ForumPage key={`registration-rule:${registrationRulePath}`} path={registrationRulePath} user={user ?? null} active={!authOpen && !contentLink} onBack={() => closeScreen('registration-rules')} onLogin={() => requestLogin(undefined, true)} onNavigate={openRegistrationRules} onDownload={downloadForumFile} />
+          </ScreenRecovery>
+        </div>}
+        {authOpen && <div className={`oo-screen-enter oo-auth-screen${closingScreen === 'auth' ? ' is-closing' : ''}`}>
+          <ScreenRecovery onBack={() => closeScreen('auth')}>
+            <AuthPanel onSuccess={finishLogin} onClose={() => closeScreen('auth')} />
+          </ScreenRecovery>
+        </div>}
 
         {filtersOpen && <SearchFilters ref={filtersScreen} sections={sections} value={searchFilters} query={searchInput} section={selectedSection} onClose={dismissFilters} onApply={applySearch} />}
         {contentLink && <ContentLinkSheet ref={linkSheet} key={contentLink} url={contentLink} onClose={dismissLink} />}

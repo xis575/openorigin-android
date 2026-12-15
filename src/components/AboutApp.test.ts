@@ -1,12 +1,15 @@
-import { act, createElement } from 'react';
+import { act, createElement, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AboutApp from './AboutApp';
 import { APP_INFO } from '../lib/app-info';
 import { checkForAppUpdate, type AppUpdateResult } from '../lib/app-update';
 import { copyText } from '../lib/native';
+import { useUpdateAlerts } from '../lib/update-alerts';
+import type { AutoUpdate } from '../lib/use-auto-update';
 
 vi.mock('../lib/app-update', () => ({ checkForAppUpdate: vi.fn() }));
+vi.mock('../lib/update-alerts', () => ({ useUpdateAlerts: vi.fn() }));
 vi.mock('../lib/native', () => ({ copyText: vi.fn() }));
 
 // Every release response and Native operation is mocked. No APK is downloaded or installed.
@@ -19,8 +22,22 @@ const release = {
 const update: AppUpdateResult = { status: 'update', release };
 let root: Root | null = null, host: HTMLDivElement | null = null;
 const back = vi.fn();
+function alerts(status: ReturnType<typeof useUpdateAlerts>['status'], busy = false) {
+  const options = { status, busy, toggle: vi.fn(), openSettings: vi.fn() };
+  vi.mocked(useUpdateAlerts).mockReturnValue(options);
+  return options;
+}
+function foreground(enabled: boolean): AutoUpdate {
+  return { enabled, supported: true, latest: null, notice: undefined, toggle: vi.fn(), manual: vi.fn(), dismiss: vi.fn(), invalidate: vi.fn() };
+}
+async function renderSettings(notificationCheck = 0, automatic?: AutoUpdate) {
+  if (!root) { host = document.createElement('div'); document.body.append(host); root = createRoot(host); }
+  await act(async () => root!.render(createElement(StrictMode, null, createElement(AboutApp, { onBack: back, automatic, notificationCheck }))));
+}
+const notificationSwitch = () => host!.querySelector<HTMLButtonElement>('[role="switch"][aria-label="新版本通知"]');
 
 beforeEach(() => {
+  alerts('unsupported');
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); delete window.OpenOriginAndroid;
   vi.mocked(checkForAppUpdate).mockReset().mockResolvedValue({ status: 'no_release' }); vi.mocked(copyText).mockReset().mockResolvedValue(); back.mockReset();
 });
@@ -74,6 +91,37 @@ describe('关于App、仓库与离线许可', () => {
   });
 });
 
+describe('更新页主操作与反馈', () => {
+  it('更新请求失败不再把旧结果当成最新，也不保留上次下载入口', async () => {
+    const { bridge } = native();
+    vi.mocked(checkForAppUpdate).mockResolvedValueOnce(update).mockRejectedValueOnce(new Error('连接中断'));
+    await mount(); await click('检查更新');
+    expect(button('下载更新').disabled).toBe(false);
+    await click('检查更新');
+    expect(host!.textContent).toContain('连接中断');
+    expect(host!.textContent).not.toContain('发现新版本');
+    expect(host!.querySelector('.oo-about-primary')).toBeNull();
+    expect(bridge.downloadAppUpdate).not.toHaveBeenCalled();
+  });
+  it('原生下载接管后保留取消，不再并排显示第二个下载按钮', async () => {
+    const { emit } = native(); vi.mocked(checkForAppUpdate).mockResolvedValueOnce(update);
+    await mount(); await click('检查更新'); await click('下载更新');
+    await emit({ state: 'downloading', downloadedBytes: 1, totalBytes: 100 });
+    expect(host!.querySelector('.oo-about-primary')).toBeNull();
+    expect(button('取消下载').disabled).toBe(false);
+    await emit({ state: 'cancelled' });
+    expect(button('重新下载更新').disabled).toBe(false);
+  });
+  it('分享失败就地提示，不覆盖更新检查错误', async () => {
+    const { bridge } = native();
+    bridge.share.mockImplementation(() => { throw new Error('share unavailable'); });
+    vi.mocked(checkForAppUpdate).mockRejectedValueOnce(new Error('检查失败'));
+    await mount(); await click('检查更新'); await click('系统分享');
+    expect(host!.querySelector('[aria-label="开源仓库"] [role=alert]')?.textContent).toContain('系统分享暂不可用');
+    expect(host!.querySelector('[aria-label="应用更新"] [role=alert]')?.textContent).toBe('检查失败');
+  });
+});
+
 describe('显式Native更新操作与状态恢复', () => {
   it('重新校验阶段不宣称安装界面已打开，保留原生实际步骤', async () => {
     const { emit } = native({ state: 'installing', message: '正在重新校验更新包…', currentVersion: APP_INFO.version });
@@ -118,5 +166,99 @@ describe('显式Native更新操作与状态恢复', () => {
   });
   it('离开时取消检查请求，但不发出Native取消下载命令', async () => {
     const { bridge } = native(); let signal: AbortSignal | undefined; vi.mocked(checkForAppUpdate).mockImplementationOnce(async value => { signal = value; return await new Promise<AppUpdateResult>(() => {}); }); await mount(); await click('检查更新'); expect(signal?.aborted).toBe(false); await act(async () => root!.unmount()); root = null; expect(signal?.aborted).toBe(true); expect(bridge.cancelAppUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe('后台新版本通知与前台检查互相独立', () => {
+  it('旧版没有通知接口时隐藏开关，不影响原有自动检查', async () => {
+    const automatic = foreground(true);
+    await renderSettings(0, automatic);
+    expect(notificationSwitch()).toBeNull();
+    await act(async () => host!.querySelector<HTMLButtonElement>('[aria-label="自动检查更新"]')!.click());
+    expect(automatic.toggle).toHaveBeenCalledOnce();
+  });
+  it.each(['off', 'on'] as const)('通知 %s 时可独立切换，展示频率、系统延迟及安装说明', async status => {
+    const automatic = foreground(false);
+    const preference = alerts(status);
+    await renderSettings(0, automatic);
+    const control = notificationSwitch()!;
+    expect(control.getAttribute('aria-checked')).toBe(String(status === 'on'));
+    const id = control.getAttribute('aria-describedby')!.split(' ')[0];
+    expect(document.getElementById(id)?.textContent).toMatch(/12 小时.*联网.*延迟.*不自动安装/);
+    expect(preference.toggle).not.toHaveBeenCalled();
+    await act(async () => control.click());
+    expect(preference.toggle).toHaveBeenCalledOnce();
+    expect(automatic.toggle).not.toHaveBeenCalled();
+    expect(checkForAppUpdate).not.toHaveBeenCalled();
+  });
+  it('请求权限时防重复操作，系统拦截后可直接打开设置，亦可独立关闭', async () => {
+    const asking = alerts('off', true);
+    await renderSettings();
+    expect(notificationSwitch()!.disabled).toBe(true);
+    expect(host!.textContent).toContain('正在处理…');
+    await act(async () => notificationSwitch()!.click());
+    expect(asking.toggle).not.toHaveBeenCalled();
+
+    const blocked = alerts('blocked');
+    await renderSettings();
+    expect(notificationSwitch()!.getAttribute('aria-checked')).toBe('true');
+    expect(host!.textContent).toContain('系统未允许通知');
+    await click('打开系统设置');
+    expect(blocked.openSettings).toHaveBeenCalledOnce();
+    expect(blocked.toggle).not.toHaveBeenCalled();
+    await act(async () => notificationSwitch()!.click());
+    expect(blocked.toggle).toHaveBeenCalledOnce();
+    alerts('off'); await renderSettings();
+    expect(host!.textContent).not.toContain('打开系统设置');
+  });
+  it('服务不可用时可重试，不伪装为已开启', async () => {
+    const failed = alerts('failed');
+    await renderSettings();
+    expect(notificationSwitch()!.getAttribute('aria-checked')).toBe('false');
+    expect(host!.textContent).toContain('通知服务暂不可用');
+    await click('重试');
+    expect(failed.toggle).toHaveBeenCalledOnce();
+  });
+});
+
+describe('点击更新通知后重新核对', () => {
+  it('冷启动和新通知各检查一次，StrictMode 重放或同一通知不会重复，绝不自动下载或安装', async () => {
+    const { bridge } = native();
+    const automatic = foreground(false);
+    automatic.latest = { result: update, installed: APP_INFO.version, checkedAt: '旧时间' };
+    vi.mocked(checkForAppUpdate).mockRejectedValueOnce(new Error('暂时离线')).mockResolvedValueOnce(update);
+    await renderSettings(1, automatic);
+    expect(host!.textContent).toContain('暂时离线');
+    expect(host!.textContent).not.toContain('旧时间');
+    expect(host!.textContent).not.toContain('下载更新');
+    await renderSettings(1, automatic);
+    expect(checkForAppUpdate).toHaveBeenCalledOnce();
+    await renderSettings(2, automatic);
+    expect(checkForAppUpdate).toHaveBeenCalledTimes(2);
+    expect(automatic.manual).toHaveBeenCalledOnce();
+    expect(button('下载更新').disabled).toBe(false);
+    expect(bridge.downloadAppUpdate).not.toHaveBeenCalled();
+    expect(bridge.installAppUpdate).not.toHaveBeenCalled();
+  });
+  it.each(['downloading', 'ready', 'permission_required', 'installing'])('原生 %s 时忽略本次通知，不排队也不干预传输', async state => {
+    const { bridge, emit } = native({ state });
+    await renderSettings(1);
+    await emit({ state: 'idle' });
+    expect(checkForAppUpdate).not.toHaveBeenCalled();
+    expect(bridge.cancelAppUpdate).not.toHaveBeenCalled();
+    expect(bridge.installAppUpdate).not.toHaveBeenCalled();
+    await renderSettings(2);
+    expect(checkForAppUpdate).toHaveBeenCalledOnce();
+  });
+  it('已在核对时收到通知，不重复发请求也不取消原请求', async () => {
+    native();
+    let resolve!: (value: AppUpdateResult) => void;
+    vi.mocked(checkForAppUpdate).mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    await renderSettings();
+    await click('检查更新');
+    await renderSettings(1);
+    await act(async () => resolve(update));
+    expect(checkForAppUpdate).toHaveBeenCalledOnce();
+    expect(button('下载更新').disabled).toBe(false);
   });
 });

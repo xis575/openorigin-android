@@ -2,6 +2,38 @@
 
 应用从 `release.config.json` 指定仓库的最新正式 GitHub Release 检查更新。仓库源码更新不会直接触发客户端下载；需要发布带 APK 的正式 Release。
 
+## 1.5.13 / 31 更新提醒验收（未发布）
+
+在下方本地候选检查之外，运行独立 Java 规则测试。签名包和构建配置都应使用正式的应用 ID；调试与预览渠道不投递正式更新提醒。
+
+```sh
+javac -encoding UTF-8 -d build/alerts android/app/src/main/java/link/openorigin/app/UpdateAlertPolicy.java scripts/UpdateAlertPolicyCheck.java
+java -cp build/alerts link.openorigin.app.UpdateAlertPolicyCheck
+```
+
+- 在「我的 → 版本与更新」开启「新版本通知」；确认 Android 13+ 权限允许、拒绝与从系统设置返回的状态。开关默认关闭，独立于前台自动检查。
+- 通知采用本机定期检查，Android 可能因联网和省电调度延迟，并非服务器即时推送。服务从配置的 GitHub 仓库读取正式版信息；不会在后台下载或安装 APK。
+- 核对同一版本不重复提示、点击进入更新页、编辑器不丢草稿、关闭后取消通知及任务。尚未装入该功能的旧版只能靠既有前台更新渠道升级，不会追溯收到该通知。
+
+## 1.5.12 / 30 本地候选检查
+
+正式打包和签名前的本地检查使用 JDK 17、SDK 35 与 Build Tools 35.0.0。CI 用独立目录安装 Playwright 和 Chromium，运行移动布局回归及无发布密钥的 Lint、Debug 编译。CI 不代替本机签名验包或真机验收。
+
+在仓库根目录运行，`--previous` 指向上一个已发布 APK（不是中间的本地候选）。验包使用 Python 3、环境变量 ANDROID_HOME 和 JAVA_HOME。
+
+```sh
+npm test
+npm run build
+npm run test:mobile
+npm run sync:android
+sh android/gradlew -p android :app:assembleRelease
+npm run verify:release -- --previous /path/to/openorigin-1.5.10-release.apk
+```
+
+移动检查需要安装 Playwright 和 Chromium，或设置 OPENORIGIN_PLAYWRIGHT 和 OPENORIGIN_CHROMIUM。Windows 下将 Gradle 一行替换为 `android\gradlew.bat -p android :app:assembleRelease`。发布证书仅固定公开 SHA-256 指纹，私钥不进仓库。验包同时检查版本名和版本码递增、生产包名、非调试、APK 完整性和资源逐字节一致。
+
+候选验包通过后仍须在 WebView 111+ 的设备确认正式包界面与登录态更新路径。不要把 .preview 的游客测试算成应用内更新：该包名下自动检查默认不可用。
+
 ## 1.5.10 / 28 已正式发布
 
 [正式版](https://github.com/xis575/openorigin-android/releases/tag/v1.5.10)对应源码 `6ff528c`。源码检查通过后，由 `publish/v1.5.10` 发布通用签名 APK 及校验文件，应用内更新沿用 GitHub 最新正式版通道。详见[验收记录](VERIFICATION.md)。

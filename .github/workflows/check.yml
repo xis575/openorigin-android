@@ -23,3 +23,28 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm run build
       - run: npm run sync:android
+      - name: Run offline mobile checks
+        run: |
+          qa="$RUNNER_TEMP/mobile-qa"
+          npm install --prefix "$qa" --no-save --no-audit --no-fund playwright@1.62.1
+          "$qa/node_modules/.bin/playwright" install --with-deps chromium
+          OPENORIGIN_PLAYWRIGHT="$qa/node_modules/playwright" npm run test:mobile
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check release notification rules
+        run: |
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/alerts" android/app/src/main/java/link/openorigin/app/UpdateAlertPolicy.java scripts/UpdateAlertPolicyCheck.java
+          java -cp "$RUNNER_TEMP/alerts" link.openorigin.app.UpdateAlertPolicyCheck
+      - name: Check Android without a signing key
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          bash android/gradlew -p android --no-daemon :app:lintRelease :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-lint
+          path: android/app/build/reports/lint-results-release.*
+          if-no-files-found: ignore
+          retention-days: 7

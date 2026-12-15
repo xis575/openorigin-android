@@ -194,6 +194,70 @@ describe('私信未发送内容返回保护', () => {
     expect(mocks.load).toHaveBeenCalledTimes(3);
   });
 
+  it('核验收件人后移除重复的输入，重新选择必须再次核验且正文不丢失', async () => {
+    mocks.load.mockResolvedValue({ ...context(true), historyUnavailable: true });
+    mocks.verify.mockResolvedValue({ nickname: '示例用户', uid: '123', registeredAt: 1700000000, generation: 2 });
+    await mountThread();
+    await input('input', '123'); await input('textarea', '保留文本');
+    await click('核验 UID');
+    expect(host.querySelector('input')).toBeNull();
+    expect(host.textContent).not.toContain('填写对方 UID');
+    expect(host.textContent).toContain('请核对收件人信息');
+    expect(host.querySelector('.oo-thread-recipient-confirm')?.textContent).toContain('此号码曾重新分配');
+    expect(host.querySelector('button[type=submit]')?.textContent).toBe('确认并发送');
+    await click('更改收件人');
+    expect(host.querySelector('input')?.value).toBe('123');
+    expect(host.querySelector('textarea')?.value).toBe('保留文本');
+    expect(host.querySelector('button[type=submit]')?.textContent).toBe('核验 UID');
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it('UID 核验失效后编辑输入仍能看见唯一刷新入口', async () => {
+    mocks.load.mockResolvedValue(context(true));
+    mocks.verify.mockRejectedValueOnce(new MessageThreadError('身份已过期', 'expired', true));
+    await mountThread(); await input('input', '123'); await click('核验 UID');
+    await input('input', '456');
+    expect(host.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled).toBe(true);
+    await click('刷新核对结果');
+    expect(host.querySelector('input')?.value).toBe('456');
+    expect(host.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled).toBe(false);
+    expect(mocks.verify).toHaveBeenCalledOnce();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it('超字数或显示返回确认时，键盘提交不能绕过禁用按钮', async () => {
+    mocks.load.mockResolvedValue({ ...context(), send: { enabled: true, maxLength: 2 } });
+    await mountThread(); await input('textarea', '😀你好');
+    const submit = () => act(async () => {
+      host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(host.querySelector('.oo-thread-count')?.textContent).toContain('超出 1 字');
+    await submit();
+    await input('textarea', '😀好');
+    expect(host.querySelector('.oo-thread-count')?.textContent).toContain('2 / 2');
+    await click('返回消息'); await submit();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it('未读在屏外时先定位，不提交回执；标完后不留灰色操作栏', async () => {
+    const loaded = { ...context(), read: { enabled: true }, messages: [{ id: '1', body: '未读私信', mine: false, unread: true }] };
+    mocks.load.mockResolvedValue(loaded);
+    mocks.read.mockResolvedValue({ context: { ...loaded, messages: [{ ...loaded.messages[0], unread: false }] } });
+    await mountThread();
+    const pane = host.querySelector<HTMLElement>('.oo-thread-history')!;
+    const row = host.querySelector<HTMLElement>('[data-thread-unread]')!;
+    row.scrollIntoView = vi.fn();
+    await click('查看未读');
+    expect(row.scrollIntoView).toHaveBeenCalledOnce();
+    expect(mocks.read).not.toHaveBeenCalled();
+    vi.spyOn(pane, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 350));
+    vi.spyOn(row.querySelector('p')!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 65, 200, 60));
+    await act(async () => { pane.dispatchEvent(new Event('scroll')); });
+    await click('标为已读');
+    expect(mocks.read).toHaveBeenCalledOnce();
+    expect(host.querySelector('.oo-thread-read-tools')).toBeNull();
+  });
+
   it('服务端预置收件人不算草稿，正常返回不增加确认', async () => {
     const props = await mountThread(); const event = await back();
     expect(event.defaultPrevented).toBe(false);

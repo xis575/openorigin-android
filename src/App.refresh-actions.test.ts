@@ -343,3 +343,37 @@ describe('帖子列表的恢复和分页', () => {
     expect(host.querySelector('.oo-category-intro h1')?.textContent).toBe('新板块');
   });
 });
+
+describe('网络切换与请求中断', () => {
+  it('断网启动不发送首页请求，恢复网络后自动恢复原筛选', async () => {
+    history.replaceState({ ooTab: 'home', ooQuery: '保留查询' }, '', '#home');
+    const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    vi.mocked(loadPosts).mockResolvedValue(page([5]));
+    try {
+      await render();
+      expect(loadPosts).not.toHaveBeenCalled();
+      expect(loadHome).not.toHaveBeenCalled();
+      expect(host.textContent).toContain('暂时没有网络');
+      expect(host.textContent).not.toContain('还没有找到');
+      network.mockReturnValue(true);
+      await act(async () => { window.dispatchEvent(new Event('online')); });
+      expect(loadPosts).toHaveBeenCalledTimes(1);
+      expect(loadPosts).toHaveBeenCalledWith(expect.objectContaining({ query: '保留查询' }), expect.anything());
+      expect(titles()).toEqual(['帖子5']);
+    } finally { network.mockRestore(); }
+  });
+
+  it('请求中断网会撤销未完成读取，迟到结果不能覆盖联网后的数据', async () => {
+    history.replaceState({ ooTab: 'home' }, '', '#home');
+    let resolveOld!: (p: PostPage) => void;
+    vi.mocked(loadPosts).mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve; })).mockResolvedValue(page([8]));
+    await render();
+    const signal = vi.mocked(loadPosts).mock.calls[0][1];
+    await act(async () => { window.dispatchEvent(new Event('offline')); });
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await act(async () => { resolveOld(page([1])); });
+    expect(titles()).toEqual(['帖子8']);
+    expect(loadPosts).toHaveBeenCalledTimes(2);
+  });
+});

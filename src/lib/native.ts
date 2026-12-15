@@ -15,6 +15,9 @@ declare global {
       cancelAppUpdate?(): void;
       installAppUpdate?(): void;
       getAppUpdateState?(): string;
+      getUpdateAlerts?(): string;
+      setUpdateAlerts?(enabled: boolean): void;
+      openUpdateAlertSettings?(): void;
     };
   }
 }

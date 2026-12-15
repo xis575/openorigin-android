@@ -1,4 +1,6 @@
 <resources>
     <color name="oo_primary">#005DD1</color>
     <color name="ic_launcher_background">#005DD1</color>
+    <color name="oo_startup">#F2F2F6</color>
+    <bool name="oo_light_bars">true</bool>
 </resources>

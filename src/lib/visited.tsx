@@ -9,17 +9,43 @@ import './visited.css';
 const LIMIT = 600;
 const positiveId = (value: unknown): value is string => typeof value === 'string' && /^[1-9]\d*$/.test(value);
 
+type StorageStatus = 'ready' | 'unavailable' | 'corrupt';
+interface ReadSummary { count: number; status: StorageStatus }
+
 function createVisitedStore(profile: string | null) {
   const identity = profile && new URL(profile, FORUM_ORIGIN).searchParams.get('identity');
   const key = 'oo_android_visited_v1:' + (profile === null ? 'guest' : 'member:' + (identity || profile));
   const ids = new Set<string>();
   const listeners = new Set<() => void>();
+  let initial: StorageStatus = 'ready';
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(key) || '[]');
-    if (Array.isArray(raw)) for (const id of raw.slice(-LIMIT)) if (positiveId(id)) ids.add(id);
-  } catch { /* Corrupt or unavailable storage should never block reading. */ }
+    const raw: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+    if (!Array.isArray(raw)) initial = 'corrupt';
+    else for (const id of raw.slice(-LIMIT)) {
+      if (positiveId(id)) ids.add(id);
+      else initial = 'corrupt';
+    }
+  } catch (e) { initial = e instanceof SyntaxError ? 'corrupt' : 'unavailable'; }
+
+  let summary: ReadSummary = { count: ids.size, status: initial };
+  function publish(status: StorageStatus) {
+    summary = { count: ids.size, status };
+    listeners.forEach(notify => notify());
+  }
 
   return {
+    profile,
+    summary: () => summary,
+    clear() {
+      // Keep badges and the retry option if deletion cannot be verified.
+      try {
+        localStorage.removeItem(key);
+        if (localStorage.getItem(key) !== null) return false;
+      } catch { return false; }
+      ids.clear();
+      publish('ready');
+      return true;
+    },
     has: (id: string) => ids.has(id),
     subscribe(notify: () => void) {
       listeners.add(notify);
@@ -30,8 +56,9 @@ function createVisitedStore(profile: string | null) {
       const fresh = !ids.delete(id);
       ids.add(id);
       if (ids.size > LIMIT) ids.delete(ids.values().next().value!);
-      try { localStorage.setItem(key, JSON.stringify([...ids])); } catch { /* Keep in-memory marks. */ }
-      if (fresh) listeners.forEach(notify => notify());
+      let status: StorageStatus = 'ready';
+      try { localStorage.setItem(key, JSON.stringify([...ids])); } catch { status = 'unavailable'; }
+      if (fresh || status !== summary.status) publish(status);
     },
   };
 }
@@ -53,6 +80,14 @@ export function useMarkTopicRead(id: string | undefined) {
 export function useTopicRead(id: string | null) {
   const store = useContext(Visited);
   return useSyncExternalStore(store?.subscribe ?? noSubscription, () => Boolean(id && store?.has(id)));
+}
+
+// No identifiers or storage keys are needed in the UI. A change of store
+// also changes the clear callback, so a pending request cannot cross accounts.
+export function useReadSummary() {
+  const store = useContext(Visited);
+  const summary = useSyncExternalStore(store?.subscribe ?? noSubscription, () => store?.summary());
+  return store && summary ? { ...summary, guest: store.profile === null, clear: store.clear } : undefined;
 }
 
 export function ReadBadge() {

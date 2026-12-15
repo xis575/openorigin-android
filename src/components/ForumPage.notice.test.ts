@@ -102,3 +102,39 @@ describe('分类筛选页和站务详情的已读回执', () => {
     expect(host.textContent).not.toContain('已读状态未同步');
   });
 });
+
+
+describe('站务案件提醒不再误导到空列表', () => {
+  const row = (href: string, id: number, time: string) =>
+    '<article class="o-message-item" data-message-id="' + id + '"><header><h2>本人站务案件有更新</h2><time>' + time +
+    '</time></header><div class="o-message-actions"><a href="' + href + '">查看详情 →</a></div></article>';
+  it('保留两条独立提醒，区分具体站务详情与通用处置列表', async () => {
+    await mount(parseAppPage('<main data-notice-view="notifications">' +
+      row('/account?view=cases', 54, '12-15 18:04') + row('?view=staff&amp;id=701', 55, '12-15 18:03') + '</main>', '/notice'));
+    const cards = host.querySelectorAll('.oo-case-update');
+    expect(cards).toHaveLength(2);
+    expect(cards[0].textContent).toContain('12-15 18:04');
+    expect(cards[1].textContent).toContain('12-15 18:03');
+    expect(host.textContent).not.toContain('查看详情 →');
+    await click('.oo-case-main');
+    expect(navigate).toHaveBeenLastCalledWith('/notice?view=staff');
+    await click('.oo-case-secondary');
+    expect(navigate).toHaveBeenLastCalledWith('/account?view=cases');
+    await act(async () => cards[1].querySelector<HTMLButtonElement>('.oo-case-main')!.click());
+    expect(navigate).toHaveBeenLastCalledWith('/notice?view=staff&id=701');
+  });
+
+  it('有具体案件的链接直接保留参数与锚点', async () => {
+    await mount(parseAppPage('<main data-notice-view="notifications">' +
+      row('/account?view=cases&amp;case=37#case-37', 82, '18:04') + '</main>', '/notice'));
+    await click('.oo-case-main');
+    expect(navigate).toHaveBeenCalledWith('/account?view=cases&case=37#case-37');
+  });
+
+  it('论坛确实没有记录时提供站务入口，不虚构处置结果', async () => {
+    await mount(parseAppPage('<main><h2>处置与申诉</h2><div class="o-account-empty"><p>目前没有处置或申诉记录</p></div></main>', '/account?view=cases'));
+    expect(host.textContent).toContain('论坛当前没有返回处置或申诉记录');
+    await click('.oo-case-empty button');
+    expect(navigate).toHaveBeenCalledWith('/notice?view=staff');
+  });
+});

@@ -220,18 +220,39 @@ export async function sendThreadMessage(context: MessageThreadData, input: { bod
   return { status: 'confirmed', location: destination, message: '私信已发送' };
 }
 
+// The translucent header overlaps the scroll surface. Use the same clipped
+// bounds for the jump/read affordance and the actual acknowledgement.
+export function visibleThreadUnread(context: MessageThreadData, viewport: HTMLElement): string[] {
+  const bounds = viewport.getBoundingClientRect();
+  const header = viewport.previousElementSibling;
+  const top = Math.max(0, bounds.top, header?.matches('.oo-thread-toolbar') ? header.getBoundingClientRect().bottom : 0);
+  const bottom = Math.min(window.innerHeight, bounds.bottom);
+  const left = Math.max(0, bounds.left), right = Math.min(window.innerWidth, bounds.right);
+  if (top >= bottom || left >= right) return [];
+  const incoming = new Set(context.messages.filter(m => m.unread && !m.mine).map(m => m.id));
+  const ids: string[] = [];
+  for (const row of viewport.querySelectorAll<HTMLElement>('[data-thread-message-id]')) {
+    const id = row.dataset.threadMessageId;
+    if (!id || !incoming.has(id) || row.closest('[hidden],[inert],[aria-hidden="true"]')) continue;
+    const content = row.querySelector<HTMLElement>('[data-thread-message-body]') || row;
+    const rect = content.getBoundingClientRect();
+    const shown = Math.min(bottom, rect.bottom) - Math.max(top, rect.top);
+    if (rect.height <= 0 || rect.width <= 0 || rect.right <= left || rect.left >= right ||
+        shown < Math.min(rect.height, bottom - top) * 0.45) continue;
+    const style = getComputedStyle(content);
+    if (style.display === 'none' || style.visibility !== 'visible') continue;
+    incoming.delete(id);
+    ids.push(id);
+    if (ids.length === 20) break;
+  }
+  return ids;
+}
+
 export async function markVisibleThreadRead(context: MessageThreadData, viewport: HTMLElement, signal?: AbortSignal): Promise<{ context: MessageThreadData; peerUnread: number; letterUnread: number }> {
   const secret = usable(context);
   if (!context.read.enabled || !secret.readFields) throw new MessageThreadError(context.read.reason || '请在完整会话中处理已读状态。');
   if (document.visibilityState !== 'visible' || !document.hasFocus() || viewport.dataset.threadPath !== context.sourcePath || viewport.closest('[hidden],[inert],[aria-hidden="true"]')) throw new MessageThreadError('请在当前可见会话中核对消息后操作。', 'invalid_input');
-  const bounds = viewport.getBoundingClientRect();
-  const top = Math.max(0, bounds.top), bottom = Math.min(window.innerHeight, bounds.bottom);
-  const left = Math.max(0, bounds.left), right = Math.min(window.innerWidth, bounds.right);
-  const ids = Array.from(viewport.querySelectorAll<HTMLElement>('[data-thread-message-id]')).filter((row) => {
-    const content = row.querySelector<HTMLElement>('[data-thread-message-body]') || row;
-    const rect = content.getBoundingClientRect(), style = getComputedStyle(content);
-    return bottom > top && right > left && rect.width > 0 && rect.height > 0 && rect.bottom > top && rect.top < bottom && rect.right > left && rect.left < right && style.display !== 'none' && style.visibility === 'visible' && !row.closest('[hidden],[inert],[aria-hidden="true"]');
-  }).map((row) => row.dataset.threadMessageId!).filter((id) => !secret.readIds.has(id) && context.messages.some((message) => message.id === id && message.unread && !message.mine));
+  const ids = visibleThreadUnread(context, viewport);
   if (!ids.length || ids.some((id) => secret.readIds.has(id) || !context.messages.some((message) => message.id === id && message.unread && !message.mine))) throw new MessageThreadError('只能标记当前已显示、尚未确认已读的消息。', 'invalid_input');
   const data = secret.readFields.map((field) => ({ ...field })).filter((field) => field.name !== 'visible_ids[]');
   set(data, 'action', 'dm_read_visible'); for (const id of ids) data.push({ name: 'visible_ids[]', value: id });

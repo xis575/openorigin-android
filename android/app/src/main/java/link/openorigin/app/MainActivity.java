@@ -37,6 +37,7 @@ import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
 import android.webkit.MimeTypeMap;
 import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
@@ -54,6 +55,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import org.json.JSONObject;
@@ -129,6 +131,14 @@ public final class MainActivity extends Activity {
     private boolean appNavigationRetryRequested;
     private Runnable unregisterSystemBack;
     private boolean systemBackInFlight;
+    private static final String RESTART_HOME = "openorigin.recovery.home";
+    private static final long STARTUP_TIMEOUT_MS = 20000L;
+    private final List<WebView> popups = new ArrayList<>();
+    private final Map<AlertDialog, WebView> pageDialogs = new HashMap<>();
+    private LinearLayout recoveryContent;
+    private Runnable startupWatchdog;
+    private boolean retiring;
+
     private static final long MAX_BLOB_BYTES = 256L * 1024 * 1024;
     private AppUpdater appUpdater;
     private final AppUpdater.Listener updateListener = this::publishUpdateState;
@@ -174,39 +184,179 @@ public final class MainActivity extends Activity {
         detailWebView.setWebViewClient(new DetailClient());
         mainWebView.setWebChromeClient(new BrowserChrome(true));
         detailWebView.setWebChromeClient(new BrowserChrome(false));
-        appUpdater = AppUpdater.acquire(this, updateListener);
+        appUpdater = AppUpdater.acquire(getApplication(), updateListener);
         applyTheme();
-        if (!showWebViewCompatibilityNotice()) mainWebView.loadUrl(APP_URL);
-        handleIntent(getIntent());
+        if (!showWebViewCompatibilityNotice()) loadLocalApp();
+        if (savedInstanceState == null || !savedInstanceState.getBoolean(RESTART_HOME)) handleIntent(getIntent());
         registerSystemBackCallback();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        if (recoveryContent != null) state.putBoolean(RESTART_HOME, true);
+        super.onSaveInstanceState(state);
+    }
+
+    private void loadLocalApp() {
+        if (mainWebView == null) return;
+        appRouterReady = false;
+        mainWebView.loadUrl(APP_URL);
+        armStartupWatchdog();
+    }
+
+    private void cancelStartupWatchdog() {
+        if (startupWatchdog != null) root.removeCallbacks(startupWatchdog);
+        startupWatchdog = null;
+    }
+
+    // Time only the local shell, not forum requests. Background time is not a failure.
+    private void armStartupWatchdog() {
+        cancelStartupWatchdog();
+        if (!hostResumed || retiring || appRouterReady || compatibilityPanel != null || mainWebView == null) return;
+        final WebView expected = mainWebView;
+        final int generation = mainDocumentGeneration;
+        startupWatchdog = () -> {
+            if (hostResumed && !appRouterReady && expected == mainWebView && generation == mainDocumentGeneration)
+                recoverMain(expected, R.string.recovery_startup);
+        };
+        root.postDelayed(startupWatchdog, STARTUP_TIMEOUT_MS);
+    }
+
+    private void disposeWebView(WebView view) {
+        if (view == null) return;
+        if (fileChooserOwner == view) { fileChooserOwner = null; fileCallback = null; }
+        // Dismiss without calling callbacks into a terminated document.
+        for (AlertDialog dialog : new ArrayList<>(pageDialogs.keySet())) {
+            if (pageDialogs.get(dialog) == view) {
+                pageDialogs.remove(dialog);
+                dialog.dismiss();
+            }
+        }
+        if (pendingDownload != null && pendingDownload.blobOwner == view) pendingDownload = null;
+        cancelBlobFor(view);
+        if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+        view.destroy();
+    }
+
+    private void releasePopup(WebView popup) {
+        if (popups.remove(popup)) disposeWebView(popup);
+    }
+
+    private void recoverMain(WebView source, int titleRes) {
+        if (source != mainWebView || source == null || retiring) return;
+        cancelStartupWatchdog();
+        mainWebView = null;
+        ++mainDocumentGeneration;
+        pendingCard = null;
+        pendingAppPath = null;
+        appNavigationInFlight = appNavigationRetryRequested = appRouterReady = systemBackInFlight = false;
+        videoCallback = null;
+        hideVideo();
+        disposeWebView(source);
+        if (isFinishing() || isDestroyed()) return;
+        // No automatic retry: a failed renderer may have already submitted a form.
+        // A user retry recreates the Activity without restoring the old destination.
+        ++detailMotionGeneration;
+        detailPanel.animate().cancel();
+        detailVisible = detailClosing = false;
+        detailPanel.setVisibility(View.GONE);
+        if (compatibilityPanel != null) { root.removeView(compatibilityPanel); compatibilityPanel = null; }
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        recoveryContent = new LinearLayout(this);
+        recoveryContent.setOrientation(LinearLayout.VERTICAL);
+        recoveryContent.setGravity(Gravity.CENTER);
+        recoveryContent.setPadding(dp(26), dp(24), dp(26), dp(24));
+        TextView heading = new TextView(this);
+        heading.setText(titleRes);
+        heading.setTextSize(22);
+        heading.setGravity(Gravity.CENTER);
+        heading.setTypeface(null, Typeface.BOLD);
+        heading.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        recoveryContent.addView(heading);
+        TextView body = new TextView(this);
+        body.setText(R.string.recovery_detail);
+        body.setTextSize(15);
+        body.setLineSpacing(dp(4), 1);
+        body.setGravity(Gravity.CENTER);
+        body.setPadding(0, dp(14), 0, dp(24));
+        recoveryContent.addView(body);
+        Button restart = new Button(this);
+        restart.setTag("primary");
+        restart.setText(R.string.recovery_home);
+        restart.setOnClickListener(v -> {
+            if (retiring || isFinishing() || isDestroyed()) return;
+            retiring = true;
+            v.setEnabled(false);
+            recreate();
+        });
+        recoveryContent.addView(restart);
+        Button leave = new Button(this);
+        leave.setText(R.string.recovery_return);
+        leave.setOnClickListener(v -> { if (!retiring) finish(); });
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        layout.topMargin = dp(10);
+        recoveryContent.addView(leave, layout);
+        scroll.addView(recoveryContent);
+        root.addView(scroll, matchParent());
+        applyTheme();
+    }
+
+    // Shared renderers notify all their WebViews, in no particular order. Never
+    // tear down a healthy main page just because a secondary renderer exited.
+    private abstract class RendererClient extends WebViewClient {
+        @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            if (view == mainWebView) {
+                recoverMain(view, R.string.recovery_renderer);
+            } else if (view == detailWebView) {
+                detailWebView = null;
+                failedUrl = null;
+                ++detailDocumentGeneration;
+                ++detailMotionGeneration;
+                detailPanel.animate().cancel();
+                detailPanel.setVisibility(View.GONE);
+                boolean wasVisible = detailVisible;
+                detailVisible = detailClosing = githubOAuth = githubProviderVisited = false;
+                if (wasVisible) { videoCallback = null; hideVideo(); }
+                disposeWebView(view);
+                if (wasVisible) root.post(() -> {
+                    if (mainWebView != null && !detailVisible && !retiring && !isDestroyed()) {
+                        toast(getString(R.string.recovery_secondary));
+                        notifyMainResume();
+                    }
+                });
+            } else {
+                releasePopup(view);
+            }
+            return true;
+        }
     }
 
     private boolean showWebViewCompatibilityNotice() {
         String version;
         try {
             android.content.pm.PackageInfo info = WebView.getCurrentWebViewPackage();
-            version = info == null ? "未知" : info.versionName;
+            version = info == null || info.versionName == null ? getString(R.string.webview_unknown) : info.versionName;
             if (version != null && Integer.parseInt(version.split("\\.")[0]) >= 111) return false;
-        } catch (RuntimeException ignored) { version = "未知"; }
+        } catch (RuntimeException ignored) { version = getString(R.string.webview_unknown); }
         compatibilityPanel = new LinearLayout(this);
         compatibilityPanel.setOrientation(LinearLayout.VERTICAL);
         compatibilityPanel.setGravity(Gravity.CENTER);
         compatibilityPanel.setPadding(dp(28), dp(28), dp(28), dp(28));
         TextView name = new TextView(this);
-        name.setText("openorigin");
+        name.setText(R.string.app_name);
         name.setTextSize(32);
         name.setTypeface(null, Typeface.BOLD);
         name.setGravity(Gravity.CENTER);
         compatibilityPanel.addView(name);
         TextView title = new TextView(this);
-        title.setText("更新 WebView，体验新版社区");
+        title.setText(R.string.webview_require_title);
         title.setTextSize(21);
         title.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         titleParams.setMargins(0, dp(32), 0, dp(16));
         compatibilityPanel.addView(title, titleParams);
         TextView description = new TextView(this);
-        description.setText("当前系统 WebView：" + version + "\n\nMaterial 新版界面需要 WebView 111 或更新版本。请更新系统组件后重新检查，或重新启动 App。");
+        description.setText(getString(R.string.webview_require_description, version));
         description.setTextSize(15);
         description.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -215,23 +365,23 @@ public final class MainActivity extends Activity {
         Button update = new Button(this);
         update.setTag("primary");
         update.setAllCaps(false);
-        update.setText("更新 Android System WebView");
+        update.setText(R.string.webview_update);
         update.setOnClickListener(v -> {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.webview"))); }
             catch (ActivityNotFoundException ignored) { openExternal(Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview"), true); }
         });
         compatibilityPanel.addView(update);
         Button community = new Button(this);
-        community.setText("重新检查");
+        community.setText(R.string.webview_recheck);
         community.setOnClickListener(v -> {
             boolean modern = false;
             try {
                 android.content.pm.PackageInfo info = WebView.getCurrentWebViewPackage();
                 modern = info != null && info.versionName != null && Integer.parseInt(info.versionName.split("\\.")[0]) >= 111;
             } catch (RuntimeException ignored) { }
-            if (!modern) { toast("系统 WebView 仍需更新，更新后请重新检查或重启 App。"); return; }
+            if (!modern) { toast(getString(R.string.webview_recheck_hint)); return; }
             if (compatibilityPanel != null) { root.removeView(compatibilityPanel); compatibilityPanel = null; }
-            mainWebView.loadUrl(APP_URL);
+            loadLocalApp();
         });
         compatibilityPanel.addView(community);
         root.addView(compatibilityPanel, matchParent());
@@ -260,12 +410,12 @@ public final class MainActivity extends Activity {
         toolbar = new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         toolbar.setPadding(dp(6), 0, dp(6), 0);
-        toolbar.addView(toolbarButton("‹", "返回", this::navigateBack));
+        toolbar.addView(toolbarButton("‹", getString(R.string.detail_back_label), this::navigateBack));
         LinearLayout titleBlock = new LinearLayout(this);
         titleBlock.setOrientation(LinearLayout.VERTICAL);
         titleBlock.setGravity(Gravity.CENTER_VERTICAL);
         toolbarTitle = new TextView(this);
-        toolbarTitle.setText("openorigin");
+        toolbarTitle.setText(R.string.app_name);
         toolbarTitle.setTextSize(16);
         toolbarTitle.setTypeface(null, Typeface.BOLD);
         toolbarTitle.setSingleLine(true);
@@ -276,8 +426,10 @@ public final class MainActivity extends Activity {
         toolbarSubtitle.setTextSize(11);
         titleBlock.addView(toolbarSubtitle);
         toolbar.addView(titleBlock, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        toolbar.addView(toolbarButton("分享", "分享此页面", () -> shareUrl(toolbarTitle.getText().toString(), detailWebView.getUrl())));
-        toolbar.addView(toolbarButton("✕", "关闭页面", this::closeDetail));
+        toolbar.addView(toolbarButton(getString(R.string.detail_share), getString(R.string.detail_share_label), () -> {
+            if (detailWebView != null) shareUrl(toolbarTitle.getText().toString(), detailWebView.getUrl());
+        }));
+        toolbar.addView(toolbarButton("✕", getString(R.string.detail_close_label), this::closeDetail));
         detailPanel.addView(toolbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58)));
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
@@ -291,7 +443,7 @@ public final class MainActivity extends Activity {
         errorPanel.setGravity(Gravity.CENTER);
         errorPanel.setPadding(dp(28), dp(28), dp(28), dp(28));
         TextView heading = new TextView(this);
-        heading.setText("暂时连接不上论坛");
+        heading.setText(R.string.forum_unavailable);
         heading.setTextSize(22);
         heading.setGravity(Gravity.CENTER);
         errorPanel.addView(heading);
@@ -303,10 +455,10 @@ public final class MainActivity extends Activity {
         errorPanel.addView(errorText, textParams);
         Button retry = new Button(this);
         retry.setTag("primary");
-        retry.setText("重新连接");
+        retry.setText(R.string.forum_reconnect);
         retry.setOnClickListener(v -> {
             String retryUrl = failedUrl;
-            if (isDownloadUrl(retryUrl)) { errorPanel.setVisibility(View.GONE); detailWebView.loadUrl(retryUrl); }
+            if (detailWebView != null && isDownloadUrl(retryUrl)) { errorPanel.setVisibility(View.GONE); detailWebView.loadUrl(retryUrl); }
         });
         errorPanel.addView(retry);
         errorPanel.setVisibility(View.GONE);
@@ -339,6 +491,8 @@ public final class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     private void configureWebView(WebView view) {
         WebSettings settings = view.getSettings();
+        // Required for the bundled React UI and provider-owned login flow. The
+        // native bridge is installed on the local shell only, never on details.
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
@@ -354,11 +508,66 @@ public final class MainActivity extends Activity {
         settings.setSaveFormData(false);
         lockPageZoom(settings);
         settings.setUseWideViewPort(true);
-        if (Build.VERSION.SDK_INT >= 26) settings.setSafeBrowsingEnabled(true);
+        settings.setSafeBrowsingEnabled(true);
         if (Build.VERSION.SDK_INT >= 29) settings.setForceDark(WebSettings.FORCE_DARK_OFF);
         settings.setUserAgentString(settings.getUserAgentString() + " OpenOriginAndroid/" + BuildConfig.VERSION_NAME);
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false);
         view.setDownloadListener((url, userAgent, disposition, mime, length) -> requestDownload(view, url, userAgent, disposition, mime));
+    }
+
+    private static final int ALLOW_UPDATE_ALERTS = 4004;
+    private boolean requestingAlertPermission;
+    private boolean alertScheduleFailed;
+
+    private String updateAlertStatus() {
+        try {
+            if (!UpdateAlerts.supported(this)) return "unsupported";
+            if (requestingAlertPermission) return "asking";
+            if (alertScheduleFailed) return "failed";
+            if (!UpdateAlerts.enabled(this)) return "off";
+            return UpdateAlerts.canNotify(this) ? "on" : "blocked";
+        } catch (RuntimeException unavailable) { return "failed"; }
+    }
+
+    private void publishAlertStatus(String status) {
+        if (appRouterReady && trustedMain()) {
+            mainWebView.evaluateJavascript("window.dispatchEvent(new CustomEvent('openorigin:update-alerts',{detail:"
+                    + JSONObject.quote(status) + "}))", null);
+        }
+    }
+
+    private void changeUpdateAlerts(boolean wanted) {
+        if (!trustedMain() || !hostResumed || !UpdateAlerts.supported(this) || requestingAlertPermission) return;
+        try {
+            alertScheduleFailed = !UpdateAlerts.setEnabled(this, wanted);
+            if (wanted && !alertScheduleFailed && Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                       != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestingAlertPermission = true;
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, ALLOW_UPDATE_ALERTS);
+                return;
+            }
+        } catch (RuntimeException unavailable) {
+            requestingAlertPermission = false;
+            alertScheduleFailed = true;
+        }
+        publishAlertStatus(updateAlertStatus());
+    }
+
+    private void refreshUpdateAlerts() {
+        if (!UpdateAlerts.supported(this) || requestingAlertPermission) return;
+        try {
+            alertScheduleFailed = UpdateAlerts.enabled(this) && !UpdateAlerts.reconcile(this);
+        } catch (RuntimeException unavailable) { alertScheduleFailed = true; }
+        publishAlertStatus(updateAlertStatus());
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == ALLOW_UPDATE_ALERTS) {
+            requestingAlertPermission = false;
+            refreshUpdateAlerts();
+        }
     }
 
     public final class NativeBridge {
@@ -378,6 +587,34 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void installAppUpdate() {
             runOnUiThread(() -> { if (trustedMain() && appUpdater != null) appUpdater.install(MainActivity.this); });
         }
+        @JavascriptInterface public String getUpdateAlerts() {
+            AtomicReference<String> result = new AtomicReference<>("unsupported");
+            CountDownLatch done = new CountDownLatch(1);
+            runOnUiThread(() -> {
+                try { if (trustedMain()) result.set(updateAlertStatus()); }
+                finally { done.countDown(); }
+            });
+            try { done.await(1500, TimeUnit.MILLISECONDS); }
+            catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+            return result.get();
+        }
+        @JavascriptInterface public void setUpdateAlerts(boolean wanted) {
+            runOnUiThread(() -> changeUpdateAlerts(wanted));
+        }
+        @JavascriptInterface public void openUpdateAlertSettings() {
+            runOnUiThread(() -> {
+                if (!hostResumed || !trustedMain() || !UpdateAlerts.supported(MainActivity.this)) return;
+                try {
+                    startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                } catch (RuntimeException unavailable) {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (RuntimeException ignored) { publishAlertStatus("failed"); }
+                }
+            });
+        }
         @JavascriptInterface public String getAppUpdateState() {
             AtomicReference<String> result = new AtomicReference<>(AppUpdater.unavailableState());
             CountDownLatch done = new CountDownLatch(1);
@@ -394,6 +631,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void ready() {
             runOnUiThread(() -> {
                 if (!trustedMain()) return;
+                cancelStartupWatchdog();
                 appRouterReady = true;
                 if (appNavigationInFlight) appNavigationRetryRequested = true;
                 else dispatchPendingAppPath();
@@ -420,7 +658,7 @@ public final class MainActivity extends Activity {
                 if (!trustedMain()) return;
                 githubOAuth = true;
                 githubProviderVisited = false;
-                toolbarTitle.setText("GitHub 登录");
+                toolbarTitle.setText(R.string.github_login);
                 showDetailPanel();
                 detailWebView.loadUrl(authorizeUrl);
             });
@@ -439,14 +677,22 @@ public final class MainActivity extends Activity {
         if (!isDestroyed() && trustedMain()) mainWebView.evaluateJavascript("window.dispatchEvent(new CustomEvent('openorigin:update',{detail:" + json + "}))", null);
     }
 
-    private final class MainClient extends WebViewClient {
+    private final class MainClient extends RendererClient {
+        @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            if (request.isForMainFrame() && isLocalAsset(request.getUrl())) recoverMain(view, R.string.recovery_startup);
+        }
+        @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+            if (request.isForMainFrame() && isLocalAsset(request.getUrl())) recoverMain(view, R.string.recovery_startup);
+        }
         @Override public void onPageFinished(WebView view, String url) {
             if (isLocalAsset(Uri.parse(url))) notifyMainResume();
         }
         @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+            if (view != mainWebView || retiring) return;
             ++mainDocumentGeneration;
             mainWebView.clearMediaSurface();
             appRouterReady = false;
+            armStartupWatchdog();
             appNavigationInFlight = false;
             appNavigationRetryRequested = false;
             cancelBlobFor(view);
@@ -483,7 +729,7 @@ public final class MainActivity extends Activity {
         @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) { handler.cancel(); }
     }
 
-    private final class DetailClient extends WebViewClient {
+    private final class DetailClient extends RendererClient {
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             // The site's OAuth start uses fetch(POST), which never reaches shouldOverrideUrlLoading.
             if (isForum(request.getUrl().toString()) && "/auth/github/start".equals(request.getUrl().getPath()) && "POST".equals(request.getMethod())) {
@@ -505,6 +751,7 @@ public final class MainActivity extends Activity {
             return true;
         }
         @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+            if (view != detailWebView || retiring) return;
             ++detailDocumentGeneration;
             cancelBlobFor(view);
             if (githubOAuth && isGithub(Uri.parse(url))) githubProviderVisited = true;
@@ -513,9 +760,10 @@ public final class MainActivity extends Activity {
             progress.setVisibility(View.VISIBLE);
             progress.setProgress(0);
             Uri location = Uri.parse(url);
-            toolbarSubtitle.setText(isGithub(location) ? "github.com · 登录授权" : isOfficialMedia(location) ? "media.openorigin.link" : FORUM_HOST);
+            toolbarSubtitle.setText(isGithub(location) ? getString(R.string.github_authorization) : isOfficialMedia(location) ? "media.openorigin.link" : FORUM_HOST);
         }
         @Override public void onPageFinished(WebView view, String url) {
+            if (view != detailWebView || retiring) return;
             progress.setVisibility(View.GONE);
             if (isForum(url)) {
                 String path = Uri.parse(url).getPath();
@@ -533,17 +781,17 @@ public final class MainActivity extends Activity {
                             + "const error=Array.from(document.querySelectorAll('[role=alert],.alert-danger,.o-auth-error,form[data-github-form] output')).some(e=>e.getClientRects().length&&e.textContent.trim());"
                             + "return !!account&&!unfinished&&!error})()";
                     view.evaluateJavascript(confirmSession, signedIn -> {
-                        if ("true".equals(signedIn) && detailVisible && url.equals(detailWebView.getUrl())) closeDetail();
+                        if (view == detailWebView && "true".equals(signedIn) && detailVisible && url.equals(detailWebView.getUrl())) closeDetail();
                     });
                 }
             }
         }
         @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-            if (request.isForMainFrame()) showNetworkError(request.getUrl().toString(), "检查网络后重试。账号和论坛内容会保留。");
+            if (view == detailWebView && request.isForMainFrame()) showNetworkError(request.getUrl().toString(), "检查网络后重试。账号和论坛内容会保留。");
         }
         @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
             handler.cancel();
-            showNetworkError(error.getUrl(), "连接证书未通过验证。请稍后重试，或在浏览器中查看连接状态。");
+            if (view == detailWebView) showNetworkError(error.getUrl(), "连接证书未通过验证。请稍后重试，或在浏览器中查看连接状态。");
         }
     }
 
@@ -551,38 +799,43 @@ public final class MainActivity extends Activity {
         private final boolean main;
         BrowserChrome(boolean main) { this.main = main; }
         @Override public void onReceivedTitle(WebView view, String title) {
-            if (!main && title != null && !title.isEmpty()) toolbarTitle.setText(title);
+            if (!main && view == detailWebView && title != null && !title.isEmpty()) toolbarTitle.setText(title);
         }
         @Override public void onProgressChanged(WebView view, int newProgress) {
-            if (!main) { progress.setProgress(newProgress); progress.setVisibility(newProgress >= 100 ? View.GONE : View.VISIBLE); }
+            if (!main && view == detailWebView) { progress.setProgress(newProgress); progress.setVisibility(newProgress >= 100 ? View.GONE : View.VISIBLE); }
         }
         @Override public boolean onCreateWindow(WebView view, boolean dialog, boolean userGesture, Message resultMsg) {
-            if (!userGesture) return false;
+            if (!userGesture || retiring || mainWebView == null) return false;
             WebView popup = new WebView(MainActivity.this);
             lockPageZoom(popup.getSettings());
             popup.getSettings().setJavaScriptEnabled(false);
             popup.getSettings().setAllowFileAccess(false);
             popup.getSettings().setAllowContentAccess(false);
             popup.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-            popup.setWebViewClient(new WebViewClient() {
+            popups.add(popup);
+            final int generation = documentGeneration(view);
+            popup.setWebViewClient(new RendererClient() {
                 private boolean routed;
                 private void redirect(WebView source, String url) {
                     if (routed || "about:blank".equals(url)) return;
                     routed = true;
-                    routeFrom(view, Uri.parse(url), true);
+                    if (!popups.contains(source)) return;
+                    WebView owner = main ? mainWebView : detailWebView;
+                    if (owner != null && documentGeneration(owner) == generation) routeFrom(owner, Uri.parse(url), true);
                     source.stopLoading();
-                    source.post(source::destroy);
+                    root.post(() -> releasePopup(source));
                 }
                 @Override public boolean shouldOverrideUrlLoading(WebView source, WebResourceRequest request) { redirect(source, request.getUrl().toString()); return true; }
                 @Override public void onPageStarted(WebView source, String url, android.graphics.Bitmap favicon) { redirect(source, url); }
-                @Override public void onReceivedSslError(WebView source, SslErrorHandler handler, SslError error) { handler.cancel(); source.destroy(); }
+                @Override public void onReceivedSslError(WebView source, SslErrorHandler handler, SslError error) { handler.cancel(); releasePopup(source); }
             });
             ((WebView.WebViewTransport) resultMsg.obj).setWebView(popup);
             resultMsg.sendToTarget();
             return true;
         }
+        @Override public void onCloseWindow(WebView window) { releasePopup(window); }
         @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-            if (pendingCard != null || !(main ? trustedMain() : isForum(view.getUrl()))) { callback.onReceiveValue(null); return true; }
+            if (view != (main ? mainWebView : detailWebView) || pendingCard != null || !(main ? trustedMain() : isForum(view.getUrl()))) { callback.onReceiveValue(null); return true; }
             if (fileCallback != null) fileCallback.onReceiveValue(null);
             fileCallback = callback;
             fileChooserOwner = view;
@@ -599,26 +852,33 @@ public final class MainActivity extends Activity {
             catch (ActivityNotFoundException ignored) { fileCallback.onReceiveValue(null); fileCallback = null; toast("未找到可用的文件选择器"); }
             return true;
         }
+        private void showPageDialog(WebView view, AlertDialog.Builder builder) {
+            if (retiring || isFinishing() || isDestroyed() || view != (main ? mainWebView : detailWebView)) return;
+            AlertDialog dialog = builder.create();
+            pageDialogs.put(dialog, view);
+            dialog.setOnDismissListener(d -> pageDialogs.remove(dialog));
+            dialog.show();
+        }
         @Override public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
-            new AlertDialog.Builder(MainActivity.this).setTitle("openorigin").setMessage(message)
-                    .setPositiveButton("确定", (d, w) -> result.confirm()).setOnCancelListener(d -> result.cancel()).show();
+            showPageDialog(view, new AlertDialog.Builder(MainActivity.this).setTitle(R.string.app_name).setMessage(message)
+                    .setPositiveButton(R.string.page_confirm, (d, w) -> result.confirm()).setOnCancelListener(d -> result.cancel()));
             return true;
         }
         @Override public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
-            new AlertDialog.Builder(MainActivity.this).setTitle("openorigin").setMessage(message)
-                    .setPositiveButton("确定", (d, w) -> result.confirm()).setNegativeButton("取消", (d, w) -> result.cancel())
-                    .setOnCancelListener(d -> result.cancel()).show();
+            showPageDialog(view, new AlertDialog.Builder(MainActivity.this).setTitle(R.string.app_name).setMessage(message)
+                    .setPositiveButton(R.string.page_confirm, (d, w) -> result.confirm()).setNegativeButton(R.string.page_cancel, (d, w) -> result.cancel())
+                    .setOnCancelListener(d -> result.cancel()));
             return true;
         }
         @Override public boolean onJsBeforeUnload(WebView view, String url, String message, JsResult result) {
-            return onJsConfirm(view, url, "离开当前页面？尚未提交的内容可能不会保存。", result);
+            return onJsConfirm(view, url, getString(R.string.page_before_unload), result);
         }
         @Override public boolean onJsPrompt(WebView view, String url, String message, String defaultValue, JsPromptResult result) {
             EditText input = new EditText(MainActivity.this);
             input.setText(defaultValue);
-            new AlertDialog.Builder(MainActivity.this).setTitle("openorigin").setMessage(message).setView(input)
-                    .setPositiveButton("确定", (d, w) -> result.confirm(input.getText().toString()))
-                    .setNegativeButton("取消", (d, w) -> result.cancel()).setOnCancelListener(d -> result.cancel()).show();
+            showPageDialog(view, new AlertDialog.Builder(MainActivity.this).setTitle(R.string.app_name).setMessage(message).setView(input)
+                    .setPositiveButton(R.string.page_confirm, (d, w) -> result.confirm(input.getText().toString()))
+                    .setNegativeButton(R.string.page_cancel, (d, w) -> result.cancel()).setOnCancelListener(d -> result.cancel()));
             return true;
         }
         @Override public void onPermissionRequest(PermissionRequest request) { request.deny(); }
@@ -638,6 +898,7 @@ public final class MainActivity extends Activity {
     }
 
     private void routeFrom(WebView owner, Uri uri, boolean userGesture) {
+        if (mainWebView == null || retiring || (owner != mainWebView && owner != detailWebView)) return;
         if (isSupportedBlob(uri.toString())) { requestDownload(owner, uri.toString(), owner.getSettings().getUserAgentString(), null, null); return; }
         if (owner == mainWebView && isDownloadUrl(uri.toString())) { queueAppPath(uri.toString()); return; }
         if (isOfficialMedia(uri)) { requestDownload(owner, uri.toString(), owner.getSettings().getUserAgentString(), null, null); return; }
@@ -670,7 +931,7 @@ public final class MainActivity extends Activity {
             if (pendingAppPath != null && (retry || !destination.equals(pendingAppPath))) dispatchPendingAppPath();
         });
     }
-    private boolean trustedMain() { String url = mainWebView.getUrl(); return url != null && isLocalAsset(Uri.parse(url)); }
+    private boolean trustedMain() { String url = mainWebView == null || retiring ? null : mainWebView.getUrl(); return url != null && isLocalAsset(Uri.parse(url)); }
     private int documentGeneration(WebView view) { return view == mainWebView ? mainDocumentGeneration : detailDocumentGeneration; }
     private void installForumCompatibility(WebView view) {
         if (!isForum(view.getUrl()) || isLocalAsset(Uri.parse(view.getUrl()))) return;
@@ -692,11 +953,20 @@ public final class MainActivity extends Activity {
         if (!isDownloadUrl(url)) return;
         githubOAuth = false;
         githubProviderVisited = false;
-        toolbarTitle.setText("openorigin");
+        toolbarTitle.setText(R.string.app_name);
         showDetailPanel();
         detailWebView.loadUrl(url);
     }
     private void showDetailPanel() {
+        if (detailWebView == null) {
+            // Only create a replacement when the user opens another detail page.
+            detailWebView = new PageWebView(this);
+            ((FrameLayout) errorPanel.getParent()).addView(detailWebView, 0, matchParent());
+            configureWebView(detailWebView);
+            detailWebView.setWebViewClient(new DetailClient());
+            detailWebView.setWebChromeClient(new BrowserChrome(false));
+            applyTheme();
+        }
         boolean entering = !detailVisible || detailClosing;
         ++detailMotionGeneration;
         detailPanel.animate().cancel();
@@ -743,7 +1013,7 @@ public final class MainActivity extends Activity {
         if (detailVisible) {
             if (detailWebView.canGoBack()) { errorPanel.setVisibility(View.GONE); detailWebView.goBack(); }
             else closeDetail();
-        } else mainWebView.evaluateJavascript("window.dispatchEvent(new Event('openorigin:back'))", null);
+        } else if (mainWebView != null) mainWebView.evaluateJavascript("window.dispatchEvent(new Event('openorigin:back'))", null);
     }
     private void registerSystemBackCallback() {
         if (Build.VERSION.SDK_INT >= 33) {
@@ -752,20 +1022,25 @@ public final class MainActivity extends Activity {
     }
     private static final class Api33BackNavigation {
         static Runnable register(Activity activity, Runnable onBack) {
+            if (Build.VERSION.SDK_INT < 33) return null;
             android.window.OnBackInvokedDispatcher dispatcher = activity.getOnBackInvokedDispatcher();
             android.window.OnBackInvokedCallback callback = onBack::run;
             dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
-            return () -> dispatcher.unregisterOnBackInvokedCallback(callback);
+            return () -> {
+                if (Build.VERSION.SDK_INT >= 33) dispatcher.unregisterOnBackInvokedCallback(callback);
+            };
         }
     }
     @Override public void onBackPressed() { handleSystemBack(); }
     private void handleSystemBack() {
-        if (systemBackInFlight || isFinishing() || isDestroyed()) return;
+        if (retiring || systemBackInFlight || isFinishing() || isDestroyed()) return;
+        if (mainWebView == null || compatibilityPanel != null) { finish(); return; }
         if (detailVisible || fullScreenVideo != null) navigateBack();
         else {
             systemBackInFlight = true;
             mainWebView.evaluateJavascript("(()=>{const e=new Event('openorigin:back',{cancelable:true});return !window.dispatchEvent(e)})()", handled -> {
                 systemBackInFlight = false;
+                if (mainWebView == null || retiring) return;
                 if (!"true".equals(handled) && !isFinishing() && !isDestroyed()) MainActivity.super.onBackPressed();
             });
         }
@@ -900,6 +1175,7 @@ public final class MainActivity extends Activity {
         return filename.isEmpty() ? "openorigin-download" : filename;
     }
     private void requestDownload(WebView owner, String url, String userAgent, String disposition, String mime, String suggestedName) {
+        if (retiring || mainWebView == null || (owner != mainWebView && owner != detailWebView)) return;
         boolean blob = isSupportedBlob(url);
         if ((!blob && !isDownloadUrl(url)) || !(owner == mainWebView ? trustedMain() : isDownloadUrl(owner.getUrl()))) { toast("附件链接不受支持，请重新加载帖子后重试"); return; }
         if (pendingCard != null || pendingDownload != null || activeBlob != null) { toast("请先完成当前文件的保存"); return; }
@@ -1174,8 +1450,15 @@ public final class MainActivity extends Activity {
         int accent = Color.parseColor(dark ? "#2A67B5" : "#005DD1");
         root.setBackgroundColor(background);
         root.setStatusBarSurfaceColor(surface);
-        mainWebView.setBackgroundColor(background);
-        detailWebView.setBackgroundColor(surface);
+        if (mainWebView != null) mainWebView.setBackgroundColor(background);
+        if (detailWebView != null) detailWebView.setBackgroundColor(surface);
+        if (recoveryContent != null) {
+            for (int i = 0; i < recoveryContent.getChildCount(); i++) {
+                View child = recoveryContent.getChildAt(i);
+                if (child instanceof Button) styleActionButton((Button) child, dark, text);
+                else if (child instanceof TextView) ((TextView) child).setTextColor(text);
+            }
+        }
         toolbar.setBackgroundColor(surface);
         errorPanel.setBackgroundColor(background);
         if (compatibilityPanel != null) {
@@ -1208,7 +1491,7 @@ public final class MainActivity extends Activity {
                 controller.setSystemBarsAppearance(dark ? 0 : appearance, appearance);
             }
         }
-        if (detailWebView != null && isForum(detailWebView.getUrl())) installForumCompatibility(detailWebView);
+        if (mainWebView != null && detailWebView != null && isForum(detailWebView.getUrl())) installForumCompatibility(detailWebView);
     }
     private void styleActionButton(Button button, boolean dark, int textColor) {
         GradientDrawable background = new GradientDrawable();
@@ -1223,19 +1506,30 @@ public final class MainActivity extends Activity {
     @Override public void onConfigurationChanged(Configuration configuration) { super.onConfigurationChanged(configuration); if ("system".equals(theme)) applyTheme(); }
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); handleIntent(intent); }
     private void handleIntent(Intent intent) {
+        if (intent != null && UpdateAlerts.ACTION_OPEN.equals(intent.getAction()) && UpdateAlerts.supported(this)) {
+            // No URL, filename or download parameters are accepted from the notification.
+            setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN));
+            queueAppPath("https://openorigin.link/__openorigin_app__/about#release-notice");
+            return;
+        }
         if (intent != null && intent.getData() != null && isDownloadUrl(intent.getData().toString())) queueAppPath(intent.getData().toString());
     }
     @Override protected void onPause() {
         hostResumed = false;
+        cancelStartupWatchdog();
         if (mainWebView != null) mainWebView.clearMediaSurface();
         if (mainWebView != null) mainWebView.evaluateJavascript("window.__openoriginNativeActive=false;window.dispatchEvent(new Event('openorigin:pause'))", null);
         if (appUpdater != null) appUpdater.onHostPause(); CookieManager.getInstance().flush(); super.onPause();
     }
     @Override protected void onResume() {
         super.onResume(); hostResumed = true; if (appUpdater != null) appUpdater.onHostResume();
+        refreshUpdateAlerts();
+        armStartupWatchdog();
         if (mainWebView != null) notifyMainResume();
     }
     @Override protected void onDestroy() {
+        retiring = true;
+        cancelStartupWatchdog();
         ++mainDocumentGeneration;
         pendingCard = null;
         if (unregisterSystemBack != null) { unregisterSystemBack.run(); unregisterSystemBack = null; }
@@ -1245,9 +1539,13 @@ public final class MainActivity extends Activity {
         if (activeBlob != null) activeBlob.cancel(false);
         ++detailMotionGeneration;
         detailPanel.animate().cancel();
-        mainWebView.removeJavascriptInterface("OpenOriginAndroid");
-        mainWebView.destroy();
-        detailWebView.destroy();
+        for (WebView popup : new ArrayList<>(popups)) releasePopup(popup);
+        if (mainWebView != null) mainWebView.removeJavascriptInterface("OpenOriginAndroid");
+        WebView oldMain = mainWebView, oldDetail = detailWebView;
+        mainWebView = null;
+        detailWebView = null;
+        disposeWebView(oldMain);
+        disposeWebView(oldDetail);
         downloads.shutdown();
         super.onDestroy();
     }

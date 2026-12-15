@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from 'konsta/react';
-import { ArrowLeft, ArrowRight, Check, ChevronRight, CircleAlert, Download, LoaderCircle, LogIn, Medal, RefreshCw, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronRight, CircleAlert, Download, LoaderCircle, LogIn, Medal, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import type { HomeData } from '../lib/forum';
 import { useUiText } from '../lib/ui-language';
 import { CalendarGrid, CalendarPanel, CheckinCard } from './CheckinCards';
@@ -25,6 +25,7 @@ import Wardrobe from './Wardrobe';
 import { EventEntry, EventOverview, RankEntry, RankTabs } from './CompetitionCards';
 import ZipUnlockDialog from './ZipUnlockDialog';
 import ForumPageTools from './ForumPageTools';
+import ForumPageDiscussion from './ForumPageDiscussion';
 import { submitZipUnlock, type ZipUnlockContext } from '../lib/coins';
 import ForumTopicCard, { ForumAvatar, ForumTopicMetrics } from './ForumTopicCard';
 
@@ -433,7 +434,7 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
             index++;
           }
           return <article className={`oo-forum-message${unread ? ' is-unread' : ''}`} key={node.key} data-page-anchor={node.anchor}>
-            <NotificationCard title={title.text} href={title.href || node.message.href} body={body.join('\n')} time={node.message.time}
+            <NotificationCard title={title.text} caseUpdate={node.message.caseUpdate} href={node.message.href || title.href} body={body.join('\n')} time={node.message.time}
               staff={noticePages[0]?.kind === 'staff'} unread={unread} unreadLabel={node.message.unreadLabel} messageId={messageId}
               onOpen={href => { if (unread) reads.open(messageId); navigate(href); }} />
             {render(rest.slice(index))}
@@ -486,7 +487,15 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
       }
       if (node.kind === 'discussion') {
         const key = node.discussionKey, state = remote[key];
-        return <section className="oo-forum-remote" key={node.key}><button type="button" disabled={blocked || state?.loading} onClick={() => void expand(key, false)}>{state?.loading ? <LoaderCircle size={16} className="oo-spin" /> : <RefreshCw size={15} />}{state?.data ? `刷新${node.label}` : node.label}</button>{state?.error && <p role="alert">{state.error}</p>}{state?.data && render(state.data.nodes)}</section>;
+        const composer = state?.data?.composerKey ? formModels.get(state.data.composerKey) : undefined;
+        return <ForumPageDiscussion key={identity + ':' + key} label={node.label} state={state} render={render}
+          disabled={blocked || !!busy} load={() => void expand(key, false)}
+          composer={accountStateCurrent ? composer : undefined} values={composer && drafts[composer.key]}
+          change={(name, value) => { if (composer) update(composer, name, value); }}
+          submit={(buttonKey, values) => {
+            if (composer && accountStateCurrent && !blocked && !busy && !needsReload)
+              void execute({ formKey: composer.key, buttonKey, values });
+          }} needsReload={needsReload} />;
       }
       if (node.kind === 'unavailable' && node.reason === '此操作需在论坛网页中完成。') {
         const rest = nodes.filter((n): n is typeof node => n.kind === 'unavailable' && n.reason === node.reason);
@@ -514,8 +523,17 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
         <button type="button" onClick={() => setRevision(value => value + 1)}>{t('刷新')}</button></div> :
        readingNotices && reads.failed && <div className="oo-forum-error" role="status"><CircleAlert size={18} /><p>{t('已读状态未同步')}</p>
         <button type="button" onClick={reads.retry}>{t('重试')}</button></div>}
-      {pageCurrent && accountStateCurrent && notice && <div className="oo-forum-notice" role="status">{noticeConfirmed ? <Check size={17} /> : <CircleAlert size={17} />}<p>{notice}</p></div>}
+      {pageCurrent && accountStateCurrent && notice && <div className="oo-forum-notice" role="status">{noticeConfirmed ? <Check size={17} /> : <CircleAlert size={17} />}<p>{notice}</p>
+        <button type="button" aria-label={t('关闭操作提示')} onClick={() => setNotice('')}><X size={18} /></button></div>}
       {pageCurrent && accountStateCurrent && details.length > 0 && <section className="oo-forum-response"><h2>{t("服务器返回的结果")}</h2><p>{t("此内容仅在当前页面显示，请按需保存。")}</p><pre>{details.join('\n')}</pre></section>}
+      {pageCurrent && accountStateCurrent && page?.status === 'ready' && page.emptyCases && !switching &&
+        <section className="oo-case-empty">
+          <strong><ShieldCheck size={20} aria-hidden="true" />{t('收到案件更新提醒？')}</strong>
+          <p>{t('论坛当前没有返回处置或申诉记录。可到站务通知中按时间查看相关说明。')}</p>
+          <button type="button" disabled={blocked || Boolean(busy) || zipBusy} onClick={() => navigate('/notice?view=staff')}>
+            {t('查看站务通知')}<ChevronRight size={16} aria-hidden="true" />
+          </button>
+        </section>}
       {(loading && !page) || !pageCurrent ? <div className="oo-forum-state" role="status"><LoaderCircle className="oo-spin" size={26} /><p>{t("正在读取社区数据…")}</p></div> : page?.status === 'login_required' ? <div className="oo-forum-state"><LogIn size={34} /><h2>{t("登录后继续")}</h2><p>{t("此功能需要使用社区账号。")}</p><Button rounded onClick={onLogin}>{t("登录账号")}<ArrowRight size={17} /></Button></div> : page?.status === 'ready' ? render(page.nodes) : error ? null : <div className="oo-forum-state"><CircleAlert size={31} /><h2>{t("当前内容暂未能读取")}</h2><p>{page?.issues.join(' ') || '没有取得已识别的数据，请重新读取后再操作。'}</p><Button rounded tonal onClick={() => setRevision((value) => value + 1)}>{t("重新读取")}<RefreshCw size={16} /></Button></div>}
       {pageCurrent && page?.status === 'ready' && page.issues.map((issue, index) => <p className="oo-forum-unavailable" key={index}>{issue}</p>)}
     </div>

@@ -1,0 +1,61 @@
+.oo-cool-profile .oo-profile-overview {
+  align-items: stretch; padding: 16px; gap: 14px; min-height: 0; border: 0;
+  background: var(--oo-surface);
+  background-image: linear-gradient(115deg, var(--oo-primary-soft), transparent 92%);
+}
+.oo-profile-intro { display: flex; align-items: center; gap: 13px; }
+.oo-profile-intro > span, .oo-profile-overview .oo-cool-profile-identity .oo-profile-avatar {
+  display: grid; place-items: center; flex: none; width: 52px; height: 52px;
+  border-radius: 50%; background: var(--oo-surface); color: var(--oo-primary-strong);
+  box-shadow: 0 0 0 1px var(--oo-outline);
+}
+.oo-profile-intro > div { min-width: 0; overflow-wrap: anywhere; }
+.oo-profile-intro strong { font-size: 18px; line-height: 1.45; font-weight: 650; }
+.oo-profile-intro p { margin: 2px 0 0; font-size: 13px; line-height: 1.55; color: var(--oo-secondary); }
+.oo-profile-entry { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.oo-profile-entry button, .oo-profile-overview .oo-profile-edit {
+  margin: 0; padding: 9px 12px; min-height: 44px; border: 1px solid var(--oo-outline);
+  width: 100%; max-width: none; background: var(--oo-surface); color: var(--oo-primary-strong);
+  border-radius: 24px; line-height: 1.5; font-size: 14px; font-weight: 600; overflow-wrap: anywhere;
+}
+.oo-profile-entry .oo-cool-login-button { background: var(--oo-primary); color: white; border-color: transparent; }
+.oo-profile-overview .oo-profile-edit { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.oo-cool-profile .oo-profile-overview.is-member > .oo-cool-profile-identity {
+  min-height: 54px; padding: 0; gap: 12px; text-align: start; border-radius: 12px;
+}
+.oo-profile-overview .oo-cool-profile-identity strong { font-weight: 650; text-align: start; }
+.oo-profile-overview .oo-cool-profile-identity > .oo-profile-identity-action { padding-inline: 0; font-size: 13px; background: transparent; }
+.oo-profile-overview .oo-cool-profile-identity strong > small { color: var(--oo-primary-strong); background: var(--oo-surface); font-size: 12px; }
+.oo-cool-profile .oo-profile-wallet { margin-bottom: 12px; border: 0; padding: 14px 16px; text-align: start; overflow-wrap: anywhere; }
+.oo-profile-wallet .oo-profile-wallet-icon { border-radius: 15px; background: #fff1da; color: #9a5504; }
+.dark .oo-profile-wallet .oo-profile-wallet-icon { background: #402f1d; color: #ffd39b; }
+.oo-cool-profile .oo-profile-collection { border: 0; padding-bottom: 0; }
+.oo-profile-collection > button > .oo-profile-feature-icon[data-icon=saved] { color: #935303; background: #fff1da; }
+.oo-profile-collection > button > .oo-profile-feature-icon:is([data-icon=events],[data-icon=history]) { color: #06756d; background: #dff6ef; }
+.oo-profile-collection > button > .oo-profile-feature-icon:is([data-icon=wardrobe],[data-icon=night]) { color: #6c44ad; background: #f1eafd; }
+.dark .oo-profile-collection > button > .oo-profile-feature-icon[data-icon=saved] { color: #ffd39b; background: #402f1d; }
+.dark .oo-profile-collection > button > .oo-profile-feature-icon:is([data-icon=events],[data-icon=history]) { color: #99e5d6; background: #123630; }
+.dark .oo-profile-collection > button > .oo-profile-feature-icon:is([data-icon=wardrobe],[data-icon=night]) { color: #d9bcff; background: #35294d; }
+.oo-profile-links {
+  grid-column: 1/-1; display: grid; grid-template-columns: minmax(0,1fr);
+  padding: 2px 16px 4px; margin-top: 4px; border-top: 1px solid var(--oo-outline);
+}
+.oo-profile-links button {
+  display: flex; align-items: center; gap: 10px; border: 0; text-align: start;
+  width: 100%; min-height: 54px; padding: 9px 0; color: var(--oo-text);
+  font-size: 15px; line-height: 1.45; background: transparent;
+}
+.oo-profile-links button + button { border-top: 1px solid var(--oo-outline); }
+.oo-profile-links button svg { color: var(--oo-secondary); }
+.oo-profile-links button svg:first-child { color: var(--oo-primary-strong); }
+.oo-profile-links button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.oo-profile-links bdi { max-width: 38%; font-size: 13px; color: var(--oo-secondary); overflow-wrap: anywhere; }
+.oo-profile-overview button:active { opacity: .75; }
+@media (max-width: 359px) {
+  .oo-cool-profile .oo-profile-overview { padding: 14px 12px; }
+  .oo-profile-intro { gap: 10px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .oo-profile-overview button, .oo-profile-links button { transition: transform .15s ease-out, opacity .15s; }
+  .oo-profile-overview button:active, .oo-profile-links button:active { transform: scale(.98); }
+}

@@ -6,6 +6,7 @@ export interface InboxMessage {
   id: string;
   /** The server's notification ID. Never derive it from a post link or DOM position. */
   messageId?: string;
+  caseUpdate?: boolean;
   title: string;
   body: string;
   href: string;
@@ -39,10 +40,10 @@ export const messageRoutes: Record<MessageKind, string> = {
 
 const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim() || '';
 
-function inboxPath(value: string | null | undefined, fallback?: string): string | undefined {
+function inboxPath(value: string | null | undefined, sourcePath: string, fallback?: string): string | undefined {
   if (!value) return fallback;
   try {
-    const url = new URL(forumUrl(value));
+    const url = new URL(forumUrl(new URL(value, new URL(sourcePath, FORUM_ORIGIN)).href));
     if (!['/', '/notice', '/msg'].includes(url.pathname)) return fallback;
     return url.pathname + url.search + url.hash;
   } catch {
@@ -61,18 +62,45 @@ function imageUrl(value: string | null): string | undefined {
   }
 }
 
-function rowDestination(row: Element, sourcePath: string): string {
-  // A selector list returns links in document order: an excerpt or
-  // avatar could win over the actual “查看帖子” destination.
-  const links = ['.o-message-actions a[href]', 'h2 a[href]', 'a[href]']
-    .flatMap(selector => Array.from(row.querySelectorAll(selector)));
-  for (const link of links) {
-    if (link.closest('.o-message-body, .o-content, blockquote, form')) continue;
-    const href = inboxPath(link.getAttribute('href'));
-    if (href) return href;
-  }
-  const hash = row.id ? '#' + encodeURIComponent(row.id) : '';
-  return sourcePath + hash;
+// Share the row's actual destination between the compact inbox and the full notice page.
+// A notification ID is a read receipt identifier, not a case or staff-message ID.
+export function noticeRowTarget(row: Element, sourcePath: string) {
+  const excluded = '.o-message-body,.o-content,blockquote,pre,form,[hidden],[aria-hidden="true"],[aria-disabled="true"],[disabled],.disabled,.is-disabled';
+  const own = (element: Element) => !element.closest(excluded) && element.closest('.o-message-item,.o-staff-detail') === row;
+  const heading = Array.from(row.querySelectorAll('h2')).find(own);
+  const title = text(heading);
+  const caseUpdate = /站务案件.*更新/.test(title) || undefined;
+  const options = Array.from(row.querySelectorAll('a[href]')).flatMap(link => {
+    if (!own(link) || link.matches('[download],[data-download-ready],[data-ob-zip-dl]')) return [];
+    const value = link.getAttribute('href')?.trim();
+    if (!value || value === '#') return [];
+    let url: URL;
+    try { url = new URL(forumUrl(new URL(value, new URL(sourcePath, FORUM_ORIGIN)).href)); }
+    catch { return []; }
+    const account = url.pathname === '/account' || url.pathname === '/appeal';
+    const notice = url.pathname === '/notice';
+    const label = text(link) || link.getAttribute('aria-label') || '';
+    const action = (notice && /^查看通知\s*[→›»]?$/.test(label)) ||
+      ((notice || account) && /^查看详情\s*[→›»]?$/.test(label)) ||
+      (url.pathname === '/msg' && link.closest('.o-message-actions') && /^查看(?:帖子|主题|回复)\s*[→›»]?$/.test(label));
+    const header = !!heading?.contains(link);
+    if (account && !action && !(caseUpdate && (header || link.closest('.o-message-actions')))) return [];
+    if (!account && !notice && !['/', '/msg'].includes(url.pathname)) return [];
+    const href = url.pathname + url.search + url.hash;
+    // Prefer a concrete detail over the generic case list, even if the list comes first.
+    if (caseUpdate) {
+      if ((!account && !notice) || (!action && !header && !link.closest('.o-message-actions'))) return [];
+      if (notice && url.searchParams.get('view') === 'letters') return [];
+      if (!action && !header && /通知偏好|账号设置|个人中心/.test(label)) return [];
+      const specific = !!url.hash || Array.from(url.searchParams.keys()).some(k =>
+        !['view', 'filter', 'kind', 'url', 'read', 'page', 'tab'].includes(k) && !!url.searchParams.get(k));
+      const priority = (specific ? 10 : 0) + (notice && url.searchParams.get('view') === 'staff' && specific ? 5 : 0);
+      return [{ link, href, priority: priority + (action ? 3 : header ? 2 : 1), action }];
+    }
+    return [{ link, href, priority: action ? 4 : link.closest('.o-message-actions') ? 3 : header ? 2 : 1, action }];
+  });
+  const selected = options.sort((a, b) => b.priority - a.priority)[0];
+  return { title, caseUpdate, href: selected?.href, action: selected?.action ? selected.link : undefined };
 }
 
 const validId = (id: string) => /^[1-9]\d{0,18}$/.test(id);
@@ -113,7 +141,7 @@ export function parseMessageInbox(html: string, kind: MessageKind, sourcePath = 
     const contacts = Array.from(doc.querySelectorAll('.o-dm-contact'));
     base.items = contacts.flatMap((row, index) => {
       const title = text(row.querySelector('strong'));
-      const href = inboxPath(row.getAttribute('href'));
+      const href = inboxPath(row.getAttribute('href'), sourcePath);
       if (!title || !href) return [];
       const unreadLabel = text(row.querySelector('.o-dm-unread-badge'));
       return [{
@@ -138,16 +166,16 @@ export function parseMessageInbox(html: string, kind: MessageKind, sourcePath = 
     const rows = Array.from(doc.querySelectorAll('.o-message-item')).filter(row =>
       !row.parentElement?.closest('.o-message-item, .o-message-body, .o-content, blockquote, form'));
     base.items = rows.flatMap((row, index) => {
-      const title = text(row.querySelector('h2'));
+      const { title, caseUpdate, href: destination } = noticeRowTarget(row, sourcePath);
       if (!title) return [];
       // An index-based fallback is only unique within one response, not across refreshes.
       const state = parseInboxRowState(row);
       if (!row.id && !state.messageId) base.hasPositionalIds = true;
-      const href = rowDestination(row, sourcePath);
+      const href = destination || (row.id ? sourcePath.split('#')[0] + '#' + encodeURIComponent(row.id) : sourcePath);
       const author = text(row.querySelector('header a[href^="/user"]'));
       return [{
         id: state.messageId ? `${kind}:${state.messageId}` : row.id || `${kind}:${sourcePath}:${index}:${href}`,
-        title,
+        title, caseUpdate,
         body: text(row.querySelector('.o-message-body')),
         href,
         author: author || undefined,
@@ -167,13 +195,13 @@ export function parseMessageInbox(html: string, kind: MessageKind, sourcePath = 
 
   const paging = kind === 'letters' ? doc.querySelector('.o-dm-contacts .o-pagination') : doc.querySelector('.o-message-panel .o-pagination, .o-ui-inbox-main .o-pagination');
   const next = Array.from(paging?.querySelectorAll('a[href]') || []).find((link) => !link.closest('.disabled, [aria-disabled="true"]') && (link.getAttribute('rel') === 'next' || /下一页|下页|^next$|^[›»→]$/i.test(text(link) || link.getAttribute('aria-label') || '')));
-  const nextUrl = inboxPath(next?.getAttribute('href'));
+  const nextUrl = inboxPath(next?.getAttribute('href'), sourcePath);
   if (nextUrl && new URL(nextUrl, FORUM_ORIGIN).pathname === '/notice') base.nextUrl = nextUrl;
   return base;
 }
 
 export async function loadMessageInbox(kind: MessageKind, signal?: AbortSignal, pagePath?: string): Promise<MessageInbox> {
-  const sourcePath = inboxPath(pagePath, messageRoutes[kind])!;
+  const sourcePath = inboxPath(pagePath, messageRoutes[kind], messageRoutes[kind])!;
   if (new URL(sourcePath, FORUM_ORIGIN).pathname !== '/notice') throw new Error('消息分页链接无效，请重新刷新。');
   const controller = new AbortController();
   const onAbort = () => controller.abort();

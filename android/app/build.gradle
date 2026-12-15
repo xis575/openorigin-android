@@ -73,8 +73,8 @@ android {
         applicationId 'link.openorigin.app'
         minSdk 26
         targetSdk 35
-        versionCode 28
-        versionName '1.5.10'
+        versionCode 32
+        versionName '1.5.14'
         buildConfigField 'String', 'UPDATE_REPOSITORY', groovy.json.JsonOutput.toJson(updateRepository)
     }
 
@@ -115,4 +115,9 @@ androidComponents {
     onVariants(selector().all()) { variant ->
         variant.instrumentation.transformClassesWith(OpenOriginApksigAndroid26, InstrumentationScope.ALL) { }
     }
+}
+
+// Lint the complete release variant, not only the fatal subset run by AGP.
+tasks.matching { it.name == 'assembleRelease' || it.name == 'bundleRelease' }.configureEach {
+    dependsOn 'lintRelease'
 }

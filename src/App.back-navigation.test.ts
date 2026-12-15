@@ -42,7 +42,7 @@ vi.mock('./components/ForumPage', () => ({ default: ({ path, onBack, onNavigate,
     ].map(([label, href]) => createElement('button', { key: label, onClick: () => onSelectSection!(href) }, label)),
   ),
 }));
-vi.mock('./components/AboutApp', () => ({ default: ({ onBack }: { onBack: () => void }) => createElement('section', { 'aria-label': '关于 App' }, createElement('button', { 'aria-label': '返回', onClick: onBack }, '返回')) }));
+vi.mock('./components/AboutApp', () => ({ default: ({ onBack, notificationCheck }: { onBack: () => void; notificationCheck?: number }) => createElement('section', { 'aria-label': '关于 App', 'data-check': notificationCheck }, createElement('button', { 'aria-label': '返回', onClick: onBack }, '返回')) }));
 
 const fixture: HomeData = { sections: [], latest: [], announcements: [], events: [], user: null };
 const walletFixture = { balance: { label: '可用O币', value: '12' }, totals: [], earn: { title: '获取', description: '', rules: [] }, spend: { title: '使用', description: '', rules: [] }, entries: [] };
@@ -113,6 +113,32 @@ async function back(method: 'toolbar' | 'android', label: string) {
 }
 
 describe('真实 App 页面历史：每次返回只退出一级', () => {
+  it('从通知打开版本页并核对；重复点击不叠加，手动再次进入不重复触发', async () => {
+    const alert = () => act(async () => openForumPage('/__openorigin_app__/about#release-notice'));
+    await alert();
+    expect(location.hash).toBe('#about');
+    expect(panel('关于 App').dataset.check).toBe('1');
+    const before = history.length;
+    await alert();
+    expect(panel('关于 App').dataset.check).toBe('2');
+    expect(history.length).toBe(before);
+    await back('android', '关于 App');
+    expect(location.hash).toBe('#profile');
+    await act(async () => openForumPage('/__openorigin_app__/about'));
+    expect(panel('关于 App').dataset.check).toBe('0');
+  });
+
+  it('点击通知不会打断编辑器或清空草稿所在的页面', async () => {
+    await act(async () => openForumPage('/edit?id=41'));
+    const editor = panel('合成编辑器');
+    const before = history.length;
+    await act(async () => openForumPage('/__openorigin_app__/about#release-notice'));
+    expect(history.length).toBe(before);
+    expect(panel('合成编辑器')).toBe(editor);
+    expect(location.hash).toBe('#editor');
+    expect(host.querySelector('[aria-label="关于 App"]')).toBeNull();
+  });
+
   it.each(['profile', 'tools'] as const)('%s钱包入口：单次系统返回恢复真实父页面', async source => {
     if (source === 'tools') await clickText('更多');
     await clickText('O币钱包', panel(source === 'tools' ? '社区功能' : '个人中心'));

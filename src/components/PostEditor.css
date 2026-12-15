@@ -3,7 +3,11 @@
 .oo-editor-header > button { display: grid; place-items: center; min-height: 48px; min-width: 44px; padding: 8px; border: 0; background: transparent; color: var(--oo-text); font-size: 12px; }
 .oo-editor-header > div { flex: 1; min-width: 0; padding-left: 8px; }
 .oo-editor-header h1 { margin: 0; font-size: 17px; font-weight: 500; line-height: 1.6; }
-.oo-editor-header small { display: block; font-size: 10px; line-height: 1.6; color: var(--oo-secondary); }
+.oo-editor-header small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; line-height: 1.6; color: var(--oo-secondary); }
+.oo-editor-header small[role=status] { color: var(--oo-primary-strong); }
+.oo-editor-header small svg { display: inline-block; vertical-align: -2px; margin-right: 5px; }
+.oo-editor-header > .oo-editor-jump { display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 4px; border-radius: 22px; color: var(--oo-primary-strong); font-weight: 500; }
+.oo-editor-header > .oo-editor-jump:active { background: var(--oo-primary-soft); }
 .oo-editor-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px 14px calc(30px + env(safe-area-inset-bottom,0px)); }
 .oo-editor-status { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 44px; color: var(--oo-secondary); font-size: 13px; }
 .oo-editor-error { margin: 0 0 13px; padding: 12px; border-radius: 7px; background: var(--oo-danger-surface); color: var(--oo-danger); font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
@@ -110,7 +114,7 @@
 .oo-editor-submit { display: flex; gap: 10px; margin-top: 14px; }
 .oo-editor-submit > button { flex: 1; display: flex; gap: 7px; align-items: center; justify-content: center; }
 .oo-post-editor button:disabled, .oo-post-editor input:disabled, .oo-post-editor select:disabled, .oo-post-editor textarea:disabled { opacity: .48; cursor: default; }
-.oo-editor-dialog-backdrop { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; padding: 24px; background: #0006; }
+.oo-editor-dialog-backdrop { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 24px; background: #0006; }
 .oo-editor-dialog { width: min(100%,360px); max-height: 100%; overflow-y: auto; overflow-wrap: anywhere; border-radius: 18px; padding: 22px 20px; color: var(--oo-text); background: var(--oo-surface); box-shadow: 0 10px 40px #0003; }
 .oo-editor-dialog h2 { margin: 0 0 12px; font-size: 18px; font-weight: 500; }
 .oo-editor-dialog p { margin: 0 0 16px; font-size: 13px; line-height: 1.9; color: var(--oo-secondary); }

@@ -207,6 +207,23 @@ describe('已读只对应实际可见消息', () => {
     expect(context.messages[0].unread).toBe(true);
     view.remove();
   });
+  it('毛玻璃标题栏遮住的私信和露出一角的气泡不提交已读', async () => {
+    const context = parseMessageThread(fixture(), path), view = visibleViewport();
+    const toolbar = document.createElement('header'); toolbar.className = 'oo-thread-toolbar';
+    view.before(toolbar);
+    vi.spyOn(toolbar, 'getBoundingClientRect').mockReturnValue(rectangle(0, 56));
+    const first = view.querySelector('article')!;
+    vi.mocked(first.getBoundingClientRect).mockReturnValue(rectangle(10, 55));
+    await expect(markVisibleThreadRead(context, view)).rejects.toMatchObject({ code: 'invalid_input' });
+    vi.mocked(first.getBoundingClientRect).mockReturnValue(rectangle(20, 70));
+    await expect(markVisibleThreadRead(context, view)).rejects.toMatchObject({ code: 'invalid_input' });
+    expect(writes()).toHaveLength(0);
+    vi.mocked(first.getBoundingClientRect).mockReturnValue(rectangle(40, 90));
+    fetchMock.mockResolvedValue(json({ peer_unread: 1, letter_unread: 2 }));
+    await markVisibleThreadRead(context, view);
+    expect(bodyOfWrite().getAll('visible_ids[]')).toEqual(['1']);
+    view.remove(); toolbar.remove();
+  });
   it('后台、失焦、隐藏或不相符会话不会标记；不完整响应禁止当成成功', async () => {
     const context = parseMessageThread(fixture(), path), view = visibleViewport();
     vi.mocked(document.hasFocus).mockReturnValue(false);

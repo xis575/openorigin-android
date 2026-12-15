@@ -1,0 +1,46 @@
+.oo-privacy {
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.oo-privacy .oo-app-panel-scroll {
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+}
+.oo-privacy :is(h1, p)[tabindex="-1"]:focus { outline: none; }
+.oo-privacy .oo-read-manager { padding: 18px 16px; }
+.oo-read-manager h2, .oo-read-manager button, .oo-read-count, .oo-read-confirm > div,
+.oo-privacy-details summary { display: flex; align-items: center; gap: 10px; }
+.oo-read-manager h2 { padding: 0; color: var(--oo-text); font-size: 16px; font-weight: 600; }
+.oo-read-manager h2 svg, .oo-privacy-details summary svg:first-child { color: var(--oo-primary-strong); flex: none; }
+.oo-read-count {
+  margin: 14px 0 10px; padding: 8px 14px; justify-content: space-between;
+  background: var(--oo-primary-soft); color: var(--oo-primary-strong); border-radius: 14px; font-size: 14px;
+}
+.oo-read-count strong { font-size: 25px; font-variant-numeric: tabular-nums; }
+.oo-privacy p { margin: 8px 0 0; font-size: 13px; line-height: 1.7; color: var(--oo-secondary); }
+.oo-read-manager > button { margin-top: 14px; width: 100%; color: var(--oo-danger); }
+.oo-read-manager button {
+  min-height: 46px; justify-content: center; font-size: 14px; padding: 9px 12px;
+  background: var(--oo-surface-high); border-radius: 14px; font-weight: 550;
+}
+.oo-read-manager .oo-read-warning { color: var(--oo-danger); }
+.oo-read-confirm { padding-top: 12px; margin-top: 14px; border-top: 1px solid var(--oo-outline); }
+.oo-read-confirm strong { font-size: 15px; }
+.oo-read-confirm > div { flex-wrap: wrap; margin-top: 12px; }
+.oo-read-confirm button { flex: 1 0 100px; max-width: 100%; }
+.oo-read-confirm button:last-child { color: var(--oo-danger); background: var(--oo-danger-surface); }
+.oo-privacy-details summary {
+  min-height: 56px; padding: 12px 16px; font-size: 15px;
+  list-style: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.oo-privacy-details summary::-webkit-details-marker { display: none; }
+.oo-privacy-details summary span { flex: 1; min-width: 0; }
+.oo-privacy-details summary svg:last-child { color: var(--oo-secondary); flex: none; }
+.oo-privacy-details details[open] summary svg:last-child { transform: rotate(180deg); }
+.oo-privacy-details summary:focus-visible { outline: 2px solid var(--oo-primary-strong); outline-offset: -2px; }
+.oo-privacy-details details + details { border-top: 1px solid var(--oo-outline); }
+.oo-privacy-details p { margin: 0 16px 10px; }
+.oo-privacy-details p:last-child { margin-bottom: 16px; }
+.oo-privacy :is(button, summary):active { opacity: .75; }
+@media (prefers-reduced-motion: no-preference) {
+  .oo-privacy-details summary svg:last-child { transition: transform .15s ease-out; }
+}

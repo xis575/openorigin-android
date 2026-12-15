@@ -65,7 +65,7 @@ export default function SearchFilters({ ref, sections, value, section, query, on
         options={[{ value: '', label: t('不限') }, { value: '1', label: t('有附件') }, { value: '0', label: t('无附件') }]} />
       <ChoiceGroup label={t('搜索范围')} name="scope" value={scope} onChange={next => setScope(next === 'all' ? 'all' : 'topics')}
         options={[{ value: 'topics', label: t('帖子正文') }, { value: 'all', label: t('正文与评论') }]} />
-      <button type="submit" className="oo-filter-apply"><Search size={19} />{t("搜索")}</button>
+      <footer><button type="submit" className="oo-filter-apply"><Search size={19} />{t("搜索")}</button></footer>
     </form>
   </section>;
 }

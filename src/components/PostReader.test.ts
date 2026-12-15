@@ -114,12 +114,32 @@ describe('帖子互动界面与真实协议集成', () => {
     const toolbar = host.querySelector<HTMLElement>('.oo-reader-bottom')!;
     await click(host.querySelector<HTMLButtonElement>('.oo-reply-write')!);
     expect(toolbar.hidden).toBe(true);
+    expect(host.querySelector('.oo-reader-action-panel')?.textContent?.match(/回复小明/g)).toHaveLength(1);
     await click(host.querySelector<HTMLButtonElement>('.oo-reader-quote-target button')!);
+    expect(document.activeElement).toBe(host.querySelector('.oo-reader-compose-fields textarea'));
     expect(host.querySelector('.oo-reader-quote-target')).toBeNull();
     expect(toolbar.hidden).toBe(true);
     await act(async () => window.dispatchEvent(new Event('openorigin:back', { cancelable: true })));
     expect(host.querySelector('.oo-reader-action-panel')).toBeNull();
     expect(toolbar.hidden).toBe(false);
+  });
+
+  it('空引用收起后不会误回上一位；有文字的引用随草稿一并保留', async () => {
+    await render();
+    const quote = host.querySelector<HTMLButtonElement>('.oo-reply-write')!;
+    const entry = host.querySelector<HTMLButtonElement>('.oo-reader-reply-entry')!;
+    await click(quote);
+    await click(button('收起编辑区'));
+    await click(entry);
+    expect(host.querySelector('.oo-reader-quote-target')).toBeNull();
+    await click(button('收起编辑区'));
+    await click(quote);
+    await draft('这一条继续回复小明');
+    await click(button('收起编辑区'));
+    await click(entry);
+    expect(host.querySelector('.oo-reader-quote-target')?.textContent).toContain('回复小明');
+    expect(host.querySelector('textarea')?.value).toBe('这一条继续回复小明');
+    expect(posts()).toHaveLength(0);
   });
 
   it('收起过渡中立即重开：取消退出，不丢草稿也不误发', async () => {

@@ -1,4 +1,6 @@
-import { ArrowLeft, Bell, BookOpen, CalendarCheck, Check, ChevronRight, CircleHelp, FileArchive, Gift, Info, Languages, Mail, MessageCircle, Monitor, Moon, Newspaper, PencilLine, Settings2, Shirt, Sun, Trophy, UsersRound, WalletCards, X } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import PrivacyPanel from './PrivacyPanel';
+import { ShieldCheck, ArrowLeft, Bell, BookOpen, CalendarCheck, Check, ChevronRight, CircleHelp, FileArchive, Gift, Info, Languages, Mail, MessageCircle, Monitor, Moon, Newspaper, PencilLine, Settings2, Shirt, Sun, Trophy, UsersRound, WalletCards, X } from 'lucide-react';
 import { copyText } from '../lib/native';
 import type { HomeData } from '../lib/forum';
 import { UI_LANGUAGES, useUiText } from '../lib/ui-language';
@@ -26,12 +28,34 @@ const tools = [
 
 export default function AppPanels({ screen, user, appearance, onAppearance, onBack, onNavigate }: Props) {
   const { t, language } = useUiText();
+  const [privacy, setPrivacy] = useState(false);
+  const privacyButton = useRef<HTMLButtonElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const restoreTop = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (screen !== 'settings') { setPrivacy(false); restoreTop.current = null; return; }
+    if (privacy || restoreTop.current === null) return;
+    if (scroll.current) scroll.current.scrollTop = restoreTop.current;
+    privacyButton.current?.focus({ preventScroll: true });
+    restoreTop.current = null;
+  }, [privacy, screen]);
+  if (privacy && screen === 'settings') return <PrivacyPanel onBack={() => setPrivacy(false)} />;
   return <section className="oo-app-panel" aria-label={t(screen === 'settings' ? 'App设置' : '社区功能')}>
     <header><button type="button" aria-label={t("返回")} onClick={onBack}><ArrowLeft size={23} /></button><h1>{t(screen === 'settings' ? '设置' : '社区功能')}</h1></header>
-    <div className="oo-app-panel-scroll">{screen === 'settings' ? <>
+    <div ref={scroll} className="oo-app-panel-scroll">{screen === 'settings' ? <>
       <section className="oo-app-setting-card"><h2>{t("外观")}</h2><div className="oo-app-theme-options">{([{ mode: 'light', label: '浅色', Icon: Sun }, { mode: 'dark', label: '深色', Icon: Moon }, { mode: 'system', label: '跟随系统', Icon: Monitor }] as const).map(({ mode, label, Icon }) => <button key={mode} type="button" aria-pressed={appearance === mode} onClick={() => onAppearance(mode)}><Icon size={20} /><span>{t(label)}</span>{appearance === mode && <Check size={16} />}</button>)}</div></section>
       <section className="oo-app-setting-card"><button type="button" className="oo-app-panel-row" onClick={() => onNavigate('/__openorigin_app__/language')}><Languages size={22} /><span><strong>{t("界面语言")}</strong><small>{UI_LANGUAGES.find(item => item.id === language)?.label || '简体中文'}</small></span><ChevronRight size={18} /></button></section>
       <section className="oo-app-setting-card"><h2>{t("账号")}</h2><button type="button" className="oo-app-panel-row" onClick={() => onNavigate(user ? '/account' : '/login')}><Settings2 size={22} /><span><strong>{t(user ? '账号设置' : '登录账号')}</strong><small>{user ? user.name : t('使用论坛原有账号或 GitHub')}</small></span><ChevronRight size={18} /></button></section>
+      <section className="oo-app-setting-card">
+        <button ref={privacyButton} type="button" className="oo-app-panel-row" onClick={() => {
+          restoreTop.current = scroll.current?.scrollTop ?? 0;
+          setPrivacy(true);
+        }}>
+          <ShieldCheck size={22} aria-hidden="true" />
+          <span><strong>{t('数据与隐私')}</strong><small>{t('帖子已读记录与数据使用说明')}</small></span>
+          <ChevronRight size={18} aria-hidden="true" />
+        </button>
+      </section>
       <section className="oo-app-setting-card"><button type="button" className="oo-app-panel-row" onClick={() => onNavigate('/__openorigin_app__/about')}><Info size={22} /><span><strong>{t("关于 App")}</strong><small>{t("应用版本、检查更新与开源仓库")}</small></span><ChevronRight size={18} /></button><button type="button" className="oo-app-panel-row" onClick={() => onNavigate('/about')}><BookOpen size={22} /><span><strong>{t("关于社区")}</strong><small>{t("社区说明与使用规则")}</small></span><ChevronRight size={18} /></button></section>
     </> : <div className="oo-app-tools">{tools.map(({ title, detail, Icon, path }) => <button key={path} type="button" className="oo-app-panel-row" onClick={() => onNavigate(path)}><Icon size={23} /><span><strong>{t(title)}</strong><small>{t(detail)}</small></span><ChevronRight size={18} /></button>)}</div>}</div>
   </section>;

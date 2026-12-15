@@ -3,6 +3,7 @@ package link.openorigin.app;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -50,7 +51,7 @@ public final class AppUpdater {
     private static final String SEAL_NAME = "verified.properties";
     private static AppUpdater instance;
 
-    private final Context context;
+    private final Application context;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
@@ -64,13 +65,13 @@ public final class AppUpdater {
     private boolean installerLaunched;
     private boolean installerWentAway;
 
-    public static synchronized AppUpdater acquire(Context context, Listener listener) {
-        if (instance == null) instance = new AppUpdater(context.getApplicationContext());
+    public static synchronized AppUpdater acquire(Application context, Listener listener) {
+        if (instance == null) instance = new AppUpdater(context);
         instance.listeners.addIfAbsent(listener);
         instance.emit();
         return instance;
     }
-    private AppUpdater(Context context) {
+    private AppUpdater(Application context) {
         this.context = context;
         worker.execute(() -> restoreReady(false));
     }

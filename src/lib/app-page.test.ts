@@ -216,6 +216,46 @@ describe('消息中心的页脚与通知主操作', () => {
     });
   });
 
+  it('本人站务案件更新的查看详情合并到卡片，已读编号与案件目标不混用', () => {
+    const cases = parseAppPage(wrap(`<main data-notice-view="notifications">
+      <article class="o-message-item" data-message-id="901"><h2>本人站务案件有更新</h2>
+        <p><a href="/account?view=cases&amp;id=221#row-221">查看详情 →</a></p></article>
+      <article class="o-message-item" data-message-id="902"><h2>本人站务案件有更新</h2>
+        <div class="o-message-actions"><a href="/appeal?id=522">查看详情 →</a></div></article></main>`), '/notice');
+    expect(cases.nodes[0]).toMatchObject({ message: { messageId: '901', caseUpdate: true, href: '/account?view=cases&id=221#row-221' } });
+    expect(cases.nodes[1]).toMatchObject({ message: { messageId: '902', caseUpdate: true, href: '/appeal?id=522' } });
+    expect(JSON.stringify(cases.nodes)).not.toContain('查看详情');
+  });
+  it('站务详情优先于列表，独立入口和消息正文链接保留', () => {
+    const item = message('本人站务案件有更新',
+      '<div class="o-message-body"><a href="/appeal?id=999">正文查看详情</a></div>' +
+      '<footer><a href="/account?view=cases">查看详情 →</a><a href="?view=staff&amp;id=72">查看详情 →</a></footer>');
+    expect(item).toMatchObject({ message: { caseUpdate: true, href: '/notice?view=staff&id=72' } });
+    expect(JSON.stringify(item)).toContain('/appeal?id=999');
+    expect(JSON.stringify(item)).toContain('/account?view=cases');
+    expect(message('系统通知', '<p><a href="?view=staff&amp;id=76">查看详情 →</a></p>')).toMatchObject({
+      message: { href: '/notice?view=staff&id=76' },
+    });
+  });
+  it('标题和按钮目标不同时，站务详情是主操作，原来的列表链接也保留', () => {
+    const list = '/account?view=cases', detail = '/notice?view=staff&id=38';
+    for (const [title, target] of [[list, detail], [detail, list]]) {
+      const item = message('<a href="' + title + '">本人站务案件有更新</a>', '<a href="' + target + '">查看详情 →</a>');
+      expect(item).toMatchObject({ message: { caseUpdate: true, href: detail } });
+      expect(JSON.stringify(item)).toContain(list);
+    }
+  });
+  it('仅账户页面明确显示没有处置记录才视为站务空状态', () => {
+    const parse = (text: string, path = '/account') => parseAppPage(wrap(text), path).emptyCases;
+    const blank = '<p>目前没有处置或申诉记录</p>';
+    expect(parse(blank)).toBe(true);
+    expect(parse('<h2>处置与申诉</h2><div class="o-account-empty">暂无记录</div>')).toBe(true);
+    expect(parse(blank + '<article class="o-case-card">站务</article>')).toBeUndefined();
+    expect(parse('<div hidden>' + blank + '</div>')).toBeUndefined();
+    expect(parse('<div class="o-account-empty">暂无成长记录</div>')).toBeUndefined();
+    expect(parse(blank, '/notice')).toBeUndefined();
+  });
+
   it('保留不同目的地、正文、下载及无法形成整卡的查看入口', () => {
     for (const item of [message('<a href="/msg?id=8">话题</a>', action), message('标题', '<div class="o-message-body">' + action + '</div>'),
       message('标题', action.replace('<a ', '<a download ')), message('标题', action.replace('?view=staff', 'https://example.test/?view=staff')),
@@ -382,6 +422,17 @@ describe('App页面语义与权限', () => {
     expect(JSON.stringify(page.nodes)).not.toContain('巨全文'); expect(JSON.stringify(page.nodes)).not.toContain('回复正文');
     expect(flatten(page.nodes).some((node) => node.kind === 'link' && node.href === '/add?edit=42')).toBe(true);
     expect(flatten(page.nodes).some((node) => node.kind === 'link' && node.href === '/msg?id=42')).toBe(true);
+  });
+  it('意见箱返回资料只绑定有效 ID，重复目标不允许提交', async () => {
+    const page = parseAppPage(feedback(), '/#home-feedback');
+    const reply = { id: 17, content: '讨论内容', author_name: '测试用户', is_op: true, role_key: 'staff', role_label: '版主' };
+    fetchMock.mockResolvedValueOnce(json({ replies: [reply] }));
+    const data = await loadAppPageDiscussion(page, 'discussion-7');
+    expect(data.composerKey).toBe('feedback-reply-7');
+    expect(data.nodes[0]).toMatchObject({ feedbackReply: { id: '17', author: '测试用户', op: true, role: '版主' } });
+    fetchMock.mockResolvedValueOnce(json({ replies: [reply, reply] }));
+    await expect(loadAppPageDiscussion(page, 'discussion-7')).rejects.toThrow('讨论对象已变化');
+    expect(posted()).toHaveLength(0);
   });
   it('反馈仅采用实际can_delete权限生成删除动作，删除前必须确认', async () => {
     const page = parseAppPage(feedback(), '/#home-feedback');

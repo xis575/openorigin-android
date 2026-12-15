@@ -126,3 +126,54 @@
 .oo-forum-dialog { display: flex; flex-direction: column; max-height: 100%; }
 .oo-forum-dialog p { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .oo-forum-dialog footer button { min-height: 44px; }
+
+/* A form may be several screens below the page title. Keep its result in
+   reach beneath the translucent toolbar, without moving the focused field. */
+.oo-forum-scroll > :is(.oo-forum-notice, .oo-forum-error[role=alert]) {
+  position: sticky; top: calc(var(--oo-overlap, 0px) + 5px); z-index: 2;
+  align-items: center; padding: 5px 8px 5px 12px; border-radius: 16px;
+  background: var(--oo-surface); border: 1px solid var(--oo-outline);
+  font-size: 13px; box-shadow: 0 3px 12px rgb(0 0 0 / 7%);
+}
+.oo-forum-scroll > :is(.oo-forum-notice, .oo-forum-error[role=alert]) p { max-height: max(48px, 18vh); overflow-y: auto; }
+.oo-forum-scroll > .oo-forum-notice > svg { color: var(--oo-primary-strong); }
+.oo-forum-scroll > :is(.oo-forum-notice, .oo-forum-error[role=alert]) > button {
+  display: grid; place-items: center; min-width: 44px; min-height: 44px; background: none;
+  color: var(--oo-primary-strong); border: 0; border-radius: 22px;
+}
+
+.oo-forum-remote.oo-box-discussion > button { min-height: 44px; font-size: 13px; vertical-align: middle; max-width: 100%; }
+.oo-box-discussion > button + button { margin-inline-start: 6px; }
+.oo-box-discussion > [aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.oo-box-discussion svg { flex: none; }
+.oo-box-draft { margin-inline-start: 8px; font-size: 12px; color: var(--oo-secondary); }
+.oo-box-reply { padding: 10px 0 4px; margin: 6px 0; border-top: 1px solid var(--oo-outline); }
+.oo-box-reply .oo-forum-text { margin: 4px 0; font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.oo-box-reply .oo-forum-text:first-child { color: var(--oo-secondary); font-size: 12px; }
+.oo-box-actions, .oo-box-target, .oo-box-send { display: flex; gap: 6px; align-items: center; color: var(--oo-secondary); font-size: 12px; }
+.oo-box-actions { justify-content: flex-end; flex-wrap: wrap; }
+.oo-box-actions:empty { display: none; }
+.oo-box-actions > span { padding: 3px 7px; overflow-wrap: anywhere; background: var(--oo-primary-soft); color: var(--oo-primary-strong); border-radius: 8px; }
+.oo-box-actions :is(.oo-form-slot, .oo-forum-form, .oo-forum-form-actions) { margin: 0; padding: 0; border: none; }
+.oo-box-actions .oo-forum-form-actions button { background: none; color: var(--oo-danger); padding: 6px; }
+:is(.oo-box-actions,.oo-box-send,.oo-box-target) > button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  color: var(--oo-primary-strong); background: transparent; border: 0; border-radius: 22px;
+  padding: 6px 10px; min-height: 44px; min-width: 44px; font-size: 13px;
+}
+.oo-box-compose { margin-top: 10px; padding: 8px; border: 1px solid var(--oo-outline); background: var(--oo-surface-high); border-radius: 17px; scroll-margin: 12px; }
+.oo-box-compose:focus-within { border-color: var(--oo-primary-strong); }
+.oo-box-compose textarea { display: block; width: 100%; font-size: 15px; line-height: 1.5; padding: 7px; border: 0; background: none; outline: none; color: var(--oo-text); resize: vertical; }
+.oo-box-target { padding-inline-start: 7px; color: var(--oo-primary-strong); border-inline-start: 2px solid currentColor; }
+.oo-box-target span { flex: 1; overflow-wrap: anywhere; }
+.oo-box-send { padding-inline-start: 7px; justify-content: space-between; flex-wrap: wrap; }
+.oo-box-send > button { padding-inline: 15px; background: var(--oo-primary); color: white; }
+@media (prefers-reduced-motion: no-preference) {
+  .oo-box-discussion > [aria-expanded] svg:last-child { transition: transform 180ms ease; }
+  .oo-box-discussion > div:not([hidden]) { animation: oo-feedback-open 160ms ease-out; }
+  @keyframes oo-feedback-open { from { opacity: .35; transform: translateY(-3px); } }
+}
+
+/* The last successful write and a subsequent refresh error can coexist.
+   Keep the refresh action on top; the earlier receipt stays in the list. */
+.oo-forum-scroll > .oo-forum-error[role=alert] ~ .oo-forum-notice { position: static; }

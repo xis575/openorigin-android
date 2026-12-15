@@ -1,16 +1,15 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { Button, KonstaProvider, List, ListInput, Navbar, Preloader } from 'konsta/react';
-import { ArrowLeft, Check, ExternalLink, Github, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useUiText } from '../lib/ui-language';
+import './AuthPanel.css';
+import { ArrowLeft, Check, ExternalLink, Eye, EyeOff, Github, LoaderCircle, LockKeyhole, UserRound, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
 import { AuthError, loadLoginSession, refreshLoginCaptcha, startGithubLogin, submitPasswordLogin, type AuthField, type LoginSession } from '../lib/auth';
 import { loadHome } from '../lib/forum';
 import { openForumPage } from '../lib/native';
 
 export interface AuthPanelProps { onSuccess: () => void; onClose: () => void }
 
-const secondary: CSSProperties = { color: 'var(--oo-secondary)', fontSize: 13, lineHeight: 1.8 };
-const inputColors = { bgMaterial: 'bg-[var(--oo-surface-high)]', labelTextMaterial: 'text-[var(--oo-secondary)]', labelTextFocusMaterial: 'text-[var(--oo-primary-strong)]', outlineBorderMaterial: 'border-[var(--oo-outline)]', outlineBorderFocusMaterial: 'border-[var(--oo-primary)]' };
-
 export function AuthPanel({ onSuccess, onClose }: AuthPanelProps) {
+  const { t } = useUiText();
   const [session, setSession] = useState<LoginSession | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -172,58 +171,77 @@ export function AuthPanel({ onSuccess, onClose }: AuthPanelProps) {
   const close = () => { controller.current?.abort(); setPassword(''); setVerify(''); onClose(); };
   const disabled = loading || busy || secondsLeft > 0;
 
-  return <KonstaProvider theme="material" dark>
-    <section role="dialog" aria-modal="true" aria-label="登录 openorigin" style={{ position: 'absolute', inset: 0, zIndex: 80, display: 'flex', flexDirection: 'column', background: 'var(--oo-bg)', color: 'var(--oo-text)' }}>
-      <div style={{ flexShrink: 0, paddingTop: 'env(safe-area-inset-top, 0px)' }}><Navbar className="oo-navbar" title="登录" left={<Button type="button" clear rounded inline aria-label="返回" onClick={close}><ArrowLeft size={22} /></Button>} /></div>
-      <div style={{ overflow: 'auto', flex: 1, padding: '20px 20px 36px', overscrollBehaviorY: 'contain' }}>
-        <div style={{ width: '100%', maxWidth: 480, margin: '0 auto' }}>
-          <span style={{ display: 'inline-grid', placeItems: 'center', width: 56, height: 56, borderRadius: 20, color: 'var(--oo-primary-strong)', background: 'var(--oo-primary-soft)' }}><KeyRound size={27} strokeWidth={1.6} /></span>
-          <h1 style={{ fontSize: 27, fontWeight: 650, margin: '17px 0 7px', letterSpacing: '-.6px' }}>欢迎回到 openorigin</h1>
-          <p style={{ ...secondary, margin: '0 0 22px' }}>登录后继续讨论、查看消息和管理收藏。</p>
+  const [reveal, setReveal] = useState(false);
+  const statusRef = useRef<HTMLDivElement>(null);
+  const alertRef = useRef<HTMLDivElement>(null);
+  const fieldStatus = (key: AuthField) => ({
+    'aria-invalid': Boolean(error && errorField === key),
+    'aria-describedby': error && errorField === key ? 'oo-auth-error' : undefined,
+  });
+  useEffect(() => {
+    if (busy || loading) return;
+    const target = (completionPath || waitingGithub || checkAvailable) ? statusRef.current : error ? alertRef.current : null;
+    target?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+  }, [busy, loading, error, completionPath, waitingGithub, checkAvailable]);
+  useEffect(() => {
+    if (!password || busy) setReveal(false);
+  }, [password, busy]);
 
-          {error && <div role="alert" id="oo-auth-error" style={{ background: 'var(--oo-danger-surface)', color: 'var(--oo-danger)', fontSize: 13, lineHeight: 1.8, borderRadius: 14, padding: '12px 14px', marginBottom: 14, overflowWrap: 'anywhere' }}>{error}</div>}
-
-          {loading ? <div role="status" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, padding: '36px 0', ...secondary }}><Preloader style={{ width: 20, height: 20 }} />正在读取登录信息…</div> : session ? <>
-            <form onSubmit={submit} aria-busy={busy} autoComplete="on">
-              <List className="!my-0" style={{ margin: 0, background: 'transparent' }}>
-                <ListInput colors={inputColors} label={session.identifierLabel} floatingLabel outline name="identifier" inputId="oo-auth-identifier" type="text" inputMode={session.hidden.login_method === 'email' ? 'email' : session.hidden.login_method === 'uid' ? 'numeric' : 'text'} placeholder={session.identifierPlaceholder} value={identifier} onChange={event => setIdentifier(event.target.value.slice(0, 254))} autoComplete="username" autoCapitalize="none" required disabled={disabled} error={errorField === 'identifier'} inputStyle={{ color: 'var(--oo-text)', fontSize: 16 }} />
-                <ListInput colors={inputColors} label="密码" floatingLabel outline name="password" inputId="oo-auth-password" type="password" placeholder="输入你的密码" value={password} onChange={event => setPassword(event.target.value)} autoComplete="current-password" required disabled={disabled} error={errorField === 'password'} inputStyle={{ color: 'var(--oo-text)', fontSize: 16 }} />
-              </List>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '8px 0 6px' }}>
-                <div style={{ flex: 1, minWidth: 0 }}><List className="!my-0" style={{ margin: 0, background: 'transparent' }}><ListInput colors={inputColors} label="验证码" floatingLabel outline name="verify" inputId="oo-auth-verify" type="text" placeholder="右图字符" value={verify} onChange={event => setVerify(event.target.value.slice(0, 8))} autoComplete="off" autoCapitalize="characters" required disabled={disabled} error={errorField === 'verify'} inputStyle={{ color: 'var(--oo-text)', fontSize: 16 }} /></List></div>
-                <button type="button" onClick={refreshCaptcha} disabled={disabled} aria-label="刷新验证码" style={{ width: 140, minWidth: 112, height: 52, padding: 0, border: '1px solid var(--oo-outline)', borderRadius: 12, overflow: 'hidden', background: 'var(--oo-surface)', position: 'relative', flexShrink: 1 }}>
-                  <img key={session.captchaUrl} src={session.captchaUrl} alt="验证码，点击刷新" width={140} height={42} onLoad={event => { setCaptchaReady(event.currentTarget.naturalWidth > 0); setCaptchaFailed(event.currentTarget.naturalWidth < 1); }} onError={() => { setCaptchaReady(false); setCaptchaFailed(true); }} style={{ display: captchaFailed ? 'none' : 'block', width: '100%', height: '100%', objectFit: 'contain' }} />
-                  {captchaFailed && <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, fontSize: 12, color: 'var(--oo-secondary)' }}><RefreshCw size={15} />点击重试</span>}
-                </button>
-              </div>
-              <p style={{ ...secondary, margin: '0 0 20px', fontSize: 12 }}>验证码不区分大小写，看不清可点击图片刷新。</p>
-              <Button type="submit" rounded large disabled={disabled || !captchaReady} style={{ width: '100%', gap: 9 }}>{busy ? <><Preloader style={{ width: 16, height: 16 }} />正在处理…</> : secondsLeft ? `${secondsLeft} 秒后重试` : '登录'}</Button>
-            </form>
-            {session.github && <Button type="button" rounded outline large onClick={() => void github('signin')} disabled={disabled} style={{ width: '100%', gap: 9, marginTop: 12 }}><Github size={19} />使用 GitHub 登录</Button>}
-            {session.githubRecovery && <div style={{ marginTop: 16, padding: '12px 14px 6px', borderRadius: 18, background: 'var(--oo-surface-high)' }}>
-              <p style={{ ...secondary, margin: 0 }}>忘记 UID 或密码？可用此前绑定的 GitHub 账号验证身份。</p>
-              <Button type="button" clear inline rounded onClick={() => void github('recover')} disabled={disabled} style={{ gap: 7, minHeight: 44, paddingInline: 0 }}>
-                <KeyRound size={17} aria-hidden="true" />通过 GitHub 找回账号
-              </Button>
-            </div>}
-          </> : <Button rounded onClick={() => void reload()} style={{ width: '100%', gap: 8 }}><RefreshCw size={17} />重新加载登录页</Button>}
-
-          {completionPath && <Button rounded tonal onClick={() => openForumPage(completionPath)} style={{ width: '100%', gap: 8, marginTop: 12 }}><ExternalLink size={17} />继续完成账号验证</Button>}
-          {(waitingGithub || completionPath || checkAvailable) && <div aria-live="polite" style={{ marginTop: 18, padding: 15, borderRadius: 16, background: 'var(--oo-surface)', ...secondary }}>
-            <p style={{ margin: '0 0 10px' }}>{waitingGithub === 'recover' ? '请在官方授权页完成验证，并按照社区提示找回账号。' : waitingGithub ? '完成 GitHub 授权后返回，登录状态会自动更新。' : completionPath ? '完成账号步骤后返回，点击检查登录状态。' : '先检查当前登录状态，避免重复提交。'}</p>
-            {authorizationUrl && !window.OpenOriginAndroid && <a href={authorizationUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--oo-primary-strong)', display: 'inline-flex', alignItems: 'center', gap: 5, marginBottom: 10 }}>继续 GitHub 授权<ExternalLink size={14} /></a>}
-            <Button rounded tonal onClick={() => void verifyCurrentSession()} disabled={busy} style={{ gap: 6 }}><Check size={16} />检查登录状态</Button>
-          </div>}
-          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 18 }}>
-            <Button type="button" clear inline rounded onClick={() => openForumPage('/register')} disabled={busy}>注册账号</Button>
-            <Button type="button" clear inline rounded onClick={() => openForumPage('/appeal')} disabled={busy}>账号申诉</Button>
-          </div>
-          <p style={{ ...secondary, display: 'flex', alignItems: 'flex-start', gap: 7, fontSize: 11, margin: '24px 0 0' }}><ShieldCheck size={15} style={{ flexShrink: 0, marginTop: 2 }} />使用论坛原有账号，登录状态与社区保持同步。</p>
-        </div>
+  return <section role="dialog" aria-modal="true" aria-label={t('登录 openorigin')} className="oo-signin">
+    <header>
+      <button type="button" aria-label={t('返回')} onClick={close}><ArrowLeft size={22} /></button>
+      <strong>{t('登录')}</strong>
+      <button type="button" disabled={busy} onClick={() => openForumPage('/register')}>{t('注册账号')}</button>
+    </header>
+    <div className="oo-signin-scroll">
+      <div className="oo-signin-intro">
+        <span aria-hidden="true"><KeyRound size={24} /></span>
+        <div><h1>{t('欢迎回到 openorigin')}</h1><p>{t('登录后继续讨论、查看消息和管理收藏。')}</p></div>
       </div>
-    </section>
-  </KonstaProvider>;
+      {error && <div ref={alertRef} role="alert" id="oo-auth-error">{t(error)}</div>}
+      {loading ? <p className="oo-signin-status" role="status"><LoaderCircle size={20} className="oo-spin" />{t('正在读取登录信息…')}</p> : session ? <>
+        <form onSubmit={submit} aria-busy={busy} autoComplete="on">
+          <label htmlFor="oo-auth-identifier">{t(session.identifierLabel)}</label>
+          <div className="oo-signin-field">
+            <UserRound size={19} aria-hidden="true" />
+            <input name="identifier" id="oo-auth-identifier" type="text" inputMode={session.hidden.login_method === 'email' ? 'email' : session.hidden.login_method === 'uid' ? 'numeric' : 'text'} placeholder={t(session.identifierPlaceholder)} value={identifier} onChange={event => setIdentifier(event.target.value.slice(0, 254))} autoComplete="username" autoCapitalize="none" spellCheck={false} required disabled={disabled} {...fieldStatus('identifier')} />
+          </div>
+          <label htmlFor="oo-auth-password">{t('密码')}</label>
+          <div className="oo-signin-field">
+            <LockKeyhole size={18} aria-hidden="true" />
+            <input name="password" id="oo-auth-password" type={reveal ? 'text' : 'password'} placeholder={t('输入你的密码')} value={password} onChange={event => setPassword(event.target.value)} autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required disabled={disabled} {...fieldStatus('password')} />
+            <button type="button" aria-label={t(reveal ? '隐藏密码' : '显示密码')} onMouseDown={e => e.preventDefault()} onClick={() => setReveal(v => !v)} disabled={disabled}>{reveal ? <EyeOff size={20} /> : <Eye size={20} />}</button>
+          </div>
+          <label htmlFor="oo-auth-verify">{t('验证码')}</label>
+          <div className="oo-signin-challenge">
+            <div className="oo-signin-field">
+              <input name="verify" id="oo-auth-verify" type="text" placeholder={t('右图字符')} value={verify} onChange={event => setVerify(event.target.value.slice(0, 8))} autoComplete="off" autoCapitalize="characters" spellCheck={false} required disabled={disabled} {...fieldStatus('verify')} />
+            </div>
+            <button type="button" onClick={refreshCaptcha} disabled={disabled} aria-label={t('刷新验证码')}>
+              <img key={session.captchaUrl} src={session.captchaUrl} alt={t('验证码，点击刷新')} width={140} height={42} onLoad={event => { setCaptchaReady(event.currentTarget.naturalWidth > 0); setCaptchaFailed(event.currentTarget.naturalWidth < 1); }} onError={() => { setCaptchaReady(false); setCaptchaFailed(true); }} hidden={captchaFailed} />
+              {captchaFailed && <><RefreshCw size={16} />{t('点击重试')}</>}
+            </button>
+          </div>
+          <p role="status">{captchaFailed ? t('验证码加载失败，请点击图片重试。') : t('不区分大小写，点图片可换一张。')}</p>
+          <button className="oo-signin-primary" type="submit" disabled={disabled || !captchaReady}>
+            {busy ? <><LoaderCircle className="oo-spin" size={18} />{t('正在处理…')}</> : secondsLeft ? secondsLeft + t(' 秒后重试') : t('登录')}
+          </button>
+        </form>
+        {session.github && <button className="oo-signin-alt" type="button" onClick={() => void github('signin')} disabled={disabled}><Github size={19} />{t('使用 GitHub 登录')}</button>}
+      </> : <button className="oo-signin-primary" type="button" onClick={() => void reload()}><RefreshCw size={17} />{t('重新加载登录页')}</button>}
+      {(waitingGithub || completionPath || checkAvailable) && <div ref={statusRef} aria-live="polite" className="oo-signin-next">
+        <p>{t(waitingGithub === 'recover' ? '请在官方授权页完成验证，并按照社区提示找回账号。' : waitingGithub ? '完成 GitHub 授权后返回，登录状态会自动更新。' : completionPath ? '完成账号步骤后返回，点击检查登录状态。' : '先检查当前登录状态，避免重复提交。')}</p>
+        {completionPath && <button type="button" onClick={() => openForumPage(completionPath)}><ExternalLink size={17} />{t('继续完成账号验证')}</button>}
+        {authorizationUrl && !window.OpenOriginAndroid && <a href={authorizationUrl} target="_blank" rel="noopener noreferrer">{t('继续 GitHub 授权')}<ExternalLink size={14} /></a>}
+        <button type="button" onClick={() => void verifyCurrentSession()} disabled={busy}><Check size={16} />{t('检查登录状态')}</button>
+      </div>}
+      <div className="oo-signin-help">
+        {session?.githubRecovery && <button type="button" onClick={() => void github('recover')} disabled={disabled}><KeyRound size={16} />{t('通过 GitHub 找回账号')}</button>}
+        <button type="button" onClick={() => openForumPage('/appeal')} disabled={busy}>{t('账号申诉')}</button>
+      </div>
+      <p className="oo-signin-status"><ShieldCheck size={16} />{t('使用论坛原有账号，登录状态与社区保持同步。')}</p>
+    </div>
+  </section>;
 }
 
 export default AuthPanel;
-

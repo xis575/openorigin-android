@@ -1,8 +1,23 @@
-.oo-filter-screen { position:absolute;inset:0;z-index:65;background:var(--oo-bg);color:var(--oo-text);overflow:auto; }
-.oo-filter-screen>header { height:56px;display:flex;align-items:center;padding:0 8px;background:var(--oo-surface);position:sticky;top:0;z-index:1; }
+.oo-filter-screen { position:absolute;inset:0;z-index:65;background:var(--oo-bg);color:var(--oo-text);overflow:hidden;display:flex;flex-direction:column; }
+.oo-filter-screen>header { min-height:56px;flex:none;display:flex;align-items:center;padding:0 8px;background:var(--oo-surface);position:sticky;top:0;z-index:1; }
 .oo-filter-screen>header h1 { flex:1;font-size:18px;font-weight:600;margin:0 12px; }
 .oo-filter-screen>header button { width:44px;height:44px;display:grid;place-items:center;background:none;border:0;color:inherit;border-radius:50%; }
-.oo-filter-screen form { margin:12px 8px;padding:18px 16px;border-radius:16px;background:var(--oo-surface); }
+.oo-filter-screen form {
+  margin: 10px 8px; min-height: 0; padding: 14px 14px 0; border-radius: 18px;
+  background: var(--oo-surface); overflow: auto; overscroll-behavior: contain;
+  scroll-padding: 10px 0 calc(84px + env(safe-area-inset-bottom, 0px));
+}
+.oo-filter-screen form > footer {
+  position: sticky; bottom: 0; z-index: 1; background: var(--oo-surface);
+  padding: 10px 0 calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--oo-outline);
+}
+.oo-filter-screen form > label { font-weight: 550; }
+.oo-filter-screen form :is(input:not([type=radio]), select):focus-visible {
+  border-color: var(--oo-primary-strong); outline: 1px solid var(--oo-primary-strong); outline-offset: 0;
+}
+@media (max-height: 265px) {
+  .oo-filter-screen form > footer { position: static; }
+}
 .oo-filter-screen form>label { display:flex;flex-direction:column;gap:8px;margin-bottom:19px;font-size:13px;color:var(--oo-secondary); }
 .oo-filter-screen input:not([type=radio]),.oo-filter-screen select { width:100%;border:1px solid var(--oo-outline);border-radius:10px;min-height:46px;padding:10px 12px;background:var(--oo-surface-high);color:var(--oo-text);font:inherit;font-size:15px; }
 .oo-filter-screen .oo-choice-group { margin: 0 0 19px; }

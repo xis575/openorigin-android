@@ -1,3 +1,5 @@
 <resources>
     <color name="oo_primary">#2A67B5</color>
+    <color name="oo_startup">#101010</color>
+    <bool name="oo_light_bars">false</bool>
 </resources>

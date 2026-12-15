@@ -1,14 +1,16 @@
 {
   "name": "openorigin-android",
-  "version": "1.5.10",
+  "version": "1.5.14",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
     "test": "vitest run",
+    "test:mobile": "node scripts/check-mobile-ui.mjs",
     "preview": "vite preview --host 127.0.0.1",
-    "sync:android": "node scripts/sync-android.mjs"
+    "sync:android": "node scripts/sync-android.mjs",
+    "verify:release": "python scripts/verify-release.py"
   },
   "dependencies": {
     "dompurify": "^3.5.1",
