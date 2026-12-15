@@ -2,6 +2,10 @@
 
 应用从 `release.config.json` 指定仓库的最新正式 GitHub Release 检查更新。仓库源码更新不会直接触发客户端下载；需要发布带 APK 的正式 Release。
 
+## 1.5.14 / 32 已正式发布
+
+[正式版](https://github.com/xis575/openorigin-android/releases/tag/v1.5.14)基于 `069a096`，通过[源码检查](https://github.com/xis575/openorigin-android/actions/runs/49519896182)和[发布校验](https://github.com/xis575/openorigin-android/actions/runs/49520499694)。正式渠道提供同一通用 APK 和校验文件。应用内检查使用公开 GitHub Releases 最新正式版。
+
 ## 1.5.13 / 31 更新提醒验收（未发布）
 
 在下方本地候选检查之外，运行独立 Java 规则测试。签名包和构建配置都应使用正式的应用 ID；调试与预览渠道不投递正式更新提醒。

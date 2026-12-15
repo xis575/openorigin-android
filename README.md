@@ -8,7 +8,7 @@ openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 A
 
 [下载与版本记录](https://github.com/xis575/openorigin-android/releases) · [报告问题](https://github.com/xis575/openorigin-android/issues) · [论坛](https://openorigin.link/)
 
-**最新正式版 1.5.10 · 构建 28**　[下载 Android APK](https://github.com/xis575/openorigin-android/releases/download/v1.5.10/openorigin-1.5.10-release.apk) · [更新说明与校验文件](https://github.com/xis575/openorigin-android/releases/tag/v1.5.10) · [论坛原帖](https://openorigin.link/msg?id=1067)
+**最新正式版 1.5.14 · 构建 32**　[下载 Android APK](https://github.com/xis575/openorigin-android/releases/download/v1.5.14/openorigin-1.5.14-release.apk) · [更新说明与校验文件](https://github.com/xis575/openorigin-android/releases/tag/v1.5.14) · [论坛原帖](https://openorigin.link/msg?id=1067)
 
 已安装正式版可直接覆盖安装。进入「我的 → 设置 → 关于 App → 检查更新」可立即检查，无需逐版安装。开启自动检查后，应用启动或回到前台时会定期检查新版本。
 
@@ -25,6 +25,12 @@ openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 A
 - **关于 App**：当前版本、开源许可与 GitHub 仓库；检查正式 Release，下载后由安卓系统确认安装。
 
 论坛功能使用 App 界面承接。系统文件选择、分享和 APK 安装使用 Android 自带界面；帖子中的站外引用提供复制链接操作。
+
+## 1.5.14 · 站务提醒、版本通知与移动端体验
+
+- 「我的 → 版本与更新」可单独开启新版本通知，默认关闭。开启后系统约每 12 小时联网检查，可能延迟；同一正式版不重复通知，下载安装需要本人确认。
+- 消息首页和分类列表可直达站务详情。仅附处置列表的案件提醒可按时间查找站务通知，保留处置与申诉入口。
+- 补充本机已读记录管理、页面异常恢复，改进小屏筛选与回复、个人中心和发帖编辑体验。[验收记录](docs/VERIFICATION.md)
 
 ## 1.5.10 · 回复时自动隐藏底部互动栏
 
