@@ -1,0 +1,33 @@
+name: Publish signed Android 1.5.16
+on:
+  push:
+    branches: [publish/v1.5.16]
+permissions:
+  contents: write
+  actions: read
+concurrency: publish-signed-1-5-16
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify release inputs and publish v1.5.16
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: c8af4c7ff9cf480fd5b46b083961bb7c6649a630
+          APK: openorigin-1.5.16-release.apk
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49525264051" --jq '.head_sha + ":" + .conclusion')" = "$SOURCE:success"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$SOURCE"
+          cd .release
+          test "$(wc -c < "$APK")" -eq 620109
+          test "$(sha256sum "$APK")" = '52c80d63f2177d2b5b87d21f5e7454c2294c2e60e49c0ed25b9455d6a19a9b57  openorigin-1.5.16-release.apk'
+          sha256sum --check "$APK.sha256"
+          gh release create v1.5.16 --draft --target "$SOURCE" --title 'OpenOrigin 1.5.16 · 消息自动已读、草稿保护与搜索优化' --notes-file notes.md
+          gh release upload v1.5.16 "$APK" "$APK.sha256"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v1.5.16") | .assets[] | select(.name == "openorigin-1.5.16-release.apk") | .digest')" = 'sha256:52c80d63f2177d2b5b87d21f5e7454c2294c2e60e49c0ed25b9455d6a19a9b57'
+          gh release edit v1.5.16 --draft=false --prerelease=false --latest
