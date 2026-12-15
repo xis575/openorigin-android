@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type Ref } from 'react';
+import { useId, useRef, useState, type FormEvent, type Ref } from 'react';
 import { ArrowLeft, RotateCcw, Search, X } from 'lucide-react';
 import type { ForumSearch, Section } from '../lib/forum';
 import { useUiText } from '../lib/ui-language';
@@ -42,6 +42,26 @@ export function AppliedFilters({ sections, value, section, query, onApply }: Omi
   </div>;
 }
 
+function SearchField({ value, onChange, author = false }: {
+  value: string; onChange: (next: string) => void; author?: boolean;
+}) {
+  const { t } = useUiText();
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  return <div className="oo-filter-field">
+    <label htmlFor={id}>{t(author ? '作者' : '关键词')}</label>
+    <div>
+      <input ref={input} id={id} type="search" autoFocus={!author} autoComplete="off" enterKeyHint="search"
+        maxLength={author ? 32 : 128} value={value} onChange={event => onChange(event.target.value)}
+        placeholder={t(author ? '作者昵称或 UID' : '搜索帖子或讨论')} />
+      {value && <button type="button" aria-label={author ? t('清除') + t('作者') : t('清除关键词')}
+        onMouseDown={event => event.preventDefault()} onClick={() => { onChange(''); input.current?.focus(); }}>
+        <X size={18} aria-hidden="true" />
+      </button>}
+    </div>
+  </div>;
+}
+
 export default function SearchFilters({ ref, sections, value, section, query, onClose, onApply }: Props & { ref?: Ref<HTMLElement> }) {
   const { t } = useUiText();
   const [keyword, setKeyword] = useState(query);
@@ -57,9 +77,9 @@ export default function SearchFilters({ ref, sections, value, section, query, on
   return <section ref={ref} className="oo-filter-screen" aria-label={t("高级搜索")}>
     <header><button type="button" aria-label={t("返回")} onClick={onClose}><ArrowLeft size={23} /></button><h1>{t("搜索筛选")}</h1><button type="button" aria-label={t("重置筛选")} onClick={() => { setKeyword(''); setAuthor(''); setBoard(''); setLevel(''); setAttach(''); setScope('topics'); }}><RotateCcw size={20} /></button></header>
     <form onSubmit={submit}>
-      <label>{t("关键词")}<input value={keyword} onChange={e => setKeyword(e.target.value)} placeholder={t("搜索帖子或讨论")} autoFocus type="search" /></label>
-      <label>{t("作者")}<input value={author} onChange={e => setAuthor(e.target.value)} placeholder={t("作者昵称或 UID")} /></label>
-      <label>{t("板块")}<select value={board} onChange={e => setBoard(e.target.value)}><option value="">{t("全部板块")}</option>{section && !sections.some(item => item.id === section) && <option value={section}>{t("板块")} #{section}</option>}{sections.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <SearchField value={keyword} onChange={setKeyword} />
+      <SearchField author value={author} onChange={setAuthor} />
+      <label>{t("板块")}<select value={board} onChange={e => setBoard(e.target.value)}><option value="">{t("全部板块")}</option>{board && !sections.some(item => String(item.id) === board) && <option value={board}>{t("板块")} #{board}</option>}{sections.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <label>{t("可见等级")}<select value={level} onChange={e => setLevel(e.target.value)}><option value="">{t("全部等级")}</option><option value="public">{t("公开帖子")}</option><option value="restricted">{t("等级受限")}</option>{[1,2,3,4,5,6,7,8,9].map(n => <option key={n} value={n}>Lv{n}</option>)}</select></label>
       <ChoiceGroup label={t('附件')} name="attach" value={attach} onChange={next => setAttach(next === '1' || next === '0' ? next : '')}
         options={[{ value: '', label: t('不限') }, { value: '1', label: t('有附件') }, { value: '0', label: t('无附件') }]} />

@@ -30,9 +30,10 @@ export default function CommunityHeader({ value, onValue, onClear, onSubmit, for
     <div className="oo-cool-appbar">
       <form ref={formRef} onSubmit={onSubmit} role="search" className="oo-cool-search">
         <label htmlFor="community-search" className="sr-only">{t('搜索社区帖子')}</label>
-        <input id="community-search" type="search" value={value} onChange={event => onValue(event.target.value)}
+        <input id="community-search" type="search" maxLength={128} value={value} onChange={event => onValue(event.target.value)}
           placeholder={placeholder || t('搜索 openorigin')} enterKeyHint="search" autoComplete="off" />
-        {value && <button type="button" className="oo-cool-search-clear" onClick={onClear} aria-label={t('清空搜索')}><X size={18} /></button>}
+        {value && <button type="button" className="oo-cool-search-clear" aria-label={t('清空搜索')}
+          onMouseDown={event => event.preventDefault()} onClick={() => { onClear(); formRef.current?.querySelector('input')?.focus(); }}><X size={18} /></button>}
         <button type="submit" className="oo-cool-search-go" aria-label={t('搜索帖子')}><Search size={20} /></button>
       </form>
       <button type="button" className="oo-filter-trigger" onClick={onFilters} aria-label={t('打开完整筛选')}>

@@ -31,13 +31,12 @@
 .oo-thread-error p { margin: 0; overflow-wrap: anywhere; }
 .oo-thread-error > button { min-height: 44px; margin: 0; padding: 3px 0; font-weight: 600; border: none; color: var(--oo-primary-strong); background: transparent; font-size: inherit; }
 .oo-thread-notice { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; padding: 7px 14px; background: var(--oo-surface-high); color: var(--oo-secondary); font-size: 12px; }
-.oo-thread-read-tools { flex-shrink: 0; }
-.oo-thread-read-tools > button, .oo-thread-recipient-confirm > button {
+.oo-thread-recipient-confirm > button {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   min-height: 44px; min-width: 44px; padding: 0 6px; border: none; border-radius: 16px;
   background: transparent; color: var(--oo-primary-strong); font-size: 13px; font-weight: 550;
 }
-.oo-thread-read-tools > button:active, .oo-thread-recipient-confirm > button:active { background: var(--oo-primary-soft); }
+.oo-thread-recipient-confirm > button:active { background: var(--oo-primary-soft); }
 .oo-thread-compose {
   min-height: 0; max-height: 65%; overflow: auto; overscroll-behavior: contain;
   padding: 9px 12px calc(9px + env(safe-area-inset-bottom, 0px)); background: var(--oo-surface);

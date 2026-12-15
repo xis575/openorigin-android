@@ -19,9 +19,11 @@ export class MessageThreadError extends Error {
   }
 }
 interface Field { name: string; value: string }
-interface Secret {
-  csrf: string; sendFields?: Field[]; bodyName?: string; fixedIdentity?: string; readFields?: Field[];
-  busy: boolean; stale: boolean; sent: boolean; readIds: Set<string>; retryAt: number;
+interface RequestState { csrf: string; busy: boolean; stale: boolean; retryAt: number }
+interface Secret extends RequestState {
+  sendFields?: Field[]; bodyName?: string; fixedIdentity?: string; sent: boolean;
+  // A read receipt is idempotent and must never acquire or release the send lock.
+  receipt?: RequestState & { fields: Field[]; confirmed: Set<string> };
 }
 const contexts = new WeakMap<MessageThreadData, Secret>();
 const confirmations = new WeakMap<RecipientConfirmation, { secret: Secret; identity: string; uid: string }>();
@@ -66,7 +68,7 @@ export function parseMessageThread(html: string, path: string): MessageThreadDat
   const result: MessageThreadData = { status: 'unsupported', sourcePath, title: '私信会话', messages: [], historyUnavailable: true, historyLinks: [], recipient: { mode: 'unavailable', uid: '', uidEditable: false }, send: { enabled: false, maxLength: 2000, reason: '当前页面未提供可核验的私信表单。' }, read: { enabled: false, reason: '请在完整会话中处理已读状态。' } };
   if (doc.body.dataset.page === 'login' || doc.querySelector('form[action="/actions/login"]')) return { ...result, status: 'guest' };
   const csrf = doc.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content || '';
-  const secret: Secret = { csrf, busy: false, stale: false, sent: false, readIds: new Set(), retryAt: 0 };
+  const secret: Secret = { csrf, busy: false, stale: false, sent: false, retryAt: 0 };
   contexts.set(result, secret);
   const compose = doc.querySelector<HTMLFormElement>('form[data-dm-compose][data-v2-form]');
   const area = compose?.querySelector<HTMLTextAreaElement>('textarea[name]');
@@ -113,8 +115,12 @@ export function parseMessageThread(html: string, path: string): MessageThreadDat
   // we cannot recreate its hidden context or infer which unread messages it addresses.
   const readForm = doc.querySelector<HTMLFormElement>('.o-dm-heading-actions form');
   const readFields = readForm ? fields(readForm) : [];
-  if (result.status === 'ready' && identityMatches && readForm && validForm(readForm) && value(readFields, 'action') && csrfValid(value(readFields, '_csrf')) && value(readFields, 'to_identity') === fixedIdentity) {
-    secret.readFields = readFields;
+  // The forum's visibility handler supplies the page token when the original
+  // receipt form omits it. Do not replace an explicitly invalid form token.
+  const readToken = value(readFields, '_csrf') ?? csrf;
+  if (result.status === 'ready' && identityMatches && readForm && validForm(readForm) && value(readFields, 'action') &&
+      csrfValid(readToken) && value(readFields, 'to_identity') === fixedIdentity) {
+    secret.receipt = { csrf: readToken, fields: readFields, busy: false, stale: false, retryAt: 0, confirmed: new Set() };
     result.read = { enabled: true };
   }
   return result;
@@ -146,18 +152,19 @@ export async function loadMessageThread(path: string, signal?: AbortSignal): Pro
     throw new MessageThreadError('私信连接中断或超时，请保留输入后重试。', 'network');
   }
 }
-function usable(context: MessageThreadData): Secret {
+function usable(context: MessageThreadData, receipt = false): Secret {
   if (context.status === 'guest') throw new MessageThreadError('登录后可查看和发送私信。', 'login_required');
   const secret = contexts.get(context);
-  if (!secret || secret.stale || secret.sent) throw new MessageThreadError('请先刷新会话核对结果，再继续操作。', 'expired', true);
-  if (secret.busy) throw new MessageThreadError('上一项操作尚未完成，请稍候。', 'busy');
-  if (secret.retryAt > Date.now()) throw new MessageThreadError('操作较频繁，请保留草稿稍后重试。', 'rate_limited', false, Math.ceil((secret.retryAt - Date.now()) / 1000));
+  const state = receipt ? secret?.receipt : secret;
+  if (!secret || secret.sent || state?.stale) throw new MessageThreadError('请先刷新会话核对结果，再继续操作。', 'expired', true);
+  if (state?.busy) throw new MessageThreadError('上一项操作尚未完成，请稍候。', 'busy');
+  if (state && state.retryAt > Date.now()) throw new MessageThreadError('操作较频繁，请保留草稿稍后重试。', 'rate_limited', false, Math.ceil((state.retryAt - Date.now()) / 1000));
   return secret;
 }
-async function post(secret: Secret, original: Field[], signal: AbortSignal | undefined, mutation: boolean, timeout = 20000, preserveFormCsrf = false): Promise<Record<string, unknown>> {
+async function post(secret: RequestState, original: Field[], signal: AbortSignal | undefined, mutation: boolean, timeout = 20000): Promise<Record<string, unknown>> {
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   const data = original.map((field) => ({ ...field }));
-  if (!preserveFormCsrf) set(data, '_csrf', secret.csrf);
+  set(data, '_csrf', secret.csrf);
   const body = new FormData(); for (const field of data) body.append(field.name, field.value);
   secret.busy = true;
   let sent = false;
@@ -229,7 +236,8 @@ export function visibleThreadUnread(context: MessageThreadData, viewport: HTMLEl
   const bottom = Math.min(window.innerHeight, bounds.bottom);
   const left = Math.max(0, bounds.left), right = Math.min(window.innerWidth, bounds.right);
   if (top >= bottom || left >= right) return [];
-  const incoming = new Set(context.messages.filter(m => m.unread && !m.mine).map(m => m.id));
+  const confirmed = contexts.get(context)?.receipt?.confirmed;
+  const incoming = new Set(context.messages.filter(m => m.unread && !m.mine && !confirmed?.has(m.id)).map(m => m.id));
   const ids: string[] = [];
   for (const row of viewport.querySelectorAll<HTMLElement>('[data-thread-message-id]')) {
     const id = row.dataset.threadMessageId;
@@ -249,17 +257,19 @@ export function visibleThreadUnread(context: MessageThreadData, viewport: HTMLEl
 }
 
 export async function markVisibleThreadRead(context: MessageThreadData, viewport: HTMLElement, signal?: AbortSignal): Promise<{ context: MessageThreadData; peerUnread: number; letterUnread: number }> {
-  const secret = usable(context);
-  if (!context.read.enabled || !secret.readFields) throw new MessageThreadError(context.read.reason || '请在完整会话中处理已读状态。');
+  const secret = usable(context, true);
+  const receipt = secret.receipt;
+  if (!context.read.enabled || !receipt) throw new MessageThreadError(context.read.reason || '请在完整会话中处理已读状态。');
   if (document.visibilityState !== 'visible' || !document.hasFocus() || viewport.dataset.threadPath !== context.sourcePath || viewport.closest('[hidden],[inert],[aria-hidden="true"]')) throw new MessageThreadError('请在当前可见会话中核对消息后操作。', 'invalid_input');
   const ids = visibleThreadUnread(context, viewport);
-  if (!ids.length || ids.some((id) => secret.readIds.has(id) || !context.messages.some((message) => message.id === id && message.unread && !message.mine))) throw new MessageThreadError('只能标记当前已显示、尚未确认已读的消息。', 'invalid_input');
-  const data = secret.readFields.map((field) => ({ ...field })).filter((field) => field.name !== 'visible_ids[]');
+  if (!ids.length) throw new MessageThreadError('只能标记当前已显示、尚未确认已读的消息。', 'invalid_input');
+  const data = receipt.fields.filter(field => field.name !== 'visible_ids[]');
   set(data, 'action', 'dm_read_visible'); for (const id of ids) data.push({ name: 'visible_ids[]', value: id });
-  const result = await post(secret, data, signal, true, 20000, true);
-  if (!integer(result.peer_unread) || !integer(result.letter_unread)) { secret.stale = true; throw new MessageThreadError('已读状态尚未确认，请在完整会话核对。', 'uncertain', true); }
-  for (const id of ids) secret.readIds.add(id);
-  const updated = { ...context, messages: context.messages.map((message) => ids.includes(message.id) ? { ...message, unread: false } : message) };
+  const result = await post(receipt, data, signal, false);
+  if (!integer(result.peer_unread) || !integer(result.letter_unread)) throw new MessageThreadError('已读状态尚未确认，请在完整会话核对。', 'uncertain', true);
+  for (const id of ids) receipt.confirmed.add(id);
+  const updated = { ...context, messages: context.messages.map(message =>
+    message.unread && !message.mine && receipt.confirmed.has(message.id) ? { ...message, unread: false } : message) };
   contexts.set(updated, secret);
   return { context: updated, peerUnread: result.peer_unread, letterUnread: result.letter_unread };
 }

@@ -245,15 +245,14 @@ describe('消息中心的页脚与通知主操作', () => {
       expect(JSON.stringify(item)).toContain(list);
     }
   });
-  it('仅账户页面明确显示没有处置记录才视为站务空状态', () => {
-    const parse = (text: string, path = '/account') => parseAppPage(wrap(text), path).emptyCases;
-    const blank = '<p>目前没有处置或申诉记录</p>';
-    expect(parse(blank)).toBe(true);
-    expect(parse('<h2>处置与申诉</h2><div class="o-account-empty">暂无记录</div>')).toBe(true);
-    expect(parse(blank + '<article class="o-case-card">站务</article>')).toBeUndefined();
-    expect(parse('<div hidden>' + blank + '</div>')).toBeUndefined();
-    expect(parse('<div class="o-account-empty">暂无成长记录</div>')).toBeUndefined();
-    expect(parse(blank, '/notice')).toBeUndefined();
+  it('案件的通用站务入口无论在标题还是操作栏，都不能变成第二个详情入口', () => {
+    const title = '本人站务案件有更新', list = '/notice?view=staff', detail = '/account?view=cases&case=23';
+    for (const [h, a] of [[list, detail], [detail, list], [list, list]]) {
+      const item = message('<a href="' + h + '">' + title + '</a>', '<a href="' + a + '">查看详情 →</a>');
+      expect(item).toMatchObject({ message: { caseUpdate: true } });
+      expect(JSON.stringify(item)).not.toContain(list);
+      if (h === detail || a === detail) expect(item).toMatchObject({ message: { href: detail } });
+    }
   });
 
   it('保留不同目的地、正文、下载及无法形成整卡的查看入口', () => {
@@ -458,11 +457,12 @@ describe('App页面语义与权限', () => {
     expect(page.status).toBe('ready'); expect(page.forms[0].buttons[0].disabled).toBe(true);
     await expect(send(page)).rejects.toThrow('专用确认流程'); expect(fetchMock).not.toHaveBeenCalled();
   });
-  it('通知标记已读仅在原表单提供时显式提交，原kind/id/operation不被猜造', async () => {
+  it('站务旧版详情仍能核对编号，已读表单不注册或自动提交，不猜造已读凭据', () => {
     const page = parseAppPage(wrap('<h1>站务通知</h1><article class="o-message-item"><h2>消息标题</h2><p>通知正文</p><form data-v2-form method="post" action="/actions/community"><input name="action" type="hidden" value="staff_message_read"><input name="kind" type="hidden" value="staff"><input name="id" type="hidden" value="74"><input name="operation_id" type="hidden" value="original-notice-operation"><button>标为已读</button></form></article>'), '/notice?view=staff&id=74');
     expect(page.status).toBe('ready'); expect(fetchMock).not.toHaveBeenCalled();
-    fetchMock.mockResolvedValueOnce(json({ message: '服务器确认已读', location: '/notice?view=staff&id=74' })); await send(page);
-    expect(postedBody().get('action')).toBe('staff_message_read'); expect(postedBody().get('kind')).toBe('staff'); expect(postedBody().get('id')).toBe('74'); expect(postedBody().get('operation_id')).toBe('original-notice-operation');
+    expect(page.forms).toHaveLength(0);
+    expect(JSON.stringify(page.nodes)).toContain('通知正文');
+    expect(JSON.stringify(page)).not.toContain('original-notice-operation');
     const noForm = parseAppPage(wrap('<h1>通知</h1><p>只有内容，无已读表单。</p>'), '/notice'); expect(noForm.forms).toHaveLength(0);
   });
   it('setup账户完善路径可按实际设置表单提交，未知动作保持具体不可用原因', async () => {

@@ -74,6 +74,7 @@ export default function PostReader({ path, user, active = true, online = true, o
   const readingRef = useRef<HTMLDivElement>(null);
   const repliesRef = useRef<HTMLElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const draftCaret = useRef<{ start: number; end: number; direction: 'forward' | 'backward' | 'none'; scrollTop: number } | null>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const closing = useRef<Animation | null>(null);
@@ -113,19 +114,35 @@ export default function PostReader({ path, user, active = true, online = true, o
     closing.current = null;
   }, [panel, path, user?.profileUrl]);
 
+  function focusReply() {
+    const input = textareaRef.current;
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    const caret = draftCaret.current;
+    if (caret) {
+      input.setSelectionRange(caret.start, caret.end, caret.direction);
+      input.scrollTop = caret.scrollTop;
+      draftCaret.current = null;
+    }
+  }
+
   function showPanel(next: 'reply' | 'rate') {
     if (closing.current && panelRef.current) {
       closing.current.cancel();
       closing.current = null;
       panelRef.current.inert = false;
-      if (next === 'reply') textareaRef.current?.focus();
     }
+    if (next === 'reply' && panel === next) focusReply();
     setPanel(next);
   }
 
   function dismissPanel() {
     const el = panelRef.current;
     if (closing.current) return;
+    const input = textareaRef.current;
+    if (input && hasDraft) {
+      draftCaret.current = { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection, scrollTop: input.scrollTop };
+    }
     if (!el?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       setPanel(null);
       return;
@@ -146,8 +163,9 @@ export default function PostReader({ path, user, active = true, online = true, o
     if (busyRef.current) return;
     if (zipDialog) { setZipDialog(null); return; }
     if (menuOpen) { setMenuOpen(false); return; }
-    if (hasDraft) { leaveDestination.current = null; setLeave(true); }
-    else if (panel) dismissPanel();
+    // Back dismisses the open surface. Only leaving the post risks losing a draft.
+    if (panel) dismissPanel();
+    else if (hasDraft) { leaveDestination.current = null; setLeave(true); }
     else onBack();
   }
   function reloadReader() {
@@ -179,6 +197,7 @@ export default function PostReader({ path, user, active = true, online = true, o
   useEffect(() => () => imagePreviews.current.forEach(url => URL.revokeObjectURL(url)), []);
 
   useEffect(() => {
+    draftCaret.current = null;
     setReplyText(''); setReplyTarget(''); setPanel(null); setToast(''); setZipDialog(null); setCoinContext(null);
     pendingReplyAnchor.current = '';
   }, [path]);
@@ -189,6 +208,7 @@ export default function PostReader({ path, user, active = true, online = true, o
     if (draftOwner.current && draftOwner.current !== identity) {
       actionController.current?.abort(); actionController.current = null; actionInFlight.current = false;
       setActionBusy(null); setImageBusy(false); setCoinBusy(false); setZipBusy(false);
+      draftCaret.current = null;
       setReplyText(''); setReplyTarget(''); setSelectedScore(0); setPanel(null); setToast('');
       setCoinModal(false); setLeave(false); setDiscardImages(false); setImagesDetached(false); setCanDiscardImages(false);
       leaveDestination.current = null; pendingReplyAnchor.current = ''; draftRef.current = false; busyRef.current = false;
@@ -324,7 +344,7 @@ export default function PostReader({ path, user, active = true, online = true, o
 
   useEffect(() => {
     if (panel !== 'reply') return;
-    const frame = requestAnimationFrame(() => textareaRef.current?.focus());
+    const frame = requestAnimationFrame(focusReply);
     return () => cancelAnimationFrame(frame);
   }, [panel]);
 
@@ -500,6 +520,13 @@ export default function PostReader({ path, user, active = true, online = true, o
   }
 
   function beginReply(reply?: ReaderReply) {
+    // Reopening the owner's draft is local. A pending recheck blocks publishing,
+    // not viewing the text or recovering attached images.
+    if (!reply && hasDraft && needsReload && user && user.profileUrl === draftOwner.current && !busyRef.current) {
+      if (!actionError) setActionError('请先刷新核对结果，再继续操作。');
+      showPanel('reply');
+      return;
+    }
     if (!canAct('reply')) return;
     const target = reply && actionContext?.actions.reply.targets.find((candidate) => candidate.anchorId === reply.id);
     if (reply && !target) { setActionError('这条评论暂时无法引用，请刷新后再试。'); return; }
@@ -721,7 +748,7 @@ export default function PostReader({ path, user, active = true, online = true, o
           setReporting(null); setToast(t('举报已提交'));
         }} />}
     <ZipUnlockDialog context={zipDialog} active={active} onClose={() => setZipDialog(null)} onLogin={onLogin} onWallet={() => { setZipDialog(null); openForumPage('/account?view=wallet'); }} onReload={reloadReader} onBusyChange={setZipBusy} onComplete={updated => { setPost(previous => previous ? { ...previous, zipUnlocks: previous.zipUnlocks?.map(item => item.href === updated.href ? updated : item) } : previous); }} />
-    {leave && <div className="oo-reader-leave-shade"><section role="dialog" aria-modal="true" aria-label={t("离开回复编辑")}><h2>{t("离开当前帖子？")}</h2><p>{t("尚未发表的回复会丢失。已经上传的图片仍以服务器草稿状态为准。")}</p><Button rounded tonal onClick={() => { leaveDestination.current = null; setLeave(false); }}>{t("继续编辑")}</Button><Button rounded clear onClick={() => { const destination = leaveDestination.current; allowNavigation.current = true; if (destination) { if (destination.mode === 'page') openAppPage(destination.path); else openForumPage(destination.path); } else onBack(); }}>{t("放弃回复并离开")}</Button></section></div>}
+    {leave && <div className="oo-reader-leave-shade"><section role="dialog" aria-modal="true" aria-label={t("离开回复编辑")}><h2>{t("离开当前帖子？")}</h2><p>{t("尚未发表的回复会丢失。已经上传的图片仍以服务器草稿状态为准。")}</p><Button rounded tonal onClick={() => { leaveDestination.current = null; setLeave(false); beginReply(); }}>{t("继续编辑")}</Button><Button rounded clear onClick={() => { const destination = leaveDestination.current; allowNavigation.current = true; if (destination) { if (destination.mode === 'page') openAppPage(destination.path); else openForumPage(destination.path); } else onBack(); }}>{t("放弃回复并离开")}</Button></section></div>}
     {reactionError ? <div className="oo-reader-toast" role="alert"><CircleAlert size={16} />{reactionError}</div>
       : toast && <div className="oo-reader-toast" role="status"><Check size={16} />{toast}</div>}
   </section>;

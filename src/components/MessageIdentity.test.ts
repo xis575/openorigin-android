@@ -40,7 +40,7 @@ beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.load.mockImplementation(async () => context());
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-  props = { path, user: accountA, onBack: vi.fn(), onLogin: vi.fn(), onOpenFull: vi.fn() };
+  props = { path, user: accountA, onBack: vi.fn(), onLogin: vi.fn() };
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
 

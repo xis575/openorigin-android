@@ -7,6 +7,8 @@ export interface InboxMessage {
   /** The server's notification ID. Never derive it from a post link or DOM position. */
   messageId?: string;
   caseUpdate?: boolean;
+  /** This row has no separate, navigable details. */
+  inlineOnly?: boolean;
   title: string;
   body: string;
   href: string;
@@ -62,6 +64,24 @@ function imageUrl(value: string | null): string | undefined {
   }
 }
 
+// List filters, pagination, tracking and message-row anchors cannot identify a case.
+export function caseDestination(url: URL) {
+  if (url.origin !== FORUM_ORIGIN || url.username || url.password) return;
+  const view = url.searchParams.get('view');
+  const hasId = (...keys: string[]) => keys.some(key => {
+    const values = url.searchParams.getAll(key);
+    return values.length === 1 && /^[1-9]\d{0,18}$/.test(values[0]);
+  });
+  if (url.pathname === '/notice') {
+    if (view === 'staff' && hasId('id', 'message_id', 'staff_message_id')) return 'detail';
+    return;
+  }
+  if (url.pathname !== '/account' && url.pathname !== '/appeal') return;
+  if (url.pathname === '/account' && view && !/^(cases?|appeals?|moderation|sanctions?|penalties)$/.test(view)) return;
+  if (hasId('id', 'case', 'case_id', 'appeal', 'appeal_id') || /^#(?:case|appeal)[-_][1-9]\d*$/.test(url.hash)) return 'detail';
+  return url.pathname === '/appeal' ? 'appeals' : 'cases';
+}
+
 // Share the row's actual destination between the compact inbox and the full notice page.
 // A notification ID is a read receipt identifier, not a case or staff-message ID.
 export function noticeRowTarget(row: Element, sourcePath: string) {
@@ -70,6 +90,10 @@ export function noticeRowTarget(row: Element, sourcePath: string) {
   const heading = Array.from(row.querySelectorAll('h2')).find(own);
   const title = text(heading);
   const caseUpdate = /站务案件.*更新/.test(title) || undefined;
+  const times = Array.from(row.querySelectorAll('time')).filter(own);
+  const stamp = times.find(el => el.closest('header')) || times[0] || (!caseUpdate ? row.querySelector('time') : null);
+  const time = text(stamp) || stamp?.getAttribute('datetime')?.trim() || undefined;
+  const ignored: Element[] = [];
   const options = Array.from(row.querySelectorAll('a[href]')).flatMap(link => {
     if (!own(link) || link.matches('[download],[data-download-ready],[data-ob-zip-dl]')) return [];
     const value = link.getAttribute('href')?.trim();
@@ -92,15 +116,21 @@ export function noticeRowTarget(row: Element, sourcePath: string) {
       if ((!account && !notice) || (!action && !header && !link.closest('.o-message-actions'))) return [];
       if (notice && url.searchParams.get('view') === 'letters') return [];
       if (!action && !header && /通知偏好|账号设置|个人中心/.test(label)) return [];
-      const specific = !!url.hash || Array.from(url.searchParams.keys()).some(k =>
-        !['view', 'filter', 'kind', 'url', 'read', 'page', 'tab'].includes(k) && !!url.searchParams.get(k));
-      const priority = (specific ? 10 : 0) + (notice && url.searchParams.get('view') === 'staff' && specific ? 5 : 0);
+      const kind = caseDestination(url);
+      // Prefer the actual case/appeal over a secondary announcement. A generic
+      // account link may remain as a labelled list, never a per-notice target.
+      if (!kind) {
+        // Suppress only misleading generic actions, not independent menu links.
+        if (header || action) ignored.push(link);
+        return [];
+      }
+      const priority = kind === 'detail' ? (account ? 20 : 10) : 0;
       return [{ link, href, priority: priority + (action ? 3 : header ? 2 : 1), action }];
     }
     return [{ link, href, priority: action ? 4 : link.closest('.o-message-actions') ? 3 : header ? 2 : 1, action }];
   });
   const selected = options.sort((a, b) => b.priority - a.priority)[0];
-  return { title, caseUpdate, href: selected?.href, action: selected?.action ? selected.link : undefined };
+  return { title, time, caseUpdate, ignored, href: selected?.href, action: selected?.action ? selected.link : undefined };
 }
 
 const validId = (id: string) => /^[1-9]\d{0,18}$/.test(id);
@@ -166,20 +196,21 @@ export function parseMessageInbox(html: string, kind: MessageKind, sourcePath = 
     const rows = Array.from(doc.querySelectorAll('.o-message-item')).filter(row =>
       !row.parentElement?.closest('.o-message-item, .o-message-body, .o-content, blockquote, form'));
     base.items = rows.flatMap((row, index) => {
-      const { title, caseUpdate, href: destination } = noticeRowTarget(row, sourcePath);
+      const { title, time, caseUpdate, href: destination } = noticeRowTarget(row, sourcePath);
       if (!title) return [];
       // An index-based fallback is only unique within one response, not across refreshes.
       const state = parseInboxRowState(row);
       if (!row.id && !state.messageId) base.hasPositionalIds = true;
-      const href = destination || (row.id ? sourcePath.split('#')[0] + '#' + encodeURIComponent(row.id) : sourcePath);
+      const href = destination || (caseUpdate ? '' : row.id ? sourcePath.split('#')[0] + '#' + encodeURIComponent(row.id) : sourcePath);
       const author = text(row.querySelector('header a[href^="/user"]'));
       return [{
         id: state.messageId ? `${kind}:${state.messageId}` : row.id || `${kind}:${sourcePath}:${index}:${href}`,
         title, caseUpdate,
+        inlineOnly: (!destination || destination === sourcePath) || undefined,
         body: text(row.querySelector('.o-message-body')),
         href,
         author: author || undefined,
-        time: text(row.querySelector('time')) || undefined,
+        time,
         avatar: imageUrl(row.querySelector('.o-avatar img')?.getAttribute('src') || null),
         ...state,
       }];

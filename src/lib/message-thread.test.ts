@@ -185,7 +185,9 @@ describe('已读只对应实际可见消息', () => {
   it('缺原身份绑定表单时能力关闭，不能补造dm_read_visible上下文', async () => {
     const context = parseMessageThread(fixture({ readBinding: false }), path);
     expect(context.read.enabled).toBe(false);
-    expect(parseMessageThread(fixture().replace('<input name="_csrf" value="test-only-read-form-csrf">', ''), path).read.enabled).toBe(false);
+    const noField = fixture().replace('<input name="_csrf" value="test-only-read-form-csrf">', '');
+    expect(parseMessageThread(noField, path).read.enabled).toBe(true);
+    expect(parseMessageThread(noField.replace(/<meta[^>]*>/, ''), path).read.enabled).toBe(false);
     const view = visibleViewport();
     await expect(markVisibleThreadRead(context, view)).rejects.toBeInstanceOf(Error);
     view.remove(); expect(writes()).toHaveLength(0);
@@ -245,9 +247,9 @@ async function renderThread(options: { guest?: boolean; html?: string } = {}) {
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
   if (options.html) fetchMock.mockResolvedValueOnce(new Response(options.html, { headers: { 'Content-Type': 'text/html' } }));
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-  const onLogin = vi.fn(), onOpenFull = vi.fn();
-  await act(async () => root!.render(createElement(MessageThread, { path, user: options.guest ? null : { name: '测试账号', profileUrl: '/user?identity=test' }, onBack: vi.fn(), onLogin, onOpenFull })));
-  return { onLogin, onOpenFull };
+  const onLogin = vi.fn();
+  await act(async () => root!.render(createElement(MessageThread, { path, user: options.guest ? null : { name: '测试账号', profileUrl: '/user?identity=test' }, onBack: vi.fn(), onLogin })));
+  return { onLogin };
 }
 async function setInput(selector: string, value: string) {
   const input = host!.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;
@@ -259,17 +261,17 @@ async function setInput(selector: string, value: string) {
 async function submitUi() { await act(async () => host!.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); }
 
 describe('私信界面关键流程', () => {
-  it('游客使用onLogin；未知结构仅一个其他操作入口，不显示零消息', async () => {
+  it('游客使用onLogin；未知结构只重试，不显示零消息', async () => {
     const guest = await renderThread({ guest: true });
     await act(async () => host!.querySelector<HTMLButtonElement>('.oo-thread-state button')!.click());
     expect(guest.onLogin).toHaveBeenCalledOnce(); expect(fetchMock).not.toHaveBeenCalled();
     await act(async () => root!.unmount()); root = null; host!.remove(); host = null;
-    const unknown = await renderThread({ html: '<p>无法识别的消息结构</p>' });
+    await renderThread({ html: '<p>无法识别的消息结构</p>' });
     expect(host!.textContent).toContain('会话暂未能读取');
-    expect(Array.from(host!.querySelectorAll('button')).filter(button => button.textContent?.includes('其他可用操作'))).toHaveLength(1);
+    expect(host!.textContent).not.toContain('其他可用操作');
+    expect(host!.querySelector('.oo-thread-state button')?.textContent).toBe('重试');
     expect(host!.querySelector('textarea')).toBeNull();
-    await act(async () => host!.querySelector<HTMLButtonElement>('.oo-thread-state button')!.click());
-    expect(unknown.onOpenFull).toHaveBeenCalledWith(path); expect(writes()).toHaveLength(0);
+    expect(writes()).toHaveLength(0);
   });
   it('首次UID核验只展示收件人，再次确认发送；错误和刷新均保留草稿', async () => {
     await renderThread({ html: fixture({ uid: true, noHistory: true }) });
@@ -301,13 +303,9 @@ describe('私信界面关键流程', () => {
     expect(host!.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
     expect(host!.querySelectorAll('.oo-thread-message')).toHaveLength(3);
   });
-  it('仅打开私信记录不标为已读，缺少上下文只提供一个其他操作入口', async () => {
-    const callbacks = await renderThread({ html: fixture({ readBinding: false }) });
+  it('缺少已读上下文不误发，不展示手动标记与空操作', async () => {
+    await renderThread({ html: fixture({ readBinding: false }) });
+    expect(host!.textContent).not.toMatch(/其他可用操作|标为已读/);
     expect(writes()).toHaveLength(0);
-    const alternatives = Array.from(host!.querySelectorAll<HTMLButtonElement>('button')).filter(button => button.textContent?.includes('其他可用操作'));
-    expect(alternatives).toHaveLength(1);
-    expect(host!.querySelector('.oo-thread-read-tools')).toBeNull();
-    await act(async () => alternatives[0].click());
-    expect(callbacks.onOpenFull).toHaveBeenCalledWith(path); expect(writes()).toHaveLength(0);
   });
 });

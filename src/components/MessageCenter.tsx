@@ -87,6 +87,7 @@ export default function MessageCenter({ rootRef, active = true, user, onLogin, o
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<{ message: string; nextPage?: boolean; fallbackPath?: string } | null>(null);
   const moreController = useRef<AbortController | null>(null);
+  const [reconnectPending, setReconnectPending] = useState(false);
   const open = onOpenThread || openForumPage;
   const compose = () => onOpenThread ? onOpenThread(messageRoutes.letters) : openAppPage(messageRoutes.letters);
 
@@ -126,6 +127,36 @@ export default function MessageCenter({ rootRef, active = true, user, onLogin, o
     }).finally(done);
     return () => controller.abort();
   }, [kind, user?.profileUrl, revision, refreshRevision]);
+
+  // An online event can precede the parent restoring active=true. Wait for
+  // the visible panel, then retry only the failed read (never an action).
+  useEffect(() => {
+    const recover = () => { setReconnectPending(true); };
+    window.addEventListener('online', recover);
+    return () => window.removeEventListener('online', recover);
+  }, []);
+  useEffect(() => {
+    if (!active || loading || loadingMore || !reconnectPending) return;
+    setReconnectPending(false);
+    if (!error || !user) return;
+    if (error.nextPage) void loadMore();
+    else setRevision(value => value + 1);
+  }, [active, loading, loadingMore, error, user?.profileUrl, reconnectPending]);
+
+  // Update only the exact contact that the server confirmed, without reloading
+  // a long conversation list or treating a partially read thread as fully read.
+  useEffect(() => {
+    if (kind !== 'letters' || !user?.profileUrl) return;
+    const acknowledged = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (!detail || detail.owner !== user.profileUrl || typeof detail.path !== 'string' ||
+          !Number.isSafeInteger(detail.unread) || detail.unread < 0) return;
+      setPages(previous => previous.map(page => ({ ...page, items: page.items.map(item =>
+        item.href === detail.path ? { ...item, unread: detail.unread > 0, unreadLabel: detail.unread ? String(detail.unread) : undefined } : item) })));
+    };
+    window.addEventListener('openorigin:thread-read', acknowledged);
+    return () => window.removeEventListener('openorigin:thread-read', acknowledged);
+  }, [kind, user?.profileUrl]);
 
   // A resume must not discard the older pages being read or retried.
   const resume = useEffectEvent(() => {
@@ -173,12 +204,12 @@ export default function MessageCenter({ rootRef, active = true, user, onLogin, o
     }
   }
 
-  const retry = () => setRevision(value => value + 1);
+  const retry = () => { if (!loading && !loadingMore) setRevision(value => value + 1); };
   const fallbackPath = error?.fallbackPath || (inbox?.status === 'unsupported' ? messageRoutes[kind] : undefined);
   const errorBanner = error && <div className="oo-inbox-error" role="alert">
     <CircleAlert size={18} /><span>{error.message}</span>
     {fallbackPath && <button type="button" onClick={() => openAppPage(fallbackPath)}>查看该页</button>}
-    <button type="button" disabled={!active || loading} onClick={error.nextPage ? loadMore : retry}>重试</button>
+    <button type="button" disabled={!active || loading || loadingMore} onClick={error.nextPage ? loadMore : retry}>重试</button>
   </div>;
   const guest = !user || inbox?.status === 'guest';
   function switchKind(next: MessageKind) {
@@ -219,11 +250,10 @@ export default function MessageCenter({ rootRef, active = true, user, onLogin, o
           <span className="oo-inbox-state-icon"><selected.Icon size={32} strokeWidth={1.5} /></span>
           <h2>消息暂未能读取</h2>
           <Button rounded inline disabled={loading} onClick={retry}>重试</Button>
-          <Button rounded tonal onClick={() => openAppPage(messageRoutes[kind])}>其他可用操作<ArrowRight size={18} /></Button>
         </div> : items.length > 0 && kind !== 'letters' ? <div className="oo-inbox-list oo-inbox-updates">
           {items.map(item => <NotificationCard key={item.id} {...item} compact staff={kind === 'staff'}
             unread={item.unread && !reads.isRead(item.messageId)}
-            onOpen={href => { reads.open(item.messageId); open(href); }} />)}
+            onRead={() => reads.open(item.messageId)} onOpen={open} />)}
         </div> : items.length > 0 ? <Card className="oo-inbox-card" contentWrap={false}>
           <div className="oo-inbox-list">{items.map((item) => <ConversationRow key={item.id} item={item} onOpen={open} />)}</div>
         </Card> : !error && inbox?.status === 'ready' && <div className="oo-inbox-state">

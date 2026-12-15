@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from 'konsta/react';
-import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronRight, CircleAlert, LoaderCircle, LogIn, Mail, MailOpen, Send, ShieldCheck, UserRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronRight, CircleAlert, LoaderCircle, LogIn, Mail, Send, ShieldCheck, UserRound } from 'lucide-react';
 import type { HomeData } from '../lib/forum';
 import { loadMessageThread, markVisibleThreadRead, visibleThreadUnread, MessageThreadError, sendThreadMessage, verifyMessageRecipient, type MessageThreadData, type RecipientConfirmation } from '../lib/message-thread';
 import { usePullRefresh } from './PullRefresh';
 import './MessageThread.css';
 
 export interface MessageThreadProps {
-  path: string; user: HomeData['user']; onBack: () => void; onLogin: () => void; onOpenFull: (path: string) => void; active?: boolean;
+  path: string; user: HomeData['user']; onBack: () => void; onLogin: () => void; active?: boolean;
 }
 
 function MessageAvatar({ url }: { url?: string }) {
@@ -17,7 +17,7 @@ function MessageAvatar({ url }: { url?: string }) {
     : <UserRound size={19} />}</span>;
 }
 
-export default function MessageThread({ path, user, onBack, onLogin, onOpenFull, active = true }: MessageThreadProps) {
+export default function MessageThread({ path, user, onBack, onLogin, active = true }: MessageThreadProps) {
   const [currentPath, setCurrentPath] = useState(path);
   const [thread, setThread] = useState<MessageThreadData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -27,16 +27,19 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
   const [body, setBody] = useState('');
   const [uid, setUid] = useState('');
   const [confirmation, setConfirmation] = useState<RecipientConfirmation | null>(null);
-  const [busy, setBusy] = useState<'verify' | 'send' | 'read' | null>(null);
+  const [busy, setBusy] = useState<'verify' | 'send' | null>(null);
   const [needsReload, setNeedsReload] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [notice, setNotice] = useState('');
   const [leave, setLeave] = useState(false);
+  const [online, setOnline] = useState(() => navigator.onLine !== false);
+  const reconnect = useRef(false);
+  const previousField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const recipientInput = useRef<HTMLInputElement>(null);
-  const [visibleUnread, setVisibleUnread] = useState(0);
+  const enterAtUnread = useRef(true);
   const hasUnread = thread?.status === 'ready' && thread.read.enabled && thread.messages.some(message => !message.mine && message.unread);
   const actionController = useRef<AbortController | null>(null);
   const inFlight = useRef(false);
@@ -47,11 +50,19 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
   const draftOwner = useRef(user?.profileUrl || '');
   const hasDraft = body.length > 0 || (uidEdited.current && uid !== initialUid.current);
 
+  function continueEditing() {
+    setLeave(false);
+    const field = previousField.current;
+    const fallback = !body && recipientInput.current ? recipientInput.current : editor.current;
+    (field?.isConnected ? field : fallback)?.focus({ preventScroll: true });
+  }
+
   function requestBack() {
     if (!active || screen.current?.closest('[inert],[aria-hidden="true"]')) return;
     if (inFlight.current || busy) { setActionError('当前操作尚未确认，请等待结果后再返回。'); return; }
-    if (leave) { setLeave(false); return; }
-    if (hasDraft) setLeave(true); else onBack();
+    if (leave) { continueEditing(); return; }
+    if (hasDraft) setLeave(true);
+    else onBack();
   }
 
   useEffect(() => {
@@ -64,11 +75,11 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
     };
     window.addEventListener('openorigin:back', back, true);
     return () => window.removeEventListener('openorigin:back', back, true);
-  }, [active, hasDraft, busy, leave, onBack]);
+  }, [active, hasDraft, busy, leave, onBack, body]);
 
   useEffect(() => {
     setCurrentPath(path); setBody(''); setUid(''); setConfirmation(null); setNotice(''); setLeave(false);
-    uidEdited.current = false; initialUid.current = ''; scrollToLatest.current = true;
+    uidEdited.current = false; initialUid.current = ''; scrollToLatest.current = true; enterAtUnread.current = true;
   }, [path]);
 
   useEffect(() => {
@@ -76,7 +87,7 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
     if (!identity) return;
     if (draftOwner.current && draftOwner.current !== identity) {
       setBody(''); setUid(''); setConfirmation(null); setNotice(''); setLeave(false);
-      uidEdited.current = false; initialUid.current = ''; scrollToLatest.current = true;
+      uidEdited.current = false; initialUid.current = ''; scrollToLatest.current = true; enterAtUnread.current = true;
     }
     // A temporary login overlay must not discard the same account's draft.
     draftOwner.current = identity;
@@ -107,19 +118,43 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
   }, [currentPath, revision, user?.profileUrl]);
 
   useEffect(() => {
-    if (!thread || loading || !scrollToLatest.current) return;
+    if (!active || !thread || loading || !scrollToLatest.current) return;
     const frame = requestAnimationFrame(() => {
-      if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
+      const first = enterAtUnread.current && viewport.current?.querySelector<HTMLElement>('[data-thread-unread]');
+      if (first && first.scrollIntoView) first.scrollIntoView({ block: 'start', behavior: 'instant' });
+      else if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
+      enterAtUnread.current = false;
       scrollToLatest.current = false;
     });
     return () => cancelAnimationFrame(frame);
-  }, [thread, loading]);
+  }, [active, thread, loading]);
 
   useEffect(() => {
-    const resume = () => { if (!inFlight.current) setRevision((value) => value + 1); };
+    const resume = () => {
+      if (navigator.onLine !== false && !inFlight.current && !leave && !needsReload && !cooldown) setRevision(value => value + 1);
+    };
     window.addEventListener('openorigin:resume', resume);
     return () => window.removeEventListener('openorigin:resume', resume);
+  }, [leave, needsReload, cooldown]);
+
+  useEffect(() => {
+    const disconnected = () => { reconnect.current = true; setOnline(false); };
+    const connected = () => setOnline(true);
+    if (navigator.onLine === false) disconnected();
+    window.addEventListener('offline', disconnected);
+    window.addEventListener('online', connected);
+    return () => {
+      window.removeEventListener('offline', disconnected);
+      window.removeEventListener('online', connected);
+    };
   }, []);
+
+  // Only retry a failed read. Never replay a send or clear a pending confirmation.
+  useEffect(() => {
+    if (!online || !active || busy || loading || leave || !reconnect.current) return;
+    reconnect.current = false;
+    if (loadError && !needsReload && !cooldown) setRevision(value => value + 1);
+  }, [online, active, busy, loading, leave, loadError, needsReload, cooldown]);
 
   useEffect(() => {
     if (!cooldown) return;
@@ -143,21 +178,56 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
     return () => window.removeEventListener('resize', fit);
   }, [body, thread, confirmation]);
 
-  useLayoutEffect(() => {
-    const pane = viewport.current;
-    if (!active || !thread || !pane || !hasUnread) { setVisibleUnread(0); return; }
-    const measure = () => setVisibleUnread(visibleThreadUnread(thread, pane).length);
-    measure();
-    pane.addEventListener('scroll', measure, { passive: true });
-    window.addEventListener('resize', measure);
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
-    observer?.observe(pane);
-    return () => {
-      pane.removeEventListener('scroll', measure);
-      window.removeEventListener('resize', measure);
-      observer?.disconnect();
+  // Receipts are independent of the composer. Only the current account's
+  // foreground conversation may acknowledge messages, never a preloaded row.
+  useEffect(() => {
+    const pane = viewport.current, owner = user?.profileUrl;
+    if (!active || !online || leave || !thread || !owner || !pane || !hasUnread || loading || loadError) return;
+    const controller = new AbortController();
+    let timer: number | undefined, pending = false, retries = 0;
+    const schedule = () => {
+      if (pending || controller.signal.aborted) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(acknowledge, 160);
     };
-  }, [thread, active, hasUnread]);
+    async function acknowledge() {
+      if (!pane || !thread || pending || controller.signal.aborted || document.hidden || !document.hasFocus() ||
+          pane.closest('[inert],[hidden],[aria-hidden="true"]') || !visibleThreadUnread(thread, pane).length) return;
+      pending = true;
+      try {
+        const result = await markVisibleThreadRead(thread, pane, controller.signal);
+        if (controller.signal.aborted) return;
+        setThread(current => current === thread ? result.context : current);
+        if (currentPath === path) {
+          window.dispatchEvent(new CustomEvent('openorigin:thread-read', {
+            detail: { owner, path, unread: result.peerUnread },
+          }));
+        }
+      } catch (error) {
+        // Do not interrupt writing or replay a send. Only retry transient reads.
+        pending = false;
+        if (!controller.signal.aborted && retries++ === 0 && error instanceof MessageThreadError && error.code === 'network') {
+          timer = window.setTimeout(acknowledge, 1800);
+        }
+      }
+    }
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
+    observer?.observe(pane);
+    pane.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('focus', schedule);
+    window.addEventListener('resize', schedule);
+    document.addEventListener('visibilitychange', schedule);
+    schedule();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      observer?.disconnect();
+      pane.removeEventListener('scroll', schedule);
+      window.removeEventListener('focus', schedule);
+      window.removeEventListener('resize', schedule);
+      document.removeEventListener('visibilitychange', schedule);
+    };
+  }, [thread, user?.profileUrl, active, online, leave, loading, loadError, hasUnread, path, currentPath]);
 
   useEffect(() => {
     if (!notice) return;
@@ -167,7 +237,7 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
 
   async function run<T>(kind: NonNullable<typeof busy>, work: (signal: AbortSignal) => Promise<T>, success: (result: T) => void) {
     if (!user) { onLogin(); return; }
-    if (!active || leave || inFlight.current || needsReload || cooldown > 0 || loading || loadError || !thread) return;
+    if (!online || !active || leave || inFlight.current || needsReload || cooldown > 0 || loading || loadError || !thread) return;
     inFlight.current = true;
     setBusy(kind); setActionError(''); setNotice('');
     const controller = new AbortController();
@@ -206,31 +276,18 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
     });
   }
 
-  function readVisible() {
-    if (!thread || !viewport.current) return;
-    const container = viewport.current;
-    if (!visibleUnread || !visibleThreadUnread(thread, container).length) {
-      container.querySelector<HTMLElement>('[data-thread-unread]')?.scrollIntoView?.({ block: 'center' });
-      return;
-    }
-    void run('read', (signal) => markVisibleThreadRead(thread, container, signal), (result) => {
-      setThread(result.context); setNotice('当前可见消息已标为已读');
-    });
-  }
-
   const guest = !user || thread?.status === 'guest';
   const count = Array.from(body).length;
   const maximum = thread?.send.maxLength || 2000;
   const checking = thread?.recipient.mode === 'uid' && !confirmation;
-  const disabled = !active || leave || Boolean(busy || loadError) || needsReload || cooldown > 0 || loading;
+  const disabled = !online || !active || Boolean(leave) || Boolean(busy || loadError) || needsReload || cooldown > 0 || loading;
   const submitDisabled = disabled || (checking ? !uid.trim() : !body.trim() || count > maximum);
   const retry = () => { if (!inFlight.current && !loading) setRevision(value => value + 1); };
   const pull = usePullRefresh({
-    enabled: active && !guest && !busy && !leave,
+    enabled: online && active && !guest && !busy && !leave,
     refreshing: loading && Boolean(thread),
     onRefresh: retry,
   });
-  const showOtherActions = thread?.status === 'ready' && (!thread.send.enabled || (thread.historyUnavailable && thread.recipient.mode !== 'uid') || (!thread.read.enabled && thread.messages.some(message => message.unread && !message.mine)));
 
   return <section className="oo-thread" ref={screen} aria-label="私信会话">
     <header className="oo-thread-toolbar">
@@ -238,13 +295,6 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
       <div><strong>{thread?.title || '私信会话'}</strong>
         {thread?.recipient.mode === 'fixed' && thread.recipient.uid && <small>UID {thread.recipient.uid}</small>}
       </div>
-      {hasUnread && <span className="oo-thread-read-tools">
-        <button type="button" disabled={disabled} onClick={readVisible}
-          aria-label={visibleUnread ? '将当前可见消息标为已读' : '定位第一条未读私信'}>
-          {busy === 'read' ? <LoaderCircle size={16} className="oo-spin" /> : visibleUnread ? <CheckCheck size={16} /> : <MailOpen size={16} />}
-          {busy === 'read' ? '核对中' : visibleUnread ? '标为已读' : '查看未读'}
-        </button>
-      </span>}
     </header>
     {guest ? <div className="oo-thread-state"><LogIn size={37} strokeWidth={1.5} /><h1>登录后查看私信</h1><p>使用社区账号继续会话。</p><Button rounded inline onClick={onLogin}>登录账号<ArrowRight size={17} /></Button></div> : <>
       <div ref={viewport} {...pull.bindings} className="oo-thread-history" data-thread-path={thread?.sourcePath} aria-label="私信记录" aria-busy={loading}>
@@ -252,7 +302,6 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
         {loading && !thread ? <div className="oo-thread-loading" role="status"><LoaderCircle size={24} className="oo-spin" /><span>正在加载会话</span></div> : !thread || thread.status === 'unsupported' ? <div className="oo-thread-state" role="alert">
           <Mail size={36} strokeWidth={1.5} /><h1>会话暂未能读取</h1>
           <p>{loadError || '消息或收件人信息暂时不可用。'}</p>
-          <Button rounded tonal onClick={() => onOpenFull(currentPath)}>其他可用操作<ArrowRight size={17} /></Button>
           <Button inline rounded disabled={loading} onClick={retry}>重试</Button>
         </div> : <>
           {thread.historyLinks.length > 0 && <nav className="oo-thread-paging" aria-label="会话记录分页">{thread.historyLinks.map((link) => <button type="button" key={link.path} disabled={Boolean(busy) || loading} onClick={() => { scrollToLatest.current = false; setCurrentPath(link.path); }}>{link.label}<ChevronRight size={14} /></button>)}</nav>}
@@ -268,6 +317,7 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
           </article>)}
         </>}
       </div>
+      {!online && thread?.status === 'ready' && <p className="oo-thread-notice" role="status">网络已断开，可继续编辑，联网后再发送。</p>}
       {loadError && thread?.status === 'ready' && <div className="oo-thread-error" role="alert">
         <div><CircleAlert size={17} /><p>{loadError}</p></div>
         <button type="button" onClick={retry}>重试</button>
@@ -277,7 +327,7 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
       {thread?.status === 'ready' && <>
         {thread.send.enabled ? <form className="oo-thread-compose" aria-label="发送私信" onSubmit={submit}>
           {checking && <label className="oo-thread-uid"><span>收件人 UID</span>
-            <input ref={recipientInput} aria-label="收件人 UID" inputMode="numeric" autoComplete="off" placeholder="填写对方的 UID" value={uid}
+            <input ref={recipientInput} onFocus={e => { previousField.current = e.currentTarget; }} aria-label="收件人 UID" inputMode="numeric" autoComplete="off" placeholder="填写对方的 UID" value={uid}
               readOnly={!thread.recipient.uidEditable} disabled={Boolean(busy)} onChange={(event) => {
                 uidEdited.current = true; setUid(event.target.value);
                 if (!needsReload && !cooldown) setActionError('');
@@ -293,7 +343,7 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
             }}>更改</button>}
           </div>}
           <div className="oo-thread-input-row">
-            <textarea ref={editor} aria-label="私信内容" placeholder="写下你的消息…" rows={1} value={body} disabled={Boolean(busy)}
+            <textarea ref={editor} onFocus={e => { previousField.current = e.currentTarget; }} aria-label="私信内容" placeholder="写下你的消息…" rows={1} value={body} disabled={Boolean(busy)}
               aria-invalid={count > maximum} onChange={(event) => setBody(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
@@ -310,17 +360,27 @@ export default function MessageThread({ path, user, onBack, onLogin, onOpenFull,
             {count > maximum ? '超出 ' + (count - maximum) + ' 字，请删减后发送' : count + ' / ' + maximum}
           </div>}
         </form> : <div className="oo-thread-unavailable"><p>{thread.send.reason}</p></div>}
-        {showOtherActions && <div className="oo-thread-unavailable"><Button rounded tonal inline onClick={() => onOpenFull(currentPath)}>其他可用操作<ArrowRight size={16} /></Button></div>}
       </>}
     </>}
     {leave && <div className="oo-thread-leave-shade"><section role="alertdialog" aria-modal="true" aria-labelledby="oo-thread-leave-title" onKeyDown={event => {
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setLeave(false); }
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); continueEditing(); }
       if (event.key === 'Tab') {
         const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not([disabled])'));
         const target = event.shiftKey && document.activeElement === buttons[0] ? buttons.at(-1) : !event.shiftKey && document.activeElement === buttons.at(-1) ? buttons[0] : null;
         if (target) { event.preventDefault(); target.focus(); }
       }
-    }}><h2 id="oo-thread-leave-title">放弃未发送的内容？</h2><p>尚未发送的消息和收件人输入会丢失。</p><div><button type="button" autoFocus onClick={() => setLeave(false)}>继续编辑</button><button type="button" disabled={Boolean(busy)} onClick={() => { if (inFlight.current) return; setBody(''); setUid(initialUid.current); uidEdited.current = false; setConfirmation(null); setLeave(false); onBack(); }}>放弃并返回</button></div></section></div>}
+    }}>
+      <h2 id="oo-thread-leave-title">放弃未发送的内容？</h2>
+      <p>尚未发送的消息和收件人输入会丢失。</p>
+      <div>
+        <button type="button" autoFocus onClick={continueEditing}>继续编辑</button>
+        <button type="button" disabled={Boolean(busy)} onClick={() => {
+          if (inFlight.current) return;
+          setBody(''); setUid(initialUid.current); uidEdited.current = false; setConfirmation(null); setLeave(false);
+          onBack();
+        }}>放弃并返回</button>
+      </div>
+    </section></div>}
   </section>;
 }
 

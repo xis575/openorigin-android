@@ -235,6 +235,12 @@ describe('评论分页的实际解析与交互', () => {
     expect(host.querySelector('.oo-reader-action-error')?.textContent).toContain('刷新核对');
     expect(textarea.value).toBe('必须保留');
     expect(host.querySelector<HTMLButtonElement>('.oo-reader-compose-actions button[type="submit"]')!.disabled).toBe(true);
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="收起编辑区"]')!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="关闭互动提示"]')!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>('.oo-reader-reply-entry')!.click());
+    expect(host.querySelector('textarea')?.value).toBe('必须保留');
+    expect(host.querySelector('.oo-reader-action-error')?.textContent).toContain('刷新核对');
+    expect(host.querySelector<HTMLButtonElement>('.oo-reader-compose-actions button[type="submit"]')!.disabled).toBe(true);
     expect(fetchMock.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true);
   });
 

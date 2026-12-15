@@ -24,6 +24,10 @@ export function resolveAppDestination(value: string, mode?: string): AppDestinat
   if (url.pathname === '/notice') {
     const view = url.searchParams.get('view');
     if (view === 'letters' && (mode === 'thread' || Boolean(url.hash) || Array.from(url.searchParams.keys()).some(key => !['view', 'url'].includes(key)))) return { kind: 'thread', path };
+    // A notification deep link must keep its target, not just the selected inbox.
+    if (view !== 'letters' && (url.hash || ['id', 'message_id', 'staff_message_id', 'case_id'].some(key => url.searchParams.get(key)?.trim()))) {
+      return { kind: 'page', path };
+    }
     return { kind: 'inbox', inbox: view === 'letters' ? 'letters' : view === 'staff' ? 'staff' : 'notifications' };
   }
   if (url.pathname === '/search' || (url.pathname === '/' && url.searchParams.get('view') === 'list')) return { kind: 'feed', path };

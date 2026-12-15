@@ -21,7 +21,7 @@ function context(uid = false): MessageThreadData {
   return { status: 'ready', sourcePath: path, title: '模拟会话', messages: [], historyUnavailable: false, historyLinks: [], recipient: { mode: uid ? 'uid' : 'fixed', uid: uid ? '' : '42', uidEditable: uid }, send: { enabled: true, maxLength: 2000 }, read: { enabled: false } };
 }
 async function mountThread(options: Partial<MessageThreadProps> = {}) {
-  const props = { path, user, onBack: vi.fn(), onLogin: vi.fn(), onOpenFull: vi.fn(), ...options };
+  const props = { path, user, onBack: vi.fn(), onLogin: vi.fn(), ...options };
   await act(async () => root.render(createElement(MessageThread, props)));
   return props;
 }
@@ -138,6 +138,45 @@ describe('私信未发送内容返回保护', () => {
     expect(host.querySelector('[aria-label="刷新会话"]')).toBeNull();
   });
 
+  it('继续编辑恢复输入焦点和选区，历史不完整也没有多余操作按钮', async () => {
+    mocks.load.mockResolvedValueOnce({ ...context(), historyUnavailable: true });
+    const props = await mountThread();
+    const field = host.querySelector('textarea')!;
+    field.focus();
+    await input('textarea', '这段还没发');
+    field.setSelectionRange(2, 3);
+    expect(host.textContent).not.toContain('其他可用操作');
+    await click('返回消息');
+    await click('继续编辑');
+    expect(document.activeElement).toBe(field);
+    expect([field.selectionStart, field.selectionEnd]).toEqual([2, 3]);
+    expect(field.value).toBe('这段还没发');
+    expect(props.onBack).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it('私信断网允许编辑，恢复时不自动补发，需本人点击', async () => {
+    await mountThread();
+    await act(async () => { window.dispatchEvent(new Event('offline')); });
+    await input('textarea', '网络不稳定');
+    expect(host.textContent).toContain('联网后再发送');
+    expect(host.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled).toBe(true);
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    expect(host.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled).toBe(false);
+    expect(host.querySelector('textarea')?.value).toBe('网络不稳定');
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it('网络恢复只重读失败的会话，不发送消息', async () => {
+    mocks.load.mockRejectedValueOnce(new Error('读取中断')).mockResolvedValueOnce(context());
+    await mountThread();
+    await act(async () => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    expect(mocks.load).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('textarea')).toBeTruthy();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
   it('恢复前台时保留会话和草稿，失败可重试且不能使用旧表单发送', async () => {
     const loaded = { ...context(), messages: [{ id: 'a', body: '保留历史', mine: false, unread: true }] };
     let fail!: (error: Error) => void;
@@ -183,11 +222,10 @@ describe('私信未发送内容返回保护', () => {
     expect(mocks.read).not.toHaveBeenCalled();
   });
 
-  it('初次打开失败与空会话可重新读取，其他操作仍可达', async () => {
+  it('初次打开失败与空会话只提供重试，不绕到其他页面', async () => {
     mocks.load.mockRejectedValueOnce(new Error('网络异常')).mockResolvedValueOnce({ ...context(), emptyText: '暂无私信' });
-    const props = await mountThread();
-    await click('其他可用操作');
-    expect(props.onOpenFull).toHaveBeenCalledWith(path);
+    await mountThread();
+    expect(host.textContent).not.toContain('其他可用操作');
     await click('重试');
     expect(host.textContent).toContain('暂无私信');
     await click('重新加载');
@@ -239,23 +277,63 @@ describe('私信未发送内容返回保护', () => {
     expect(mocks.send).not.toHaveBeenCalled();
   });
 
-  it('未读在屏外时先定位，不提交回执；标完后不留灰色操作栏', async () => {
-    const loaded = { ...context(), read: { enabled: true }, messages: [{ id: '1', body: '未读私信', mine: false, unread: true }] };
-    mocks.load.mockResolvedValue(loaded);
-    mocks.read.mockResolvedValue({ context: { ...loaded, messages: [{ ...loaded.messages[0], unread: false }] } });
-    await mountThread();
-    const pane = host.querySelector<HTMLElement>('.oo-thread-history')!;
-    const row = host.querySelector<HTMLElement>('[data-thread-unread]')!;
-    row.scrollIntoView = vi.fn();
-    await click('查看未读');
-    expect(row.scrollIntoView).toHaveBeenCalledOnce();
-    expect(mocks.read).not.toHaveBeenCalled();
-    vi.spyOn(pane, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 350));
-    vi.spyOn(row.querySelector('p')!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 65, 200, 60));
-    await act(async () => { pane.dispatchEvent(new Event('scroll')); });
-    await click('标为已读');
-    expect(mocks.read).toHaveBeenCalledOnce();
-    expect(host.querySelector('.oo-thread-read-tools')).toBeNull();
+  it('首次定位未读，屏外不发；滚动可见后自动同步且不打断私信输入', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+      const scroll = vi.fn();
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: scroll, configurable: true });
+      const loaded = { ...context(), read: { enabled: true }, messages: [{ id: '1', body: '未读私信', mine: false, unread: true }] };
+      mocks.load.mockResolvedValue(loaded);
+      let finish!: (result: unknown) => void;
+      mocks.read.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+      await mountThread();
+      const pane = host.querySelector<HTMLElement>('.oo-thread-history')!;
+      const row = host.querySelector<HTMLElement>('[data-thread-unread]')!;
+      await act(async () => { await vi.advanceTimersByTimeAsync(32); });
+      expect(scroll).toHaveBeenCalledOnce();
+      expect(host.textContent).not.toMatch(/标为已读|其他可用操作/);
+      await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+      expect(mocks.read).not.toHaveBeenCalled();
+      vi.spyOn(pane, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 350));
+      vi.spyOn(row.querySelector('p')!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 65, 200, 60));
+      await act(async () => {
+        pane.dispatchEvent(new Event('scroll'));
+        pane.dispatchEvent(new Event('scroll'));
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(mocks.read).toHaveBeenCalledOnce();
+      await input('textarea', '草稿');
+      expect(host.querySelector('textarea')!.disabled).toBe(false);
+      expect(host.querySelector('[data-thread-unread]')).not.toBeNull();
+      await act(async () => finish({ context: { ...loaded, messages: [{ ...loaded.messages[0], unread: false }] }, peerUnread: 0 }));
+      expect(host.querySelector('[data-thread-unread]')).toBeNull();
+      expect(host.querySelector('textarea')!.value).toBe('草稿');
+      expect(mocks.send).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  });
+
+  it('会话被覆盖、进入后台或离开时，不提交已读', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 350));
+      mocks.load.mockResolvedValue({ ...context(), read: { enabled: true }, messages: [{ id: '3', body: '收到内容', mine: false, unread: true }] });
+      await mountThread({ active: false });
+      await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      await mountThread({ active: true });
+      await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+      hidden.mockReturnValue(false);
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      await mountThread({ active: false });
+      await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+      expect(mocks.read).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
   });
 
   it('服务端预置收件人不算草稿，正常返回不增加确认', async () => {
@@ -267,6 +345,23 @@ describe('私信未发送内容返回保护', () => {
 });
 
 describe('发私信入口', () => {
+  it('返回私信列表只刷新服务器确认的联系人未读数，隔离其他账号', async () => {
+    const row = (href: string) => '<a class="o-dm-contact" href="' + href + '"><strong>成员</strong><span class="o-dm-unread-badge">3</span></a>';
+    mocks.inbox.mockResolvedValueOnce(parseMessageInbox(row(path) + row(path + '2'), 'letters'));
+    await act(async () => root.render(createElement(MessageCenter, { rootRef, user, onLogin: vi.fn(), initialKind: 'letters' })));
+    const ack = async (owner: string, unread: number) => act(async () => {
+      window.dispatchEvent(new CustomEvent('openorigin:thread-read', { detail: { owner, path, unread } }));
+    });
+    const counts = () => Array.from(host.querySelectorAll('.oo-inbox-unread')).map(el => el.textContent);
+    await ack('other', 0);
+    expect(counts()).toEqual(['3', '3']);
+    await ack(user.profileUrl, 1);
+    expect(counts()).toEqual(['1', '3']);
+    await ack(user.profileUrl, 0);
+    expect(counts()).toEqual(['3']);
+    expect(mocks.inbox).toHaveBeenCalledOnce();
+  });
+
   it('未传会话回调时使用内部page模式，避免再次进入inbox', async () => {
     const events: CustomEvent[] = [];
     const listener = (event: Event) => { events.push(event as CustomEvent); event.preventDefault(); };
@@ -480,6 +575,35 @@ describe('消息列表请求隔离与分页重试', () => {
     expect(mocks.inbox).toHaveBeenCalledTimes(4);
   });
 
+  it('网络恢复仅重试消息列表失败的那一页，防止回到首屏', async () => {
+    mocks.inbox.mockResolvedValueOnce(page('已有', '/notice?page=2'))
+      .mockRejectedValueOnce(new Error('中断')).mockResolvedValueOnce(page('恢复第二页'));
+    await mount();
+    await nextPage();
+    expect(host.textContent).toContain('中断');
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    expect(mocks.inbox.mock.calls.map(call => call[2])).toEqual([undefined, '/notice?page=2', '/notice?page=2']);
+    expect(host.textContent).toContain('已有');
+    expect(host.textContent).toContain('恢复第二页');
+  });
+
+  it('没有独立详情的长通知就地展开，不回到同一收件箱', async () => {
+    const content = '原始通知正文'.repeat(20);
+    const inbox = parseMessageInbox('<article class="o-message-item" id="event123"><h2>通知</h2>' +
+      '<div class="o-message-body">' + content + '</div></article>', 'notifications');
+    mocks.inbox.mockResolvedValueOnce(inbox);
+    const onOpenThread = vi.fn();
+    await act(async () => root.render(createElement(MessageCenter, { rootRef, user, onLogin: vi.fn(), onOpenThread })));
+    const button = host.querySelector<HTMLButtonElement>('button.oo-inbox-row')!;
+    expect(button.textContent).not.toContain('查看详情');
+    await act(async () => button.click());
+    expect(button.querySelector('.oo-activity-body.is-full')?.textContent).toBe(content);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    await act(async () => button.click());
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(onOpenThread).not.toHaveBeenCalled();
+  });
+
   it('网络中断后在列表末尾重试失败页，保留前两页且不重复提供加载按钮', async () => {
     mocks.inbox.mockResolvedValueOnce(page('第一条', '/notice?page=2'))
       .mockResolvedValueOnce(page('第二条', '/notice?page=3'))
@@ -528,7 +652,7 @@ describe('消息列表请求隔离与分页重试', () => {
     expect(host.textContent).toContain('暂无会话');
     expect(host.querySelector('.oo-inbox-heading')?.textContent).toContain('发私信');
     await click('重新加载');
-    expect(host.textContent).toContain('其他可用操作');
+    expect(host.textContent).not.toContain('其他可用操作');
     await click('重试');
     expect(host.textContent).toContain('登录账号');
     expect(host.textContent).not.toContain('发私信');
@@ -545,4 +669,26 @@ describe('消息列表请求隔离与分页重试', () => {
     expect(host.textContent).not.toContain('旧账号通知');
     expect(host.textContent).toContain('新账号通知');
   });
+});
+
+
+it('消息中心的个人案件不借用站务列表、追踪参数或通知行 ID 作为详情', async () => {
+  const rows = ['/account?view=cases&page=2', '/notice?view=staff', '/notice?view=staff&category=all#latest', ''].map((href, i) =>
+    '<article class="o-message-item" data-message-id="' + (41 + i) + '" id="case-' + i + '">' +
+    '<h2>本人站务案件有更新</h2><time>12-15 18:0' + (4 - i) + '</time>' +
+    '<div class="o-message-body">提醒正文' + i + '</div>' +
+    (href ? '<a href="' + href + '">查看详情 →</a>' : '') + '</article>');
+  mocks.inbox.mockResolvedValueOnce(parseMessageInbox(rows.join(''), 'notifications'));
+  const onOpenThread = vi.fn();
+  await act(async () => root.render(createElement(MessageCenter, { rootRef, user, onLogin: vi.fn(), onOpenThread })));
+  expect(host.querySelectorAll('.oo-case-main')).toHaveLength(4);
+  for (const [i, button] of Array.from(host.querySelectorAll<HTMLButtonElement>('.oo-case-main')).entries()) {
+    await act(async () => button.click());
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(button.textContent).toContain('提醒正文' + i);
+    expect(button.parentElement?.textContent).toContain('通知编号 #' + (41 + i));
+    await act(async () => button.click());
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+  }
+  expect(onOpenThread).not.toHaveBeenCalled();
 });

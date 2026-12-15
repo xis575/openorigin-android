@@ -73,6 +73,7 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
   const removals = context?.assets.filter(asset => asset.removeControl && values[asset.removeControl] === true
     && !context.controls.find(control => control.key === asset.removeControl)?.disabled) || [];
   const edit = context?.mode === 'edit_post';
+  const canSaveOnLeave = ready && !edit && context.canDraft && dirty && !locked && !uncertain && !pendingUpload;
   const bump = edit && !editorBumpDisabled(context, values) && context.controls.some(item => item.bump && values[item.key] === true);
   const submitLabel = edit ? bump ? '保存并重新顶帖' : '保存修改' : '发布帖子';
   const body = context ? editorValue(context, values, 'content') : '';
@@ -135,7 +136,7 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
   }, [user?.profileUrl, dirty, busy, loading, load, context?.status, recovery]);
   useEffect(() => { const warn = (event: BeforeUnloadEvent) => { if (hasUnsaved || request.current && busy) { event.preventDefault(); event.returnValue = ''; } }; window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn); }, [busy, hasUnsaved]);
   function requestBack() {
-    if (busy) return;
+    if (busy || operation.current) return;
     if (confirmRemoval) { setConfirmRemoval(false); return; }
     if (leave) { leaveDestination.current = null; setLeave(false); return; }
     if (removeTarget) { setRemoveTarget(null); return; }
@@ -236,7 +237,22 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
     if (preview && !previewDirty) { setMode(target); return; }
     await perform('正在生成预览…', async signal => { const html = await previewEditor(context, values, signal); if (live.current && !signal.aborted) { setPreview(html); setPreviewDirty(false); setMode(target); } });
   }
-  async function save() { if (!context) return; await perform('正在保存草稿…', async signal => { const status = await saveEditorDraft(context, values, signal); if (live.current && !signal.aborted) { setNote(status); setDirty(false); } }); }
+  async function save(andLeave = false) {
+    if (!context?.canDraft || locked || uncertain || operation.current || (andLeave && !(leave && canSaveOnLeave))) return;
+    const destination = leaveDestination.current;
+    if (andLeave) {
+      // Show the editor's busy / retry state if saving fails; never replay a stale link on retry.
+      leaveDestination.current = null;
+      setLeave(false);
+    }
+    await perform('正在保存草稿…', async signal => {
+      const status = await saveEditorDraft(context, values, signal);
+      if (!live.current || signal.aborted) return;
+      setNote(status);
+      setDirty(false);
+      if (andLeave) navigateAway(destination);
+    });
+  }
   async function publish(confirmed = false) {
     if (!context?.canPublish || locked || uncertain || operation.current || leave || removeTarget) return;
     if (removals.length && !confirmed) { setConfirmRemoval(true); return; }
@@ -389,9 +405,26 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
       {help && <p className="oo-editor-help">{help}</p>}
     </div>;
   }
-  function exitEditor(destination: string | null = null) { request.current?.abort(); if (destination) callbacks.current.onNavigate(destination); else callbacks.current.onBack(); }
+  function navigateAway(destination: string | null) {
+    if (destination) callbacks.current.onNavigate(destination);
+    else callbacks.current.onBack();
+  }
+  function exitEditor(destination: string | null = null) {
+    if (operation.current) return;
+    request.current?.abort();
+    navigateAway(destination);
+  }
   function finishLeave() { const destination = leaveDestination.current; leaveDestination.current = null; exitEditor(destination); }
-  function previewLink(event: MouseEvent<HTMLDivElement>) { const link = (event.target as Element).closest('a[href]'); if (!link) return; event.preventDefault(); const url = new URL(link.getAttribute('href')!, FORUM_ORIGIN); const destination = url.origin === FORUM_ORIGIN ? url.pathname + url.search + url.hash : url.href; if (hasUnsaved) { leaveDestination.current = destination; setLeave(true); } else callbacks.current.onNavigate(destination); }
+  function previewLink(event: MouseEvent<HTMLDivElement>) {
+    const link = (event.target as Element).closest('a[href]');
+    if (!link) return;
+    event.preventDefault();
+    if (locked || operation.current || dialogOpen) return;
+    const url = new URL(link.getAttribute('href')!, FORUM_ORIGIN);
+    const destination = url.origin === FORUM_ORIGIN ? url.pathname + url.search + url.hash : url.href;
+    if (hasUnsaved) { leaveDestination.current = destination; setLeave(true); }
+    else callbacks.current.onNavigate(destination);
+  }
   const board = context && editorBoard(context, values);
   const metadata = context?.controls.filter(control => !control.asset && control.key !== context.bodyKey && control.key !== context.titleKey
     && (control.name !== 'bump_notify_watchers' || bump)
@@ -559,7 +592,15 @@ export default function PostEditor({ path, user, active = true, onBack, onLogin,
         {!edit && !context.canDraft && <p className="oo-editor-help">服务器未提供可用的草稿版本，暂不可保存草稿。</p>}
       </form>}
     </main>
-    {leave && <div className="oo-editor-dialog-backdrop"><div role="dialog" aria-modal="true" aria-labelledby="oo-editor-leave-title" className="oo-editor-dialog"><h2 id="oo-editor-leave-title">离开编辑器？</h2><p>尚未保存的文字只保留在本页面，离开后会丢失。已上传的附件以服务器草稿为准。</p><Button type="button" rounded tonal onClick={() => { leaveDestination.current = null; setLeave(false); }}>继续编辑</Button><Button type="button" rounded clear onClick={finishLeave}>放弃未保存输入并离开</Button></div></div>}
+    {leave && <div className="oo-editor-dialog-backdrop">
+      <div role="dialog" aria-modal="true" aria-labelledby="oo-editor-leave-title" className="oo-editor-dialog">
+        <h2 id="oo-editor-leave-title">离开编辑器？</h2>
+        <p>{canSaveOnLeave ? '保存后可下次继续编辑，帖子不会发布。' : '尚未保存的文字只保留在本页面，离开后会丢失。已上传的附件以服务器草稿为准。'}</p>
+        {canSaveOnLeave && <Button type="button" rounded onClick={() => void save(true)}>保存草稿并离开</Button>}
+        <Button type="button" rounded tonal onClick={() => { leaveDestination.current = null; setLeave(false); }}>继续编辑</Button>
+        <Button type="button" rounded clear onClick={finishLeave}>放弃未保存输入并离开</Button>
+      </div>
+    </div>}
     {ready && confirmRemoval && <div className="oo-editor-dialog-backdrop">
       <div role="dialog" aria-modal="true" aria-labelledby="oo-editor-confirm-title" className="oo-editor-dialog">
         <h2 id="oo-editor-confirm-title">移除 {removals.length} 个附件？</h2>

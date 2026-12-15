@@ -233,6 +233,74 @@ describe('编辑器返回：读取可取消，提交和未保存输入仍受保�
     expect(props.onBack).not.toHaveBeenCalled();
   });
 
+  it('离开时可只保存草稿，服务器确认前不能重复保存或返回，不发布', async () => {
+    const pending = deferred<Response>();
+    fetchMock.mockResolvedValueOnce(html()).mockReturnValueOnce(pending.promise);
+    const props = await mount();
+    await enterDraft('待续的草稿');
+    await back('android');
+    const saveLeave = button('保存草稿并离开');
+    await act(async () => { saveLeave.click(); saveLeave.click(); });
+    await back('android');
+    expect(props.onBack).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const data = fetchMock.mock.calls[1][1]!.body as FormData;
+    expect(data.get('action')).toBe('draft');
+    expect(data.get('content')).toBe('待续的草稿');
+    expect(data.get('draft_revision')).toBe('7');
+    await act(async () => pending.resolve(json({ revision: 8 })));
+    expect(props.onBack).toHaveBeenCalledOnce();
+    expect(props.onNavigate).not.toHaveBeenCalled();
+  });
+
+  it('保存结果不明时留在编辑器，保留输入，核对前不再提供保存并离开', async () => {
+    fetchMock.mockResolvedValueOnce(html()).mockResolvedValueOnce(json({}));
+    const props = await mount();
+    await enterDraft('不能丢失的文字');
+    await back('toolbar');
+    await click('保存草稿并离开');
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('缺少完成确认');
+    expect(host.querySelector<HTMLTextAreaElement>('.oo-editor-body')?.value).toBe('不能丢失的文字');
+    await back('toolbar');
+    expect(host.querySelector('[role="dialog"]')?.textContent).not.toContain('保存草稿并离开');
+    expect(props.onBack).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('预览链接离开时保存草稿，正在保存时的其他链接不能改写原目标', async () => {
+    const pending = deferred<Response>();
+    fetchMock.mockResolvedValueOnce(html()).mockResolvedValueOnce(json({
+      html: '<a href="/msg?id=98">原目标</a><a href="/msg?id=99">新目标</a>',
+    })).mockReturnValueOnce(pending.promise);
+    const props = await mount();
+    await enterDraft('保留原目标');
+    await click('预览');
+    const follow = async (index: number) => act(async () => host.querySelectorAll<HTMLAnchorElement>('.oo-editor-preview a')[index].click());
+    await follow(0);
+    await click('保存草稿并离开');
+    await follow(1);
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(props.onNavigate).not.toHaveBeenCalled();
+    await act(async () => pending.resolve(json({ revision: 9 })));
+    expect(props.onNavigate).toHaveBeenCalledExactlyOnceWith('/msg?id=98');
+    expect(props.onBack).not.toHaveBeenCalled();
+  });
+
+  it('草稿保存时切换账号，迟到确认既不能离开也不能显示旧草稿', async () => {
+    const pending = deferred<Response>();
+    fetchMock.mockResolvedValueOnce(html()).mockReturnValueOnce(pending.promise).mockResolvedValueOnce(html());
+    const props = await mount();
+    await enterDraft('旧账号内容');
+    await back('toolbar');
+    await click('保存草稿并离开');
+    await mount({ ...props, user: { name: '新账号', profileUrl: '/user?identity=other' } });
+    await act(async () => pending.resolve(json({ revision: 8 })));
+    expect(props.onBack).not.toHaveBeenCalled();
+    expect(props.onNavigate).not.toHaveBeenCalled();
+    expect(host.querySelector<HTMLTextAreaElement>('.oo-editor-body')?.value).toBe('服务器草稿');
+  });
+
   it('已修改草稿时第二次系统返回只关闭确认，文字仍保留且不提交', async () => {
     fetchMock.mockResolvedValueOnce(html());
     const props = await mount();
@@ -463,6 +531,19 @@ describe('手机端编辑旧帖与附件', () => {
     const input = host.querySelector<HTMLInputElement>('input[name="' + name + '"]')!;
     await act(async () => input.click());
   };
+
+  it('编辑已发布帖子时离开不能代替保存，继续编辑不影响已有附件', async () => {
+    fetchMock.mockResolvedValueOnce(editPage());
+    const props = await mount({ path: '/add?id=42' });
+    await enterDraft('未发布的修改');
+    await back('android');
+    expect(host.querySelector('[role="dialog"]')?.textContent).not.toContain('保存草稿并离开');
+    await click('继续编辑');
+    expect(host.querySelector<HTMLTextAreaElement>('.oo-editor-body')?.value).toBe('未发布的修改');
+    expect(host.textContent).toContain('封面图');
+    expect(props.onBack).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
 
   it('旧帖不展示新帖草稿，重新插入使用原对齐，顶帖保存后不会二次提交', async () => {
     fetchMock.mockResolvedValueOnce(editPage()).mockResolvedValueOnce(json({ location: '/msg?id=42' }));

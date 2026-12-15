@@ -123,6 +123,17 @@ describe('消息中心真实页面边界', () => {
     expect(item).toMatchObject({ caseUpdate: true, messageId: '98', href });
   });
 
+  it('站务列表、追踪参数和消息锚点不会抢占本条案件链接，时间只取本人通知', () => {
+    const html = '<article class="o-message-item"><h2>本人站务案件有更新</h2>' +
+      '<section class="o-message-body"><time>12-11 21:56</time></section>' +
+      '<time hidden>12-01</time><header><time datetime="12-15 18:04"></time></header>' +
+      '<a href="?view=staff&amp;category=system#latest">查看详情</a>' +
+      '<a href="/account?view=cases&amp;case_id=73">查看详情</a></article>';
+    expect(parseMessageInbox(html, 'notifications').items[0]).toMatchObject({
+      time: '12-15 18:04', href: '/account?view=cases&case_id=73',
+    });
+  });
+
   it('主收件箱优先具体站务详情，标题或操作栏的相对地址基于通知页解析', () => {
     const item = (h: string, a: string) => parseMessageInbox(
       '<article class="o-message-item"><h2><a href="' + h + '">本人站务案件有更新</a></h2>' +

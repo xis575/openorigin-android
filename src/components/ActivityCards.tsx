@@ -1,6 +1,7 @@
-import { ArrowUpRight, Bell, BookOpen, CheckCheck, ChevronRight, Clock3, Heart, MessageSquareText, NotebookPen, Share2, ShieldCheck, Sparkles, UserRound, UserRoundPlus } from 'lucide-react';
+import { ArrowUpRight, Bell, BookOpen, CheckCheck, ChevronDown, ChevronRight, Clock3, Heart, MessageSquareText, NotebookPen, Share2, ShieldCheck, Sparkles, UserRound, UserRoundPlus } from 'lucide-react';
 import { useState } from 'react';
 import type { GrowthEntry } from '../lib/growth-timeline';
+import { caseDestination } from '../lib/messages';
 import { FORUM_ORIGIN } from '../lib/native';
 import { useUiText } from '../lib/ui-language';
 import './ActivityCards.css';
@@ -32,65 +33,73 @@ interface NotificationProps {
   staff?: boolean;
   compact?: boolean;
   caseUpdate?: boolean;
+  inlineOnly?: boolean;
+  onRead: () => void;
   onOpen: (href: string) => void;
 }
 
-export function NotificationCard({ messageId, title, href, body, time, author, avatar, unread, unreadLabel, staff, compact, caseUpdate, onOpen }: NotificationProps) {
+export function NotificationCard({ messageId, title, href, body, time, author, avatar, unread, unreadLabel, staff, compact, caseUpdate, inlineOnly, onRead, onOpen }: NotificationProps) {
   const { t } = useUiText();
+  const [expanded, setExpanded] = useState(false);
   const [failed, setFailed] = useState<string>();
   const { Icon, tone } = activityStyle(title + ' ' + (body?.slice(0, 50) || ''), staff);
   const target = href ? new URL(href, FORUM_ORIGIN) : null;
   const action = target?.origin === FORUM_ORIGIN && target.pathname === '/msg' ? '查看帖子' : '查看详情';
-  const contents = <>
-    <span className="oo-activity-head">
-      <span className="oo-activity-icon" data-tone={tone} aria-hidden="true">
-        {avatar && failed !== avatar ? <img src={avatar} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(avatar)} /> : <Icon size={20} />}
-      </span>
-      <strong className="oo-activity-title">{title}</strong>
-      {unread && <span className="oo-inbox-unread"><span />{unreadLabel || t('未读')}</span>}
+  const head = <span className="oo-activity-head">
+    <span className="oo-activity-icon" data-tone={tone} aria-hidden="true">
+      {avatar && failed !== avatar ? <img src={avatar} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(avatar)} /> : <Icon size={20} />}
     </span>
-    {body && <span className="oo-activity-body">{body}</span>}
-    {(author || time || href) && <span className="oo-activity-foot">
+    <strong className="oo-activity-title">{title}</strong>
+    {unread && <span className="oo-inbox-unread"><span />{unreadLabel || t('未读')}</span>}
+  </span>;
+  const local = inlineOnly || !href;
+  const long = compact && local && body && (Array.from(body).length > 60 || body.split('\n').length > 3);
+  const contents = <>
+    {head}
+    {body && <span className={'oo-activity-body' + (local && (!long || expanded) ? ' is-full' : '')}>{body}</span>}
+    {(author || time || !local || long) && <span className="oo-activity-foot">
       {author && <bdi>{author}</bdi>}
       {time && <time><Clock3 size={13} aria-hidden="true" />{time}</time>}
-      {href && <span className="oo-activity-go">{t(action)}<ChevronRight size={14} aria-hidden="true" /></span>}
+      {long && <span className="oo-activity-go">{t(expanded ? '收起全文' : '展开全文')}<ChevronDown size={14} aria-hidden="true" /></span>}
+      {!local && <span className="oo-activity-go">{t(action)}<ChevronRight size={14} aria-hidden="true" /></span>}
     </span>}
   </>;
   const className = `oo-activity-card ${compact ? 'oo-inbox-row' : 'oo-forum-message-open'}${unread ? ' is-unread' : ''}`;
   const noticeId = unread ? messageId : undefined;
-  // Ordinary notifications can point at the whole account list rather than at
-  // a case. Never manufacture a case ID from the notification's read receipt.
-  if (caseUpdate && !staff && (!target || target.origin === FORUM_ORIGIN)) {
-    const list = target?.pathname === '/account' && !target.hash &&
-      Array.from(target.searchParams.keys()).every(key => key === 'view');
-    const inbox = target?.pathname === '/notice' && target.searchParams.get('view') !== 'staff' &&
-      Array.from(target.searchParams.keys()).every(key => ['view', 'category', 'filter', 'url'].includes(key));
-    const original = href && target && !inbox && target.pathname !== '/' ? href : undefined;
-    const staffPath = '/notice?view=staff';
-    const direct = original && !list ? original : undefined;
-    const showStaff = !direct;
-    const primary = direct || staffPath;
-    const alt = list ? original : undefined;
+  // Personal case updates are not announcements. Without a per-item link,
+  // expand only this row; the account list is an independent, labelled action.
+  if (caseUpdate && !staff) {
+    const kind = target && caseDestination(target);
+    const direct = kind === 'detail' && href;
+    const listLabel = kind === 'cases' ? '处置与申诉列表' : kind === 'appeals' ? '账号申诉' : undefined;
     return <div className={className + ' oo-case-update'} data-notice-id={noticeId}>
-      <button type="button" className="oo-case-main" onClick={() => onOpen(primary)}>
-        <span className="oo-activity-head">
-          <span className="oo-activity-icon" data-tone="jade" aria-hidden="true"><ShieldCheck size={20} /></span>
-          <strong className="oo-activity-title">{title}</strong>
-          {unread && <span className="oo-inbox-unread"><span />{unreadLabel || t('未读')}</span>}
-        </span>
-        {body ? <span className="oo-activity-body">{body}</span> : showStaff &&
-          <span className="oo-case-summary">{t('这条提醒没有附上案件说明，可按时间查找站务通知。')}</span>}
+      <button type="button" className="oo-case-main" aria-expanded={direct ? undefined : expanded}
+        onClick={() => {
+          if (unread) onRead();
+          if (direct) onOpen(direct);
+          else setExpanded(value => !value);
+        }}>
+        {head}
+        {body && <span className="oo-activity-body">{body}</span>}
         <span className="oo-activity-foot">
           {time && <time><Clock3 size={13} aria-hidden="true" />{time}</time>}
-          <span className="oo-activity-go">{t(showStaff ? '查看站务通知' : '查看详情')}<ChevronRight size={14} aria-hidden="true" /></span>
+          <span className="oo-activity-go">{direct ? t('查看详情') : t(expanded ? '收起提醒' : '展开提醒')}
+            {direct ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+          </span>
         </span>
       </button>
-      {alt && <button type="button" className="oo-case-secondary" onClick={() => onOpen(alt)}>
-        <ShieldCheck size={16} aria-hidden="true" />{t('处置与申诉')}<ChevronRight size={16} aria-hidden="true" />
-      </button>}
+      {!direct && expanded && <div className="oo-case-summary">
+        {messageId && <span>{t('通知编号')} <bdi>#{messageId}</bdi></span>}
+        <p>{t('这条提醒没有附上具体案件的链接。')}</p>
+        {listLabel && href && <button type="button" className="oo-case-secondary" onClick={() => onOpen(href)}>
+          <ShieldCheck size={16} aria-hidden="true" />{t(listLabel)}<ChevronRight size={16} aria-hidden="true" />
+        </button>}
+      </div>}
     </div>;
   }
-  return href ? <button type="button" data-notice-id={noticeId} className={className} onClick={() => onOpen(href)}>{contents}</button>
+  if (long) return <button type="button" data-notice-id={noticeId} className={className}
+    aria-expanded={expanded} onClick={() => { if (unread) onRead(); setExpanded(value => !value); }}>{contents}</button>;
+  return !local && href ? <button type="button" data-notice-id={noticeId} className={className} onClick={() => { if (unread) onRead(); onOpen(href); }}>{contents}</button>
     : <div data-notice-id={noticeId} className={className}>{contents}</div>;
 }
 

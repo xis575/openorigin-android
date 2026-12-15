@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from 'konsta/react';
-import { ArrowLeft, ArrowRight, Check, ChevronRight, CircleAlert, Download, LoaderCircle, LogIn, Medal, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronRight, CircleAlert, Download, LoaderCircle, LogIn, Medal, RefreshCw, X } from 'lucide-react';
 import type { HomeData } from '../lib/forum';
 import { useUiText } from '../lib/ui-language';
 import { CalendarGrid, CalendarPanel, CheckinCard } from './CheckinCards';
@@ -419,7 +419,7 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
       if (node.kind === 'growth-timeline') return <GrowthTimeline key={node.key} entries={node.entries} onOpen={navigate} />;
       if (node.kind === 'group' && node.message) {
         // Only combine a plain notification header and body. Keep independent links,
-        // read-state forms and attachments outside the card's primary button.
+        // other forms and attachments outside the card's primary button.
         const [heading, ...rest] = node.children;
         const { messageId, detail } = node.message;
         const unread = node.message.unread && !reads.isRead(messageId);
@@ -434,9 +434,9 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
             index++;
           }
           return <article className={`oo-forum-message${unread ? ' is-unread' : ''}`} key={node.key} data-page-anchor={node.anchor}>
-            <NotificationCard title={title.text} caseUpdate={node.message.caseUpdate} href={node.message.href || title.href} body={body.join('\n')} time={node.message.time}
+            <NotificationCard key={messageId || node.message.time} title={title.text} caseUpdate={node.message.caseUpdate} href={node.message.href || title.href} body={body.join('\n')} time={node.message.time}
               staff={noticePages[0]?.kind === 'staff'} unread={unread} unreadLabel={node.message.unreadLabel} messageId={messageId}
-              onOpen={href => { if (unread) reads.open(messageId); navigate(href); }} />
+              onRead={() => reads.open(messageId)} onOpen={navigate} />
             {render(rest.slice(index))}
           </article>;
         }
@@ -463,7 +463,6 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
       if (node.kind === 'event-overview') return <EventOverview key={node.key} node={node}>{render(node.children)}</EventOverview>;
       if (node.kind === 'tabs') return <RankTabs key={node.key} node={node} render={render} />;
       if (node.kind === 'table') return <div className="oo-forum-table" key={node.key}><table><tbody>{node.rows.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex}>{inline(cell)}</td>)}</tr>)}</tbody></table></div>;
-      if (node.kind === 'form' && node.readReceiptFor && reads.isRead(node.readReceiptFor)) return null;
       if (node.kind === 'form') return <div className="oo-form-slot" key={node.key}>{renderForm(node.formKey)}</div>;
       if (node.kind === 'checkin') return <CheckinCard key={node.key} summary={node.summary}>{render(node.children)}</CheckinCard>;
       if (node.kind === 'growth-value') return <div className="oo-growth-value" key={node.key}><Medal size={19} /><span>{t(node.label)}</span><strong>{node.value}</strong>
@@ -526,14 +525,6 @@ export default function ForumPage({ path, user, onBack, onLogin, onNavigate, onS
       {pageCurrent && accountStateCurrent && notice && <div className="oo-forum-notice" role="status">{noticeConfirmed ? <Check size={17} /> : <CircleAlert size={17} />}<p>{notice}</p>
         <button type="button" aria-label={t('关闭操作提示')} onClick={() => setNotice('')}><X size={18} /></button></div>}
       {pageCurrent && accountStateCurrent && details.length > 0 && <section className="oo-forum-response"><h2>{t("服务器返回的结果")}</h2><p>{t("此内容仅在当前页面显示，请按需保存。")}</p><pre>{details.join('\n')}</pre></section>}
-      {pageCurrent && accountStateCurrent && page?.status === 'ready' && page.emptyCases && !switching &&
-        <section className="oo-case-empty">
-          <strong><ShieldCheck size={20} aria-hidden="true" />{t('收到案件更新提醒？')}</strong>
-          <p>{t('论坛当前没有返回处置或申诉记录。可到站务通知中按时间查看相关说明。')}</p>
-          <button type="button" disabled={blocked || Boolean(busy) || zipBusy} onClick={() => navigate('/notice?view=staff')}>
-            {t('查看站务通知')}<ChevronRight size={16} aria-hidden="true" />
-          </button>
-        </section>}
       {(loading && !page) || !pageCurrent ? <div className="oo-forum-state" role="status"><LoaderCircle className="oo-spin" size={26} /><p>{t("正在读取社区数据…")}</p></div> : page?.status === 'login_required' ? <div className="oo-forum-state"><LogIn size={34} /><h2>{t("登录后继续")}</h2><p>{t("此功能需要使用社区账号。")}</p><Button rounded onClick={onLogin}>{t("登录账号")}<ArrowRight size={17} /></Button></div> : page?.status === 'ready' ? render(page.nodes) : error ? null : <div className="oo-forum-state"><CircleAlert size={31} /><h2>{t("当前内容暂未能读取")}</h2><p>{page?.issues.join(' ') || '没有取得已识别的数据，请重新读取后再操作。'}</p><Button rounded tonal onClick={() => setRevision((value) => value + 1)}>{t("重新读取")}<RefreshCw size={16} /></Button></div>}
       {pageCurrent && page?.status === 'ready' && page.issues.map((issue, index) => <p className="oo-forum-unavailable" key={index}>{issue}</p>)}
     </div>

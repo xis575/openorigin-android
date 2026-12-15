@@ -11,15 +11,24 @@
   position: sticky; bottom: 0; z-index: 1; background: var(--oo-surface);
   padding: 10px 0 calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--oo-outline);
 }
-.oo-filter-screen form > label { font-weight: 550; }
+.oo-filter-screen form > :is(label, .oo-filter-field) { font-weight: 550; }
 .oo-filter-screen form :is(input:not([type=radio]), select):focus-visible {
   border-color: var(--oo-primary-strong); outline: 1px solid var(--oo-primary-strong); outline-offset: 0;
 }
 @media (max-height: 265px) {
   .oo-filter-screen form > footer { position: static; }
 }
-.oo-filter-screen form>label { display:flex;flex-direction:column;gap:8px;margin-bottom:19px;font-size:13px;color:var(--oo-secondary); }
+.oo-filter-screen form > :is(label, .oo-filter-field) { display:flex;flex-direction:column;gap:8px;margin-bottom:19px;font-size:13px;color:var(--oo-secondary); }
 .oo-filter-screen input:not([type=radio]),.oo-filter-screen select { width:100%;border:1px solid var(--oo-outline);border-radius:10px;min-height:46px;padding:10px 12px;background:var(--oo-surface-high);color:var(--oo-text);font:inherit;font-size:15px; }
+.oo-filter-field > div { position: relative; }
+.oo-filter-screen .oo-filter-field input[type=search] { padding-inline-end: 46px; }
+.oo-filter-field input::-webkit-search-cancel-button { display: none; }
+.oo-filter-field button {
+  position: absolute; inset-inline-end: 1px; top: 1px; width: 44px; height: 44px; display: grid;
+  place-items: center; color: var(--oo-secondary); border: 0; border-radius: 10px; background: transparent;
+}
+.oo-filter-field button:active { background: var(--oo-primary-soft); }
+.oo-filter-field button:focus-visible { outline: 2px solid var(--oo-primary-strong); outline-offset: -2px; }
 .oo-filter-screen .oo-choice-group { margin: 0 0 19px; }
 .oo-filter-screen .oo-choice-group label { flex-basis: 68px; }
 .oo-filter-apply { min-height:46px;width:100%;display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:25px;background:var(--oo-primary);color:white;font-weight:600;font-size:16px; }

@@ -211,13 +211,33 @@ describe('帖子互动界面与真实协议集成', () => {
     expect(posts()).toHaveLength(0);
   });
 
-  it('Android返回会先保护未发表回复，放弃后才调用返回', async () => {
+  it('Android 返回先收起，再返回才询问；继续编辑会恢复原引用、文字、选区及焦点', async () => {
     const onBack = vi.fn();
+    const back = () => act(async () => { window.dispatchEvent(new Event('openorigin:back', { cancelable: true })); });
     await act(async () => root.render(createElement(PostReader, { path: '/msg?id=42', user: { name: '测试账号', profileUrl: '/user?identity=test' }, onBack, onLogin })));
-    await click(host.querySelector<HTMLButtonElement>('.oo-reader-reply-entry')!); await draft('不要丢失');
-    await act(async () => window.dispatchEvent(new Event('openorigin:back', { cancelable: true })));
+    await click(host.querySelector<HTMLButtonElement>('.oo-reply-write')!);
+    await draft('不要丢失');
+    const textarea = host.querySelector('textarea')!;
+    textarea.setSelectionRange(1, 3, 'backward');
+    textarea.scrollTop = 20;
+    await back();
     expect(onBack).not.toHaveBeenCalled();
-    expect(host.querySelector('[role=dialog]')?.textContent).toContain('离开当前帖子');
-    expect(host.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('不要丢失');
+    expect(host.querySelector('[role=dialog]')).toBeNull();
+    expect(host.querySelector('textarea')).toBeNull();
+    expect(host.querySelector('.oo-reader-reply-entry')?.textContent).toBe('继续编辑');
+    await back();
+    const dialog = host.querySelector('[role=dialog]')!;
+    expect(dialog.textContent).toContain('离开当前帖子');
+    expect(onBack).not.toHaveBeenCalled();
+    await click(dialog.querySelector('button')!);
+    const resumed = host.querySelector('textarea')!;
+    expect(document.activeElement).toBe(resumed);
+    expect(resumed.value).toBe('不要丢失');
+    expect([resumed.selectionStart, resumed.selectionEnd, resumed.selectionDirection, resumed.scrollTop]).toEqual([1, 3, 'backward', 20]);
+    expect(host.querySelector('.oo-reader-quote-target')?.textContent).toContain('回复小明');
+    await back(); await back();
+    await click(host.querySelector<HTMLButtonElement>('[role=dialog] button:last-child')!);
+    expect(onBack).toHaveBeenCalledOnce();
+    expect(posts()).toHaveLength(0);
   });
 });

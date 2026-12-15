@@ -1,7 +1,8 @@
 import { act, createElement as h } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NoticeReadProvider } from './NoticeRead';
+import { NoticeReadProvider, useNoticeRead } from './NoticeRead';
+import { parseMessageInbox } from '../lib/messages';
 import MessageCenter from './MessageCenter';
 
 const host = document.createElement('div');
@@ -144,9 +145,40 @@ describe('通知已读与帖子访问是两个独立动作', () => {
     expect(requests.map(x => x.ids)).toEqual([['101','102'], ['101','102']]);
     expect(badges()).toBe(1); expect(host.querySelector('.oo-inbox-error')).toBeNull();
   });
-  it('缺少站点令牌时不伪造回执', async () => {
-    token = ''; await render(); await wait();
+  it.each(['', 'short'])('缺少有效令牌时不提交、不误报登录过期：%s', async value => {
+    token = value; await render(); await wait();
     await act(async () => card(101).click());
     expect(requests).toHaveLength(0); expect(badges()).toBe(3);
+    expect(host.querySelector('.oo-inbox-error')).toBeNull();
+  });
+
+  it('分页重复通知优先使用有回执能力的页面，快速点击和可见回执合并', async () => {
+    const unavailable = parseMessageInbox(html('notifications').replace(token, ''), 'notifications');
+    const ready = parseMessageInbox(html('notifications'), 'notifications', '/notice?url=2');
+    const pages = [unavailable, ready];
+    function RepeatedRow() {
+      const reads = useNoticeRead(viewport, true, pages);
+      return h('button', { 'data-notice-id': '101', onClick: () => reads.open('101') }, reads.isRead('101') ? '已读' : '未读');
+    }
+    await act(async () => root.render(h(RepeatedRow)));
+    await act(async () => { card(101).click(); card(101).click(); });
+    await wait();
+    expect(requests.map(x => x.ids)).toEqual([['101']]);
+    expect(host.textContent).toBe('已读');
+  });
+
+  it.each([401, 403, 419])('明确过期 %i 后不再发送同一页的后续批次，刷新可继续', async status => {
+    pageSize = 23;
+    ack = async () => Response.json({ ok: false }, { status });
+    await render(); await wait();
+    await act(async () => card(123).click());
+    expect(requests.map(x => x.ids.length)).toEqual([20]);
+    expect(badges()).toBe(23);
+    const reload = host.querySelector<HTMLButtonElement>('.oo-inbox-error button')!;
+    expect(reload.textContent).toBe('刷新');
+    token = 'new-test-token'; ack = ok;
+    await act(async () => reload.click()); await wait();
+    expect(requests.map(x => x.ids.length)).toEqual([20, 20, 3]);
+    expect(badges()).toBe(0);
   });
 });

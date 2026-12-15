@@ -8,14 +8,15 @@ function receipts(enabled: boolean) {
   const states = new Map<string, 'sending' | 'read'>();
   // A failure belongs to the response that supplied the token. Reloading the
   // list must let a fresh page try again without carrying an expired token.
-  const failures = new WeakMap<MessageInbox, Map<string, 'failed' | 'expired'>>();
+  const failures = new WeakMap<MessageInbox, Set<string>>();
+  const expired = new WeakSet<MessageInbox>();
   const listeners = new Set<() => void>();
   let controller = new AbortController();
   let revision = 0;
   const notify = () => { revision++; listeners.forEach(listener => listener()); };
   const key = (page: MessageInbox, id: string) => page.kind + ':' + id;
   const state = (page: MessageInbox, id: string): State | undefined =>
-    states.get(key(page, id)) || failures.get(page)?.get(id);
+    states.get(key(page, id)) || (expired.has(page) ? 'expired' : failures.get(page)?.has(id) ? 'failed' : undefined);
   return {
     enabled, state,
     subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
@@ -26,7 +27,8 @@ function receipts(enabled: boolean) {
     },
     async send(page: MessageInbox, ids: string[], retry: boolean) {
       const { signal } = controller;
-      if (!enabled || signal.aborted || page.kind === 'letters' || page.status !== 'ready') return;
+      // A page without the automatic read protocol is not an expired login.
+      if (!enabled || signal.aborted || page.kind === 'letters' || page.status !== 'ready' || !page.readToken || expired.has(page)) return;
       const fresh = [...new Set(ids)].filter(id => !state(page, id) || (retry && state(page, id) === 'failed'));
       if (!fresh.length) return;
       for (const id of fresh) states.set(key(page, id), 'sending');
@@ -35,19 +37,28 @@ function receipts(enabled: boolean) {
         if (signal.aborted) return;
         let result: State = 'read';
         try {
-          await markInboxRead(page, batch, signal);
+          if (expired.has(page)) result = 'expired';
+          else await markInboxRead(page, batch, signal);
         } catch (error) {
           result = error instanceof MessageAccessError ? 'expired' : 'failed';
         }
         if (signal.aborted) return;
+        if (result === 'expired') {
+          // The remaining IDs were reserved above. Free them so a fresh page
+          // can acknowledge them without reusing this page's rejected token.
+          expired.add(page);
+          for (const id of fresh.slice(start)) states.delete(key(page, id));
+          notify();
+          return;
+        }
         for (const id of batch) {
           if (result === 'read') {
             states.set(key(page, id), 'read');
             failures.get(page)?.delete(id);
           } else {
             states.delete(key(page, id));
-            if (!failures.has(page)) failures.set(page, new Map());
-            failures.get(page)!.set(id, result);
+            if (!failures.has(page)) failures.set(page, new Set());
+            failures.get(page)!.add(id);
           }
         }
         // Bound the in-memory protection against stale page loads. The server
@@ -108,7 +119,9 @@ export function useNoticeRead(rootRef: RefObject<HTMLElement | null>, active: bo
     for (const page of pages) {
       if (page.kind === 'letters' || page.status !== 'ready' || page.kind !== pages[0]?.kind) continue;
       for (const item of page.items) {
-        if (item.unread && item.messageId && !byId.has(item.messageId)) byId.set(item.messageId, page);
+        if (!item.unread || !item.messageId) continue;
+        const previous = byId.get(item.messageId);
+        if (!previous || (!previous.readToken && page.readToken)) byId.set(item.messageId, page);
       }
     }
     return byId;

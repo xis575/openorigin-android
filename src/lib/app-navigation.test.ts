@@ -63,12 +63,23 @@ describe('论坛真实按钮 href 映射到 App 目的地', () => {
   it.each([
     ['/notice', 'notifications'], ['/notice?view=staff', 'staff'],
     ['/notice?view=letters', 'letters'], ['/notice?view=letters&url=2', 'letters'],
+    ['/notice?kind=system&read=no', 'notifications'], ['/notice?view=notifications&category=reply&url=2', 'notifications'],
+    ['/notice?view=staff&filter=unread&url=2', 'staff'], ['/notice?view=staff&id=', 'staff'],
     ['/notice?view=unknown', 'notifications'],
   ] as const)('消息列表 %s → %s', (path, inbox) => {
     expect(resolveAppDestination(path)).toEqual({ kind: 'inbox', inbox });
   });
 
   it.each([
+    '/notice?view=staff&id=701', '/notice?view=staff&id=702#answer',
+    '/notice?id=18', '/notice?view=notifications&message_id=19', '/notice?case_id=20&kind=system',
+    '/notice?view=staff&staff_message_id=21', '/notice#message-54', '/notice?view=staff#staff-22',
+  ])('通知详情直达原始地址，不退回消息列表：%s', path => {
+    expect(resolveAppDestination(path)).toEqual({ kind: 'page', path });
+  });
+
+  it.each([
+    '/notice?view=letters&id=42',
     '/notice?view=letters&peer=member42',
     '/notice?view=letters&conversation_ref=opaque-test#latest',
     '/notice?view=letters&cursor=real-link-only', '/notice?view=letters#latest',

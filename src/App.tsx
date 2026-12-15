@@ -1005,7 +1005,7 @@ export default function App() {
         </div>}
         {threadPath && <div className={`oo-screen-enter${closingScreen === 'thread' ? ' is-closing' : ''}`} inert={authOpen || Boolean(registrationPath)} aria-hidden={authOpen || Boolean(registrationPath)}>
           <ScreenRecovery key={threadPath} onBack={() => closeScreen('thread')}>
-            <MessageThread path={threadPath} user={user ?? null} active={!authOpen && !registrationPath && !contentLink} onBack={() => closeScreen('thread')} onLogin={() => requestLogin(undefined, true)} onOpenFull={openAppPage} />
+            <MessageThread path={threadPath} user={user ?? null} active={foreground && !authOpen && !registrationPath && !contentLink && closingScreen !== 'thread'} onBack={() => closeScreen('thread')} onLogin={() => requestLogin(undefined, true)} />
           </ScreenRecovery>
         </div>}
         {pageLayers.map(({ path, layer, covered }) => {

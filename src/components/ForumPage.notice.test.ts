@@ -74,11 +74,12 @@ describe('分类筛选页和站务详情的已读回执', () => {
     expect(host.textContent).not.toContain('未读');
   });
 
-  it('站务详情进入视口才同步，确认后仅隐藏对应的单项已读表单', async () => {
+  it('站务详情始终不显示手动已读，进入视口才同步，保留其他按钮', async () => {
     fetchMock.mockResolvedValueOnce(ack());
     const page = parseAppPage(csrf + staff, staffPath);
     await mount(page, false);
-    expect(host.textContent).toContain('标为已读');
+    expect(host.textContent).not.toContain('标为已读');
+    expect(host.textContent).toContain('站务正文');
     for (const el of host.querySelectorAll('.oo-forum-scroll, [data-notice-id]')) {
       vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 240));
     }
@@ -92,6 +93,46 @@ describe('分类筛选页和站务详情的已读回执', () => {
     expect(host.textContent).not.toContain('标为已读');
     expect(host.textContent).toContain('返回通知');
     expect(host.textContent).toContain('独立链接');
+  });
+
+  it('全量与逐条已读均不显示，只有可见通知自动回执，其他动作保留', async () => {
+    const form = (action: string, label: string, id = '') =>
+      '<form data-v2-form action="/actions/community" method="post"><input type="hidden" name="action" value="' + action + '">' +
+      (id ? '<input type="hidden" name="id" value="' + id + '">' : '') + '<button>' + label + '</button></form>';
+    const row = (id: string) => '<article class="o-message-item is-unread" data-message-id="' + id + '">' +
+      '<h2>通知 ' + id + '</h2><p>仅本条正文</p><footer class="o-message-actions">' +
+      form('message_read', '标为已读', id) + '<a href="/msg?id=305">查看帖子</a></footer></article>';
+    const page = parseAppPage(csrf + '<main data-notice-view="notifications"><div class="o-message-tools">' +
+      form('message_read', '全部标为已读') + form('staff_message_read', '') + form('message_preferences', '修改偏好') +
+      '</div>' + row('31') + row('32') + '</main>', '/notice');
+    fetchMock.mockResolvedValueOnce(ack());
+    await mount(page);
+    expect(host.textContent).not.toContain('标为已读');
+    expect(host.textContent).toContain('修改偏好');
+    expect(host.textContent).toContain('通知 31');
+    expect(host.querySelectorAll('[data-notice-id]')).toHaveLength(2);
+    for (const el of host.querySelectorAll<HTMLElement>('.oo-forum-scroll, [data-notice-id]')) {
+      vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, el.dataset.noticeId === '32' ? 400 : 0, 300, 240));
+    }
+    await act(async () => vi.advanceTimersByTimeAsync(900));
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(body().get('action')).toBe('notice_read_visible');
+    expect(body().getAll('visible_ids[]')).toEqual(['31']);
+    expect(host.querySelector('[data-notice-id="32"]')).not.toBeNull();
+    expect(host.textContent).toContain('仅本条正文');
+    expect(host.textContent).not.toContain('标为已读');
+  });
+
+  it('没有令牌也不降级到手动或整页已读，混合表单仅保留其他操作', async () => {
+    const mixed = '<form method="post" action="/actions/community">' +
+      '<button name="action" value="message_read">标为已读</button>' +
+      '<button name="action" value="message_archive">归档</button></form>';
+    await mount(parseAppPage(staff.replace('</article>', mixed + '</article>'), staffPath));
+    expect(host.textContent).not.toContain('标为已读');
+    expect(host.textContent).toContain('归档');
+    expect(host.textContent).toContain('返回通知');
+    expect(host.querySelector('[data-notice-id="17"]')).not.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('缺令牌仅保留原操作，不向服务器发送请求', async () => {
@@ -108,20 +149,34 @@ describe('站务案件提醒不再误导到空列表', () => {
   const row = (href: string, id: number, time: string) =>
     '<article class="o-message-item" data-message-id="' + id + '"><header><h2>本人站务案件有更新</h2><time>' + time +
     '</time></header><div class="o-message-actions"><a href="' + href + '">查看详情 →</a></div></article>';
-  it('保留两条独立提醒，区分具体站务详情与通用处置列表', async () => {
-    await mount(parseAppPage('<main data-notice-view="notifications">' +
-      row('/account?view=cases', 54, '12-15 18:04') + row('?view=staff&amp;id=701', 55, '12-15 18:03') + '</main>', '/notice'));
+  it('18:04 和 18:03 只有处置列表时分别查看本条，绝不跳到全站公告', async () => {
+    const first = row('/account?view=cases', 54, '12-15 18:04').replace('o-message-item', 'o-message-item is-unread');
+    const second = row('/account?view=cases', 55, '12-15 18:03').replace('o-message-item', 'o-message-item is-unread');
+    fetchMock.mockResolvedValue(ack());
+    await mount(parseAppPage(csrf + '<main data-notice-view="notifications">' + first + second + '</main>', '/notice'));
     const cards = host.querySelectorAll('.oo-case-update');
     expect(cards).toHaveLength(2);
     expect(cards[0].textContent).toContain('12-15 18:04');
     expect(cards[1].textContent).toContain('12-15 18:03');
-    expect(host.textContent).not.toContain('查看详情 →');
+    expect(host.textContent).not.toMatch(/查看详情|查看站务通知|按时间/);
     await click('.oo-case-main');
-    expect(navigate).toHaveBeenLastCalledWith('/notice?view=staff');
-    await click('.oo-case-secondary');
-    expect(navigate).toHaveBeenLastCalledWith('/account?view=cases');
+    expect(body().get('action')).toBe('notice_read_visible');
+    expect(body().getAll('visible_ids[]')).toEqual(['54']);
+    expect(cards[0].textContent).toContain('通知编号 #54');
+    expect(cards[1].textContent).not.toContain('通知编号');
     await act(async () => cards[1].querySelector<HTMLButtonElement>('.oo-case-main')!.click());
-    expect(navigate).toHaveBeenLastCalledWith('/notice?view=staff&id=701');
+    expect(body(1).getAll('visible_ids[]')).toEqual(['55']);
+    expect(cards[1].textContent).toContain('通知编号 #55');
+    expect(navigate).not.toHaveBeenCalled();
+    await click('.oo-case-secondary');
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/account?view=cases');
+  });
+
+  it('具体站务详情仍可直达并保留编号', async () => {
+    await mount(parseAppPage('<main data-notice-view="notifications">' +
+      row('?view=staff&amp;id=701', 55, '12-15 18:03') + '</main>', '/notice'));
+    await click('.oo-case-main');
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/notice?view=staff&id=701');
   });
 
   it('有具体案件的链接直接保留参数与锚点', async () => {
@@ -131,10 +186,20 @@ describe('站务案件提醒不再误导到空列表', () => {
     expect(navigate).toHaveBeenCalledWith('/account?view=cases&case=37#case-37');
   });
 
-  it('论坛确实没有记录时提供站务入口，不虚构处置结果', async () => {
+  it('处置记录为空时仅保留论坛空态，不能引向公告页', async () => {
     await mount(parseAppPage('<main><h2>处置与申诉</h2><div class="o-account-empty"><p>目前没有处置或申诉记录</p></div></main>', '/account?view=cases'));
-    expect(host.textContent).toContain('论坛当前没有返回处置或申诉记录');
-    await click('.oo-case-empty button');
-    expect(navigate).toHaveBeenCalledWith('/notice?view=staff');
+    expect(host.textContent).toContain('目前没有处置或申诉记录');
+    expect(host.textContent).not.toMatch(/站务通知|按时间/);
+  });
+
+  it.each(['o-message-item', 'o-staff-detail'])('请求指定通知却返回 12-11 的旧公告时不展示、不标读：%s', async className => {
+    const wrong = '<main data-notice-view="staff"><article class="' + className +
+      '" data-staff-unread="1" data-staff-message="99" data-message-id="99"><h2>全额补偿通告</h2><time>12-11 21:56</time></article></main>';
+    const page = parseAppPage(csrf + wrong, '/notice?view=staff&id=701');
+    expect(appPageNoticeInbox(page)).toBeUndefined();
+    await mount(page);
+    expect(host.textContent).toContain('未找到这条通知的详情');
+    expect(host.textContent).not.toMatch(/全额补偿通告|12-11/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
