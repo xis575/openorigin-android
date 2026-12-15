@@ -1,0 +1,33 @@
+name: Publish signed Android 1.5.10
+on:
+  push:
+    branches: [publish/v1.5.10]
+permissions:
+  contents: write
+  actions: read
+concurrency: publish-signed-1-5-10
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify release inputs and publish v1.5.10
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: 6ff528c017b1a0644d78688235735c55113ec004
+          APK: openorigin-1.5.10-release.apk
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49481868245" --jq '.head_sha + ":" + .conclusion')" = "$SOURCE:success"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$SOURCE"
+          cd .release
+          test "$(wc -c < "$APK")" -eq 596225
+          test "$(sha256sum "$APK")" = '128859adef2dff690138b16e8393ff897d1a0232e7946355431d1f0e1f566155  openorigin-1.5.10-release.apk'
+          sha256sum --check "$APK.sha256"
+          gh release create v1.5.10 --draft --target "$SOURCE" --title 'OpenOrigin 1.5.10 · 回复时自动隐藏底部互动栏' --notes-file notes.md
+          gh release upload v1.5.10 "$APK" "$APK.sha256"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v1.5.10") | .assets[] | select(.name == "openorigin-1.5.10-release.apk") | .digest')" = 'sha256:128859adef2dff690138b16e8393ff897d1a0232e7946355431d1f0e1f566155'
+          gh release edit v1.5.10 --draft=false --prerelease=false --latest
