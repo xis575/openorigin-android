@@ -2,6 +2,10 @@
 
 应用从 `release.config.json` 指定仓库的最新正式 GitHub Release 检查更新。仓库源码更新不会直接触发客户端下载；需要发布带 APK 的正式 Release。
 
+## 1.5.10 / 28 已正式发布
+
+[正式版](https://github.com/xis575/openorigin-android/releases/tag/v1.5.10)对应源码 `6ff528c`。源码检查通过后，由 `publish/v1.5.10` 发布通用签名 APK 及校验文件，应用内更新沿用 GitHub 最新正式版通道。详见[验收记录](VERIFICATION.md)。
+
 ## 1.5.9 / 27 已正式发布
 
 [正式版](https://github.com/xis575/openorigin-android/releases/tag/v1.5.9)对应源码 `fb4ce39`。签名包 `openorigin-1.5.9-release.apk` 和同名 `.sha256` 已通过 `publish/v1.5.9` 发布流程核对。客户端沿用 GitHub 最新正式版通道，无需另发清单。检查结果见[验收记录](VERIFICATION.md)。
