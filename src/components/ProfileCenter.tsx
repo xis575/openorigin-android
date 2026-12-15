@@ -58,25 +58,25 @@ export default function ProfileCenter({ user, onLogin, onOpen, appearance, onApp
         </div>
       </>}
     </div>
-    <button type="button" className="oo-profile-wallet" onClick={() => onOpen('/account?view=wallet')}>
-      <span className="oo-profile-wallet-icon"><WalletCards size={23} /></span>
-      <span><strong>{t('O币钱包')}</strong><small>{t('余额、收支明细与获取规则')}</small></span>
-      <ChevronRight size={19} />
-    </button>
     <div className="oo-cool-profile-grid oo-profile-collection">
       {actions.map(({ label, icon, action }, index) =>
         <button key={index} type="button" onClick={action} aria-pressed={index === 3 ? dark : undefined}>
-          <span className="oo-profile-feature-icon" data-icon={icon} aria-hidden="true"><OriginIcon name={icon} size={23} /></span>
+          <span className="oo-profile-feature-icon" data-icon={icon} aria-hidden="true"><OriginIcon name={icon} size={25} /></span>
           <span>{t(label)}</span>
         </button>)}
-      <div className="oo-profile-links">
-        <button type="button" onClick={() => onOpen(forumRoutes.feedback)}>
-          <MessageSquareText size={20} /><span>{t('社区反馈')}</span><ChevronRight size={18} />
-        </button>
-        <button type="button" onClick={() => onOpen('/__openorigin_app__/about')}>
-          <CircleArrowUp size={20} /><span>{t('版本与更新')}</span><bdi>v{APP_INFO.version}</bdi><ChevronRight size={18} />
-        </button>
-      </div>
+    </div>
+    <div className="oo-profile-links">
+      <button type="button" className="oo-profile-wallet" onClick={() => onOpen('/account?view=wallet')}>
+        <span className="oo-profile-wallet-icon"><WalletCards size={20} /></span>
+        <span><strong>{t('O币钱包')}</strong><small>{t('余额、收支明细与获取规则')}</small></span>
+        <ChevronRight size={18} />
+      </button>
+      <button type="button" onClick={() => onOpen(forumRoutes.feedback)}>
+        <MessageSquareText size={20} /><span>{t('社区反馈')}</span><ChevronRight size={18} />
+      </button>
+      <button type="button" onClick={() => onOpen('/__openorigin_app__/about')}>
+        <CircleArrowUp size={20} /><span>{t('版本与更新')}</span><bdi>v{APP_INFO.version}</bdi><ChevronRight size={18} />
+      </button>
     </div>
   </section>;
 }

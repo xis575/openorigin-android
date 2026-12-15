@@ -33,7 +33,7 @@
   --color-md-dark-surface-3: #2c2c2e;
   --color-md-dark-outline: #636366;
   --color-md-dark-outline-variant: #3a3a3c;
-  --oo-motion-duration: 180ms;
+  --oo-motion-duration: 300ms;
   --oo-motion-curve: cubic-bezier(.4,0,.2,1);
 }
 .oo-topbar { background: var(--oo-surface); }
@@ -54,17 +54,26 @@
 .oo-event { background: var(--oo-surface); }
 .oo-post-open, .oo-category-card, .oo-share-button { transition: background-color 160ms var(--oo-motion-curve); }
 .oo-post-open:active, .oo-category-card:active, .oo-share-button:active { background-color: var(--oo-surface-high); }
-.oo-screen-enter { position: absolute; inset: 0; z-index: 70; animation: oo-screen-enter var(--oo-motion-duration) cubic-bezier(.2,.7,.25,1) both; }
+/* Each route is its own compositing layer. Root tabs switch in place: the
+   navigation spring, not a translated list, communicates the destination. */
+.oo-screen-enter {
+  --route-x: 100%; --route-y: 0px;
+  position: absolute; inset: 0; z-index: 70;
+  animation: oo-screen-enter var(--oo-motion-duration) cubic-bezier(.2,0,0,1) both;
+}
+.oo-screen-modal, .oo-auth-screen { --route-x: 0px; --route-y: 100%; }
 .oo-covered-page { z-index: 69; }
 .oo-page.is-restored .oo-screen-enter:not(.is-closing), .oo-screen-enter[inert] { animation: none; }
 .oo-auth-screen { z-index: 80; }
-.oo-screen-enter.is-closing { animation: oo-screen-exit 150ms cubic-bezier(.32,0,.55,1) both; }
-.oo-page.oo-settle-back .oo-screen-enter.is-closing { animation: oo-screen-settle 100ms ease-out both; }
-.oo-tab-enter { min-height: 100%; animation: oo-tab-enter 210ms cubic-bezier(.2,0,0,1) backwards; }
-@keyframes oo-screen-enter { from { transform: translate3d(24px,0,0); } to { transform: none; } }
-@keyframes oo-screen-exit { from { transform: none; } to { transform: translate3d(100%,0,0); } }
-@keyframes oo-screen-settle { from { transform: none; } to { transform: scale(1.012); } }
-@keyframes oo-tab-enter { from { opacity: .5; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+.oo-screen-enter.is-closing { animation: oo-screen-exit 220ms cubic-bezier(.32,0,.67,.38) both; }
+/* A replaced parent is remounted on popstate, so don't expose the wrong page
+   by sliding out over the root tab before the real parent exists. */
+.oo-page.oo-settle-back .oo-screen-enter.is-closing { animation: oo-screen-settle 130ms ease-out both; }
+.oo-tab-enter { min-height: 100%; }
+@keyframes oo-screen-enter { from { transform: translate3d(var(--route-x,100%),var(--route-y,0px),0); } to { transform: none; } }
+@keyframes oo-screen-exit { from { transform: none; } to { transform: translate3d(var(--route-x),var(--route-y),0); } }
+@keyframes oo-screen-settle { to { opacity: .88; transform: translateX(10px); } }
+@keyframes oo-tab-enter { from { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .oo-screen-enter,.oo-tab-enter { animation: none !important; } }
 .oo-main { padding: 0 12px 88px; }
 .oo-event { gap: 10px; padding: 10px 12px; margin-top: 6px; border-radius: 12px; }
@@ -94,3 +103,142 @@
 
 .oo-registration-screen { z-index: 85; }
 
+
+/* Shared home and board toolbar. Keep 44px hit areas around the slimmer field. */
+.oo-cool-header .oo-cool-appbar { padding: 4px 8px 4px 12px; gap: 6px; }
+.oo-cool-appbar .oo-cool-search { height: 36px; min-height: 36px; border-radius: 10px; padding-inline-start: 12px; }
+.oo-cool-appbar .oo-cool-search > button { width: 44px; }
+.oo-cool-appbar .oo-filter-trigger { background: transparent; padding-inline: 8px; border-radius: 10px; }
+.oo-cool-header .oo-cool-channels { padding-inline: 6px; gap: 0; }
+.oo-cool-header .oo-cool-channels > button[data-feed] {
+  flex: 1 0 auto; min-width: 44px; padding: 5px 6px 9px;
+  font-size: 15px; font-weight: 400;
+}
+.oo-cool-header .oo-cool-channels > button.is-active { color: var(--oo-text); font-weight: 700; }
+.oo-cool-header .oo-cool-channels > button.is-active::after {
+  background: var(--oo-primary-strong); bottom: 3px; width: 20px; left: calc(50% - 10px);
+}
+.oo-cool-header .oo-cool-channels > button svg { display: none; }
+@media (max-width: 359px) {
+  .oo-cool-header .oo-cool-channels > button[data-feed] { font-size: 14px; padding-inline: 2px; }
+}
+
+/* Match the five-up shortcut rhythm without forcing translated labels onto a single line. */
+.oo-cool-highlights .oo-cool-topics { padding: 4px 8px 8px; gap: 0; }
+.oo-cool-highlights .oo-cool-topics > button {
+  flex: 0 0 20%; min-width: 60px; gap: 4px;
+  padding: 4px 2px; min-height: 64px; font-weight: 400;
+}
+.oo-cool-highlights .oo-cool-topics bdi {
+  max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.oo-cool-highlights .oo-category-icon[data-tone],
+.oo-categories .oo-category-icon[data-tone], .oo-category-intro .oo-category-icon[data-tone] {
+  width: 36px; height: 36px; border-radius: 12px; box-shadow: none;
+}
+
+/* Feed tools may be absent, present alone, or paired with remote sorting and paging. */
+.oo-feed > .oo-feed-heading { margin: 6px 4px; }
+.oo-feed .oo-feed-tools { margin-block: 2px 6px; }
+.oo-feed .oo-feed-tools > div { gap: 4px; }
+.oo-feed .oo-feed-tools button { min-height: 44px; }
+.oo-feed .oo-feed-tools nav { gap: 0; }
+.oo-feed .oo-feed-tools nav button { padding-inline: 9px; font-size: 13px; border-radius: 10px; }
+.oo-feed .oo-feed-tools > div > button { background: transparent; padding-inline: 6px; }
+.oo-feed .oo-query-heading { flex-wrap: nowrap; }
+.oo-feed .oo-query-heading h2 { flex-shrink: 0; max-width: 100%; }
+.oo-feed .oo-query-heading > span {
+  min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.oo-feed .oo-applied-filters { margin: 0 0 8px; gap: 4px; }
+.oo-feed .oo-applied-filters button { min-height: 44px; padding: 6px 9px; border: none; border-radius: 10px; }
+.oo-feed .oo-applied-filters bdi { min-width: 0; }
+.oo-feed .oo-applied-filters svg { color: var(--oo-primary-strong); }
+
+/* A post is a single reading surface. Reserve the tint for links and pressed states. */
+.oo-post-list .oo-skeleton-card { border-radius: 12px; padding: 12px; gap: 10px; }
+.oo-feed .oo-cool-post { padding-top: 8px; border-radius: 12px; min-width: 0; }
+.oo-feed .oo-cool-post-header { min-height: 44px; margin-bottom: 0; }
+.oo-feed .oo-feed-byline > span { font-weight: 500; line-height: 21px; }
+.oo-feed .oo-feed-byline > small { line-height: 17px; margin-top: 1px; }
+.oo-feed .oo-cool-post-avatar { color: var(--oo-secondary); }
+.oo-feed .oo-cool-post-content { text-align: start; padding-block: 7px; min-height: 44px; }
+.oo-feed .oo-cool-post-content h2 {
+  margin: 0; font-size: 16px; line-height: 1.5; font-weight: 600;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.oo-feed .oo-cool-post-media { margin: 10px 0 0; }
+.oo-feed .oo-cool-post-summary { margin: 6px 0 0; line-height: 1.55; }
+.oo-feed .oo-cool-post-tags { margin-bottom: 0; gap: 0 10px; }
+.oo-feed .oo-cool-post-tags > button { padding-inline: 0; text-align: start; }
+.oo-feed .oo-cool-post-tags > button::before { content: none; }
+.oo-feed .oo-cool-post-tags > span { color: var(--oo-secondary); }
+.oo-feed .oo-cool-post-lock { font-size: 12px; overflow-wrap: anywhere; }
+.oo-feed .oo-cool-post-lock svg { flex-shrink: 0; }
+.oo-feed .oo-cool-post-footer { margin-top: 2px; padding: 0; gap: 0 6px; min-height: 45px; }
+.oo-feed .oo-feed-metrics { min-height: 32px; gap: 4px 9px; min-width: 0; }
+.oo-feed .oo-feed-actions { min-width: 0; gap: 2px; }
+.oo-feed .oo-cool-post-footer .oo-feed-actions > button {
+  min-width: 44px; padding: 6px; border-radius: 8px; gap: 4px;
+  background: transparent; color: var(--oo-secondary); font-size: 12px;
+}
+.oo-feed .oo-feed-actions > button:first-child { color: var(--oo-primary-strong); }
+.oo-feed .oo-feed-actions svg { width: 18px; height: 18px; }
+
+/* Board directory: one grouped list, with the description and counters aligned to the name. */
+.oo-main-categories .oo-categories .oo-board-shortcuts {
+  height: auto; min-height: 0; margin: 8px 0; padding: 10px 6px; border-radius: 12px;
+}
+.oo-board-shortcuts > button { min-width: 0; }
+.oo-board-shortcuts > button strong { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.oo-categories .oo-discover { border-radius: 12px; margin-bottom: 0; }
+.oo-categories .oo-discover nav { padding: 4px; }
+.oo-categories .oo-board-heading { margin: 4px; }
+.oo-categories .oo-board-heading h1 { font-size: 16px; }
+.oo-categories .oo-category-grid { gap: 0; border-radius: 12px; background: var(--oo-surface); }
+.oo-category-grid .oo-category-card {
+  position: relative; padding: 11px 12px; border-radius: 0;
+  padding-inline-start: 58px; text-align: start;
+}
+.oo-category-grid .oo-category-card:first-child { border-radius: 12px 12px 0 0; }
+.oo-category-grid .oo-category-card:last-child { border-end-start-radius: 12px; border-end-end-radius: 12px; }
+.oo-category-grid .oo-category-card + .oo-category-card::before {
+  content: ''; position: absolute; top: 0; inset-inline: 58px 12px; height: 1px; background: var(--oo-outline);
+}
+.oo-category-card-top .oo-category-icon { position: absolute; inset-inline-start: 12px; top: 12px; }
+.oo-category-grid .oo-category-card-top h2 { margin: 0; font-size: 15px; line-height: 1.45; font-weight: 600; }
+.oo-category-grid .oo-category-card p {
+  margin: 3px 0 0; line-height: 1.5;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.oo-category-grid .oo-category-meta:not(:empty) { margin-top: 4px; gap: 2px 10px; overflow-wrap: anywhere; }
+.oo-feed .oo-category-intro {
+  margin-inline: -8px; background: var(--oo-surface); padding: 12px; gap: 10px; overflow-wrap: anywhere;
+}
+.oo-feed .oo-category-intro h1 { font-size: 17px; margin-bottom: 2px; }
+.oo-feed .oo-category-intro p { font-size: 13px; line-height: 1.55; }
+.oo-feed > .oo-cool-header { margin: 0 -8px 8px; }
+
+/* The press layer cannot intercept or shift content, including the cover. */
+.oo-feed .oo-cool-post-content::after {
+  content: ''; position: absolute; inset: 0; border-radius: 12px; pointer-events: none;
+  background: var(--oo-primary-strong); opacity: 0;
+}
+.oo-feed .oo-cool-post-content:active::after { opacity: .07; }
+.oo-feed .oo-feed-actions > button:active, .oo-cool-appbar .oo-filter-trigger:active,
+.oo-board-shortcuts > button:active, .oo-cool-highlights .oo-cool-topics > button:active {
+  color: var(--oo-primary-strong); background-color: var(--oo-primary-soft); opacity: 1;
+}
+:is(.oo-feed, .oo-categories) button:focus-visible {
+  outline: 2px solid var(--oo-primary-strong); outline-offset: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .oo-feed .oo-cool-post-content::after { transition: opacity 175ms cubic-bezier(0,0,.2,1); }
+  .oo-feed .oo-cool-post-content:active::after { transition-duration: 45ms; }
+  .oo-board-shortcuts > button > span, .oo-feed .oo-feed-author .oo-cool-post-avatar,
+  .oo-cool-appbar .oo-cool-search button svg {
+    transition: transform 170ms cubic-bezier(.2,0,0,1);
+  }
+  .oo-board-shortcuts > button:active > span, .oo-feed .oo-feed-author:active .oo-cool-post-avatar,
+  .oo-cool-appbar .oo-cool-search button:active svg { transform: scale(.92); }
+}

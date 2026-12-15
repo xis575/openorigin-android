@@ -12,13 +12,13 @@ export function dismissSurface(ref: RefObject<HTMLElement | null>, close: () => 
   layer.setAttribute('data-leaving', '');
   const sheet = layer.querySelector(':scope > section');
   const style = getComputedStyle(layer);
-  const timing = { duration: 155, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' } as const;
+  const timing = { duration: 175, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' } as const;
   // Fade the whole overlay, but only move the sheet, not its full-screen scrim.
   const exit = layer.animate([
     { opacity: style.opacity, transform: style.transform },
-    { opacity: 0, transform: sheet ? 'none' : 'translateX(20px)' },
+    { opacity: 0, transform: sheet ? 'none' : 'translateX(100%)' },
   ], timing);
-  sheet?.animate?.([{ transform: getComputedStyle(sheet).transform }, { transform: 'translateY(32px)' }], timing);
+  sheet?.animate?.([{ transform: getComputedStyle(sheet).transform }, { transform: 'translateY(100%)' }], timing);
   exit.onfinish = exit.oncancel = () => {
     if (ref.current === layer) close();
   };

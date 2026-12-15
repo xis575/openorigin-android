@@ -1,3 +1,4 @@
+import { SheetHeader } from './SheetHeader';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Link2, List, Share2, X } from 'lucide-react';
 import { copyText, forumUrl, shareForumPage } from '../lib/native';
@@ -137,7 +138,7 @@ export function ReplyShareSheet({ reply, title, close }: { reply: ReaderReply; t
     onCancel={event => { event.preventDefault(); close(); }}
     onClick={event => { if (event.target === event.currentTarget) close(); }}>
     <section>
-      <header><strong>{t('分享评论')}</strong><button type="button" aria-label={t('关闭分享')} onClick={close}><X size={20}/></button></header>
+      <SheetHeader onDismiss={close}><strong>{t('分享评论')}</strong><button type="button" aria-label={t('关闭分享')} onClick={close}><X size={20}/></button></SheetHeader>
       <p>{label}{level ? ' · Lv' + level + '+' : ''}</p>
       <button type="button" onClick={() => { close(); void copyText(url); }}><Link2 size={19}/>{t('复制评论链接')}</button>
       {excerpt && <button type="button" onClick={() => { close(); void copyText(`${label}《${title}》「${excerpt}」\n${url}`, 'text'); }}><Copy size={19}/>{t('带摘要复制')}</button>}

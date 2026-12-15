@@ -1,3 +1,4 @@
+import { SheetHeader } from './SheetHeader';
 import { useLayoutEffect, useRef, useState } from 'react';
 import PrivacyPanel from './PrivacyPanel';
 import { ShieldCheck, ArrowLeft, Bell, BookOpen, CalendarCheck, Check, ChevronRight, CircleHelp, FileArchive, Gift, Info, Languages, Mail, MessageCircle, Monitor, Moon, Newspaper, PencilLine, Settings2, Shirt, Sun, Trophy, UsersRound, WalletCards, X } from 'lucide-react';
@@ -63,5 +64,5 @@ export default function AppPanels({ screen, user, appearance, onAppearance, onBa
 
 export function ContentLinkSheet({ ref, url, onClose }: { ref?: React.Ref<HTMLDivElement>; url: string; onClose: () => void }) {
   const { t } = useUiText();
-  return <div ref={ref} className="oo-link-sheet" role="dialog" aria-modal="true" aria-label={t("内容链接")}><button type="button" className="oo-link-shade" aria-label={t("关闭链接")} onClick={onClose} /><section><header><h2>{t("内容链接")}</h2><button type="button" aria-label={t("关闭")} onClick={onClose}><X size={21} /></button></header><p>{t("帖子中引用的站外内容")}</p><textarea aria-label={t("链接地址")} readOnly value={url} onFocus={event => event.currentTarget.select()} /><button type="button" className="oo-link-copy" onClick={() => void copyText(url)}>{t("复制链接")}</button></section></div>;
+  return <div ref={ref} className="oo-link-sheet" role="dialog" aria-modal="true" aria-label={t("内容链接")}><button type="button" className="oo-link-shade" aria-label={t("关闭链接")} onClick={onClose} /><section><SheetHeader onDismiss={onClose}><h2>{t("内容链接")}</h2><button type="button" aria-label={t("关闭")} onClick={onClose}><X size={21} /></button></SheetHeader><p>{t("帖子中引用的站外内容")}</p><textarea aria-label={t("链接地址")} readOnly value={url} onFocus={event => event.currentTarget.select()} /><button type="button" className="oo-link-copy" onClick={() => void copyText(url)}>{t("复制链接")}</button></section></div>;
 }

@@ -52,9 +52,9 @@
 .oo-forum-profile-reply { padding: 15px; margin: 10px 0; border: 1px solid var(--oo-outline); border-radius: 15px; background: var(--oo-surface); }.oo-forum-profile-reply > div:first-child { display: flex; justify-content: space-between; align-items: center; gap: 10px; }.oo-forum-profile-reply time { color: var(--oo-secondary); font-size: 11px; }.oo-forum-reply-preview h3 { margin: 12px 0 0; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }.oo-forum-reply-preview p { margin: 10px 0 0; font-size: 13px; line-height: 1.9; overflow-wrap: anywhere; }.oo-forum-reply-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }.oo-forum-reply-actions > button { flex: 1; width: auto; }
 
 /* The forum supplies the destinations and counts; only their presentation is local. */
-.oo-forum-scroll { position: relative; padding: 10px 12px calc(24px + env(safe-area-inset-bottom,0px)); }
-.oo-forum-toolbar > strong { font-weight: 650; }
-.oo-forum-scroll > .oo-forum-group { border: 0; border-radius: 18px; padding: 15px; }
+.oo-forum-scroll { position: relative; padding: 8px 8px calc(24px + env(safe-area-inset-bottom,0px)); }
+.oo-forum-toolbar > strong { font-size: 18px; font-weight: 600; }
+.oo-forum-scroll > .oo-forum-group { border: 0; border-radius: 14px; padding: 12px; }
 .oo-forum-group > :is(.oo-forum-heading,.oo-forum-text,.oo-hub):first-child { margin-top: 0; }
 .oo-forum-group > :last-child { margin-bottom: 0; }
 .oo-forum-group > .oo-forum-heading:first-child { line-height: 1.48; }
@@ -177,3 +177,13 @@
 /* The last successful write and a subsequent refresh error can coexist.
    Keep the refresh action on top; the earlier receipt stays in the list. */
 .oo-forum-scroll > .oo-forum-error[role=alert] ~ .oo-forum-notice { position: static; }
+
+.oo-forum-scroll .oo-forum-link { min-height: 48px; text-align: start; }
+.oo-forum-navigation.oo-hub { border-radius: 14px; margin-block: 0 8px; padding: 8px; }
+.oo-forum-navigation.oo-hub > div > .oo-hub-item:not(.is-current) { background: transparent; }
+.oo-forum-navigation.oo-hub > div > .oo-hub-item:enabled:active,
+.oo-forum-scroll .oo-forum-link:enabled:active { background: var(--oo-primary-soft); color: var(--oo-primary-strong); }
+@media (prefers-reduced-motion: no-preference) {
+  .oo-hub-item { transition: transform .16s, color .16s, background-color .16s; }
+  .oo-hub-item:enabled:active { transform: scale(.97); }
+}

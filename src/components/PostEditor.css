@@ -8,7 +8,7 @@
 .oo-editor-header small svg { display: inline-block; vertical-align: -2px; margin-right: 5px; }
 .oo-editor-header > .oo-editor-jump { display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 4px; border-radius: 22px; color: var(--oo-primary-strong); font-weight: 500; }
 .oo-editor-header > .oo-editor-jump:active { background: var(--oo-primary-soft); }
-.oo-editor-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px 14px calc(30px + env(safe-area-inset-bottom,0px)); }
+.oo-editor-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 10px 8px calc(30px + env(safe-area-inset-bottom,0px)); }
 .oo-editor-status { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 44px; color: var(--oo-secondary); font-size: 13px; }
 .oo-editor-error { margin: 0 0 13px; padding: 12px; border-radius: 7px; background: var(--oo-danger-surface); color: var(--oo-danger); font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
 .oo-editor-notice { padding: 14px; background: var(--oo-surface); border: 1px solid var(--oo-outline); border-radius: 8px; margin-bottom: 13px; font-size: 13px; line-height: 1.8; }
@@ -20,11 +20,11 @@
 .oo-editor-field input, .oo-editor-field textarea, .oo-editor-field select, .oo-editor-format-options input, .oo-editor-format-options select { display: block; width: 100%; min-width: 0; min-height: 44px; padding: 10px; border: 1px solid var(--oo-outline); border-radius: 6px; background: var(--oo-surface); color: var(--oo-text); font-size: 14px; line-height: 1.6; }
 .oo-editor-field select[multiple] { min-height: 110px; }
 .oo-editor-field textarea { resize: vertical; }
-.oo-editor-title-field, .oo-editor-summary-field { padding: 12px 14px; border-radius: 16px; background: var(--oo-surface); }
+.oo-editor-title-field, .oo-editor-summary-field { padding: 12px; border-radius: 12px; background: var(--oo-surface); }
 .oo-editor-title-field:focus-within, .oo-editor-summary-field:focus-within { box-shadow: inset 0 0 0 2px var(--oo-primary); }
 .oo-editor-title-field > label, .oo-editor-summary-field > label { display: flex; align-items: center; justify-content: space-between; color: var(--oo-text); font-size: 14px; font-weight: 600; }
 .oo-editor-title-field input, .oo-editor-summary-field textarea { border: 0; padding: 0; outline: none; border-radius: 0; }
-.oo-editor-title-field input { font-size: 18px; font-weight: 500; min-height: 36px; }
+.oo-editor-title-field input { font-size: 19px; font-weight: 600; min-height: 44px; }
 .oo-editor-summary-field textarea { font-size: 15px; resize: none; }
 .oo-editor-summary-field .oo-editor-help { margin: 5px 0 0; line-height: 1.55; }
 .oo-editor-metadata { border: 1px solid var(--oo-outline); border-radius: 16px; padding: 0 13px; margin-bottom: 16px; background: var(--oo-surface); }
@@ -72,7 +72,7 @@
 .oo-editor-tools button[aria-expanded="true"] { color: var(--oo-primary-strong); background: var(--oo-primary-soft); }
 @media (min-width: 660px) { .oo-editor-tools { grid-template-columns: repeat(14, minmax(0, 1fr)); } }
 .oo-editor-tools button:active { background: var(--oo-surface-high); color: var(--oo-primary-strong); }
-.oo-editor-body { display: block; width: 100%; min-height: 310px; padding: 13px 11px; border: 1px solid var(--oo-outline); border-top: 0; border-radius: 0 0 16px 16px; outline: none; background: var(--oo-surface); color: var(--oo-text); font: 14px/1.9 ui-monospace,SFMono-Regular,Consolas,monospace; resize: vertical; }
+.oo-editor-body { display: block; width: 100%; min-height: 310px; padding: 13px 11px; border: 1px solid var(--oo-outline); border-top: 0; border-radius: 0 0 16px 16px; outline: none; background: var(--oo-surface); color: var(--oo-text); font: inherit; font-size: 16px; line-height: 1.7; resize: vertical; }
 .oo-editor-body:focus { border-color: var(--oo-primary); }
 .oo-editor-format-options { position: relative; padding: 15px 14px; border: 1px solid var(--oo-outline); background: var(--oo-surface-high); }
 .oo-editor-format-options label { display: block; margin: 0 0 12px; font-size: 12px; line-height: 1.8; }
@@ -155,4 +155,19 @@
 @media (min-width: 680px) {
   .oo-editor-compare { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .oo-editor-compare .oo-editor-body, .oo-editor-compare .oo-editor-preview { height: 45vh; min-height: 270px; }
+}
+
+/* Keep every tool tappable on small displays without reducing its icon size. */
+@media (max-width: 331px) { .oo-editor-tools { grid-template-columns: repeat(5, minmax(0,1fr)); } }
+.oo-editor-media > summary, .oo-editor-metadata > summary { min-height: 48px; font-size: 15px; }
+.oo-editor-media, .oo-editor-metadata { border-radius: 12px; }
+.oo-editor-tools button:enabled:active { background: var(--oo-primary-soft); }
+.oo-editor-title-field:focus-within, .oo-editor-summary-field:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--oo-primary-strong);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .oo-editor-choice > span, .oo-editor-event > span, .oo-editor-choices button {
+    transition: border-color .16s, color .16s, background-color .16s;
+  }
+  .oo-editor-tools button:enabled:active { transform: scale(.91); }
 }

@@ -1,61 +1,93 @@
+.oo-cool-profile { container-type: inline-size; font-size: 1rem; }
+.oo-cool-profile .oo-cool-profile-toolbar {
+  height: auto; min-height: calc(56px + env(safe-area-inset-top, 0px));
+  margin-bottom: 8px; padding-inline-start: 16px; overflow-wrap: anywhere;
+}
+.oo-cool-profile .oo-cool-profile-toolbar > button {
+  max-width: 65%; background: transparent; padding-inline: 8px; font-size: .875rem;
+}
+.oo-cool-profile .oo-cool-profile-toolbar > h1 { font-size: 1.125rem; }
+.oo-cool-profile :is(.oo-profile-overview, .oo-profile-collection, .oo-profile-links) {
+  min-height: 0; margin-bottom: 8px; border: 0; border-radius: 12px; background: var(--oo-surface);
+}
 .oo-cool-profile .oo-profile-overview {
-  align-items: stretch; padding: 16px; gap: 14px; min-height: 0; border: 0;
-  background: var(--oo-surface);
-  background-image: linear-gradient(115deg, var(--oo-primary-soft), transparent 92%);
+  align-items: stretch; padding: 14px 12px 12px; gap: 12px; overflow-wrap: anywhere;
 }
-.oo-profile-intro { display: flex; align-items: center; gap: 13px; }
+.oo-profile-intro { display: flex; align-items: center; gap: 12px; }
 .oo-profile-intro > span, .oo-profile-overview .oo-cool-profile-identity .oo-profile-avatar {
-  display: grid; place-items: center; flex: none; width: 52px; height: 52px;
-  border-radius: 50%; background: var(--oo-surface); color: var(--oo-primary-strong);
-  box-shadow: 0 0 0 1px var(--oo-outline);
+  display: grid; place-items: center; flex: none; width: 48px; height: 48px;
+  border-radius: 50%; background: var(--oo-primary-soft); color: var(--oo-primary-strong);
 }
-.oo-profile-intro > div { min-width: 0; overflow-wrap: anywhere; }
-.oo-profile-intro strong { font-size: 18px; line-height: 1.45; font-weight: 650; }
-.oo-profile-intro p { margin: 2px 0 0; font-size: 13px; line-height: 1.55; color: var(--oo-secondary); }
-.oo-profile-entry { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.oo-profile-intro strong { font-size: 1.0625rem; line-height: 1.4; font-weight: 600; }
+.oo-profile-intro p { margin: 2px 0 0; font-size: .8125rem; line-height: 1.45; color: var(--oo-secondary); }
+.oo-profile-entry { display: grid; grid-template-columns: minmax(0, 200px) minmax(30%, auto); justify-content: center; gap: 8px; }
 .oo-profile-entry button, .oo-profile-overview .oo-profile-edit {
-  margin: 0; padding: 9px 12px; min-height: 44px; border: 1px solid var(--oo-outline);
-  width: 100%; max-width: none; background: var(--oo-surface); color: var(--oo-primary-strong);
-  border-radius: 24px; line-height: 1.5; font-size: 14px; font-weight: 600; overflow-wrap: anywhere;
+  min-height: 44px; min-width: 0; padding: 8px 10px; border: 0; background: transparent;
+  color: var(--oo-primary-strong); border-radius: 22px; line-height: 1.45;
+  font-size: .875rem; font-weight: 550; overflow-wrap: anywhere;
 }
-.oo-profile-entry .oo-cool-login-button { background: var(--oo-primary); color: white; border-color: transparent; }
-.oo-profile-overview .oo-profile-edit { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.oo-profile-entry .oo-cool-login-button {
+  width: 100%; max-width: none; background: var(--oo-primary); color: white; font-size: .9375rem;
+}
+.oo-cool-profile .oo-profile-overview.is-member {
+  display: grid; grid-template-columns: minmax(0, 1fr) fit-content(38%); align-items: center; gap: 8px;
+  padding: 14px 12px; min-height: 0;
+}
+.oo-profile-overview .oo-profile-edit {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; background: var(--oo-primary-soft);
+}
 .oo-cool-profile .oo-profile-overview.is-member > .oo-cool-profile-identity {
-  min-height: 54px; padding: 0; gap: 12px; text-align: start; border-radius: 12px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 10px;
+  min-height: 52px; padding: 0; text-align: start; border-radius: 8px;
 }
-.oo-profile-overview .oo-cool-profile-identity strong { font-weight: 650; text-align: start; }
-.oo-profile-overview .oo-cool-profile-identity > .oo-profile-identity-action { padding-inline: 0; font-size: 13px; background: transparent; }
-.oo-profile-overview .oo-cool-profile-identity strong > small { color: var(--oo-primary-strong); background: var(--oo-surface); font-size: 12px; }
-.oo-cool-profile .oo-profile-wallet { margin-bottom: 12px; border: 0; padding: 14px 16px; text-align: start; overflow-wrap: anywhere; }
-.oo-profile-wallet .oo-profile-wallet-icon { border-radius: 15px; background: #fff1da; color: #9a5504; }
-.dark .oo-profile-wallet .oo-profile-wallet-icon { background: #402f1d; color: #ffd39b; }
-.oo-cool-profile .oo-profile-collection { border: 0; padding-bottom: 0; }
-.oo-profile-collection > button > .oo-profile-feature-icon[data-icon=saved] { color: #935303; background: #fff1da; }
-.oo-profile-collection > button > .oo-profile-feature-icon:is([data-icon=events],[data-icon=history]) { color: #06756d; background: #dff6ef; }
-.oo-profile-collection > button > .oo-profile-feature-icon:is([data-icon=wardrobe],[data-icon=night]) { color: #6c44ad; background: #f1eafd; }
-.dark .oo-profile-collection > button > .oo-profile-feature-icon[data-icon=saved] { color: #ffd39b; background: #402f1d; }
-.dark .oo-profile-collection > button > .oo-profile-feature-icon:is([data-icon=events],[data-icon=history]) { color: #99e5d6; background: #123630; }
-.dark .oo-profile-collection > button > .oo-profile-feature-icon:is([data-icon=wardrobe],[data-icon=night]) { color: #d9bcff; background: #35294d; }
-.oo-profile-links {
-  grid-column: 1/-1; display: grid; grid-template-columns: minmax(0,1fr);
-  padding: 2px 16px 4px; margin-top: 4px; border-top: 1px solid var(--oo-outline);
+.oo-profile-overview .oo-cool-profile-identity .oo-profile-avatar { grid-row: 1 / 3; }
+.oo-profile-overview .oo-cool-profile-identity strong {
+  flex-direction: row; align-items: center; flex-wrap: wrap; gap: 3px 6px;
+  font-size: 1.0625rem; font-weight: 600; text-align: start;
 }
+.oo-profile-overview .oo-cool-profile-identity strong > small {
+  color: var(--oo-primary-strong); background: var(--oo-primary-soft);
+  margin: 0; padding: 1px 5px; font-size: .75rem; border-radius: 5px; max-width: 100%;
+}
+.oo-profile-overview .oo-cool-profile-identity > .oo-profile-identity-action {
+  max-width: none; padding: 0; font-size: .8125rem; font-weight: 400; color: var(--oo-secondary); background: transparent;
+}
+.oo-cool-profile .oo-profile-collection { row-gap: 0; padding: 4px 0; }
+.oo-cool-profile .oo-profile-collection > button {
+  gap: 5px; min-height: 68px; justify-content: flex-start; padding: 10px 2px 7px; border-radius: 10px;
+}
+.oo-cool-profile .oo-profile-collection > button > span { font-size: .875rem; line-height: 1.45; text-wrap: balance; }
+.oo-cool-profile .oo-profile-collection > button > .oo-profile-feature-icon {
+  width: 26px; height: 26px; background: transparent; color: var(--oo-accent, var(--oo-primary-strong));
+}
+.oo-profile-feature-icon:is([data-icon=follow],[data-icon=tools]) { --oo-accent: #008696; }
+.oo-profile-feature-icon:is([data-icon=history],[data-icon=night]) { --oo-accent: #8450ca; }
+.oo-profile-feature-icon:is([data-icon=events],[data-icon=replies],[data-icon=day]) { --oo-accent: #cf4c32; }
+.dark .oo-profile-feature-icon:is([data-icon=follow],[data-icon=tools]) { --oo-accent: #6bd9e1; }
+.dark .oo-profile-feature-icon:is([data-icon=history],[data-icon=night]) { --oo-accent: #c6a5ff; }
+.dark .oo-profile-feature-icon:is([data-icon=events],[data-icon=replies],[data-icon=day]) { --oo-accent: #ffa78b; }
+.oo-profile-links { padding-inline: 12px; }
 .oo-profile-links button {
-  display: flex; align-items: center; gap: 10px; border: 0; text-align: start;
-  width: 100%; min-height: 54px; padding: 9px 0; color: var(--oo-text);
-  font-size: 15px; line-height: 1.45; background: transparent;
+  display: flex; align-items: center; gap: 12px; border: 0; text-align: start;
+  width: 100%; min-height: 50px; margin: 0; padding: 8px 0; color: var(--oo-text);
+  font-size: .9375rem; line-height: 1.45; background: transparent; border-radius: 0;
 }
 .oo-profile-links button + button { border-top: 1px solid var(--oo-outline); }
-.oo-profile-links button svg { color: var(--oo-secondary); }
-.oo-profile-links button svg:first-child { color: var(--oo-primary-strong); }
-.oo-profile-links button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.oo-profile-links bdi { max-width: 38%; font-size: 13px; color: var(--oo-secondary); overflow-wrap: anywhere; }
-.oo-profile-overview button:active { opacity: .75; }
-@media (max-width: 359px) {
-  .oo-cool-profile .oo-profile-overview { padding: 14px 12px; }
-  .oo-profile-intro { gap: 10px; }
+.oo-profile-links button > svg:last-child { color: var(--oo-secondary); }
+.oo-profile-links button > :first-child { color: var(--oo-primary-strong); }
+.oo-profile-links button > span:not(.oo-profile-wallet-icon) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.oo-profile-links .oo-profile-wallet-icon { width: 20px; height: 20px; background: transparent; }
+.oo-profile-links .oo-profile-wallet > span:nth-child(2) { gap: 2px; }
+.oo-profile-links .oo-profile-wallet strong { font-size: inherit; font-weight: 400; }
+.oo-profile-links .oo-profile-wallet small { font-size: .75rem; }
+.oo-profile-links bdi { max-width: 38%; font-size: .8125rem; color: var(--oo-secondary); overflow-wrap: anywhere; }
+.oo-cool-profile button:enabled:active { opacity: .8; }
+.oo-cool-profile button:focus-visible { outline: 2px solid var(--oo-primary-strong); outline-offset: 1px; }
+@container (max-width: 18.5em) {
+  .oo-cool-profile .oo-profile-collection { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .oo-cool-profile .oo-profile-overview.is-member { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .oo-profile-overview button, .oo-profile-links button { transition: transform .15s ease-out, opacity .15s; }
-  .oo-profile-overview button:active, .oo-profile-links button:active { transform: scale(.98); }
+  .oo-profile-overview button, .oo-profile-links button { transition: transform .16s cubic-bezier(.2,0,0,1), opacity .16s; }
+  .oo-profile-overview button:enabled:active, .oo-profile-links button:enabled:active { transform: scale(.98); }
 }

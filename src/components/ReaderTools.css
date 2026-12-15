@@ -45,6 +45,6 @@
   transform-origin: center; touch-action: none; -webkit-user-drag: none;
 }
 @media (prefers-reduced-motion:no-preference) {
-  .oo-reader-share-sheet[open] { animation: oo-reader-rise .18s ease-out; }
-  @keyframes oo-reader-rise { from { transform: translateY(20%); opacity: 0; } }
+  .oo-reader-share-sheet[open] { animation: oo-reader-rise .24s cubic-bezier(.2,0,0,1); }
+  @keyframes oo-reader-rise { from { transform: translateY(100%); } }
 }

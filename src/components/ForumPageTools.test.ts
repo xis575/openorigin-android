@@ -62,4 +62,39 @@ describe('社区页面明确操作按钮', () => {
     await open(); await mount(false); const event = new Event('openorigin:back', { cancelable: true }); await act(async () => { window.dispatchEvent(event); });
     expect(event.defaultPrevented).toBe(false); expect(parentBack).toHaveBeenCalledOnce(); expect(trigger().disabled).toBe(true);
   });
+
+  it('设置页把菜单挂在当前页面而非工具栏，点击对应分区不提交、不分享', async () => {
+    const page = document.createElement('section');
+    page.className = 'oo-forum-page';
+    page.dataset.settings = '';
+    const bar = document.createElement('header');
+    bar.className = 'oo-forum-toolbar';
+    const scroll = document.createElement('div');
+    scroll.className = 'oo-forum-scroll';
+    scroll.innerHTML = '<form class="oo-forum-form is-profile-edit"><button>保存资料</button></form>' +
+      '<section class="oo-forum-group"><details class="oo-security-row"></details></section>';
+    const jump = vi.fn();
+    Object.defineProperty(scroll.lastElementChild!, 'scrollIntoView', { value: jump });
+    host.replaceWith(page);
+    bar.append(host);
+    page.append(bar, scroll);
+    try {
+      await mount();
+      await act(async () => trigger().click());
+      const sheet = page.querySelector(':scope > .oo-forum-tools-shade')!;
+      expect(sheet).toBeTruthy();
+      expect(bar.contains(sheet)).toBe(false);
+      expect(scroll.hasAttribute('inert')).toBe(true);
+      expect(bar.hasAttribute('inert')).toBe(true);
+      expect(Array.from(sheet.querySelectorAll('[data-page-tool]'), node => node.textContent)).toEqual(['个人资料', '账号与安全']);
+      await act(async () => sheet.querySelector<HTMLButtonElement>('[data-page-tool="security"]')!.click());
+      expect(jump).toHaveBeenCalledOnce();
+      expect(scroll.hasAttribute('inert')).toBe(false);
+      expect(bar.hasAttribute('inert')).toBe(false);
+      expect(document.activeElement).toBe(trigger());
+      expect(copyText).not.toHaveBeenCalled();
+      expect(shareForumPage).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+    } finally { page.replaceWith(host); }
+  });
 });

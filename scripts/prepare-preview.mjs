@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve, relative, sep } from 'node:path';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const kind = { version: '1.5.16', code: 34, id: 'link.openorigin.app.preview', name: 'openorigin 预览' };
+const kind = { version: '1.5.17', code: 35, id: 'link.openorigin.app.preview', name: 'openorigin 预览' };
 const config = await readFile(resolve(root, 'android/app/build.gradle'), 'utf8');
 if (!config.includes("versionName '" + kind.version + "'") ||
     !config.split(/\r?\n/).some(line => line.trim() === 'versionCode ' + kind.code)) {

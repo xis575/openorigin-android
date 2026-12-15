@@ -213,3 +213,9 @@ button svg { flex-shrink: 0; }
 @media (min-width: 541px) { .oo-app { box-shadow: 0 0 70px #18181b12; } }
 @media (max-width: 359px) { .oo-main { padding-left: 15px; padding-right: 15px; } .oo-shortcuts { gap: 4px; } .oo-category-grid { gap: 9px; } .oo-category-card { padding: 13px; } .oo-filter-strip { margin-right: -15px; padding-right: 15px; } .oo-feed-tabs { gap: 15px; } .oo-welcome h1 { font-size: 25px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition-duration: .01ms !important; } }
+
+/* Phone landscape and split-screen: don't leave inactive side gutters around
+   the whole route stack. Reading width on portrait/tablet remains bounded. */
+@media (min-width: 541px) and (max-height: 500px) and (max-width: 1024px) {
+  .oo-app { max-width: none; }
+}

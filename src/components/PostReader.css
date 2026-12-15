@@ -11,7 +11,7 @@
   padding-bottom: var(--oo-dock-height, calc(49px + env(safe-area-inset-bottom, 0px)));
   scroll-padding-bottom: var(--oo-dock-height, calc(49px + env(safe-area-inset-bottom, 0px)));
 }
-.oo-reader-post { background: var(--oo-surface); padding: 16px; }
+.oo-reader-post { background: var(--oo-surface); padding: 14px 12px; }
 .oo-reader-author-row { display: flex; align-items: center; gap: 10px; min-height: 38px; margin-bottom: 16px; }
 .oo-reader-avatar { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 50%; padding: 0; border: none; overflow: hidden; background: var(--oo-surface-high); color: var(--oo-secondary); font-size: 14px; }
 .oo-reader-avatar:disabled { opacity: 1; }
@@ -24,7 +24,7 @@
 .oo-reader-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 16px; }
 .oo-reader-tags > button { display: inline-flex; gap: 3px; align-items: center; min-height: 27px; padding: 0; font-size: 12px; line-height: 1.5; border: none; background: transparent; color: var(--oo-primary-strong); }
 .oo-reader-summary { margin: 0 0 18px; padding: 11px 12px; border-radius: 4px; color: var(--oo-secondary); background: var(--oo-surface-high); font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; }
-.oo-reader-body { font-size: 16px; line-height: 1.85; color: var(--oo-text); overflow-wrap: anywhere; }
+.oo-reader-body { font-size: 16px; line-height: 1.72; color: var(--oo-text); overflow-wrap: anywhere; }
 .oo-reader-body p { margin: 0 0 16px; line-height: inherit; }
 .oo-reader-body h1, .oo-reader-body h2, .oo-reader-body h3 { margin: 26px 0 12px; font-size: 19px; line-height: 1.6; font-weight: 600; }
 .oo-reader-body h4, .oo-reader-body h5, .oo-reader-body h6 { margin: 23px 0 10px; font-size: 17px; line-height: 1.6; font-weight: 600; }
@@ -176,4 +176,11 @@
   .oo-reader-bottom > button { transition: transform .16s, color .18s, background-color .18s; }
   .oo-reader-bottom > button:enabled:active { transform: scale(.94); }
   .oo-reader-bottom > .oo-reader-reply-entry:enabled:active { transform: scale(.98); background-color: var(--oo-primary-soft); }
+}
+
+.oo-reader-menu > button { min-height: 48px; }
+.oo-reader-menu > button:enabled:active { color: var(--oo-primary-strong); background: var(--oo-primary-soft); }
+@media (prefers-reduced-motion: no-preference) {
+  .oo-reader-bottom button[aria-pressed=true] > svg { animation: oo-select-pop .24s ease-out; }
+  .oo-reader-reply-entry:enabled:active > svg { transform: rotate(-8deg); }
 }

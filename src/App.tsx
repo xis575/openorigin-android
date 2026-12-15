@@ -462,7 +462,7 @@ export default function App() {
     setClosingScreen(screen);
     // The animation drives completion. Bound the wait if the WebView cancels it.
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    exitTimer.current = window.setTimeout(finishBack, reduced ? 0 : 190);
+    exitTimer.current = window.setTimeout(finishBack, reduced ? 0 : 290);
   }
 
   useEffect(() => {
@@ -923,11 +923,14 @@ export default function App() {
     setNavHidden(false);
   }
 
+  const rootCovered = Boolean(readerPath || threadPath || pagePath || localScreen || registrationPath)
+    && !closingScreen && !editorPath;
+
   return (
     <NoticeReadProvider owner={homeRequest.afterAuth && (homeLoading || homeError) ? undefined : user?.profileUrl}>
     <VisitedTopicsProvider profile={home && !(homeRequest.afterAuth && (homeLoading || homeError)) ? user?.profileUrl ?? null : undefined}>
     <KonstaApp theme="material" dark safeAreas={false} className="oo-app">
-      <Page className={`oo-page${restored ? ' is-restored' : ''}${settle ? ' oo-settle-back' : ''}`}>
+      <Page data-root-covered={rootCovered || undefined} className={`oo-page${restored ? ' is-restored' : ''}${settle ? ' oo-settle-back' : ''}`}>
         <header ref={topbarRef} hidden={tab === 'profile'} inert={overlayOpen} aria-hidden={overlayOpen} className="oo-topbar">
           {tab === 'home' && <CommunityHeader {...searchBar} feed={isSearching ? undefined : feedMode} onFeed={changeFeed} />}
           {tab === 'categories' && <Navbar className="oo-navbar" title={t('发现板块')} titleClassName="oo-nav-title"
@@ -1016,7 +1019,7 @@ export default function App() {
               <ScreenRecovery onBack={() => closeScreen('page')}>{renderCommunityPage(path, !inactive)}</ScreenRecovery>
             </div>;
         })}
-        {editorPath && <div className={`oo-screen-enter${closingScreen === 'editor' ? ' is-closing' : ''}`} inert={authOpen || Boolean(registrationPath || contentLink)} aria-hidden={authOpen || Boolean(registrationPath || contentLink)}>
+        {editorPath && <div className={`oo-screen-enter oo-screen-modal${closingScreen === 'editor' ? ' is-closing' : ''}`} inert={authOpen || Boolean(registrationPath || contentLink)} aria-hidden={authOpen || Boolean(registrationPath || contentLink)}>
           <ScreenRecovery key={editorPath} onBack={() => closeScreen('editor')}>
             <PostEditor key={editorPath} path={editorPath} user={user ?? null} active={!authOpen && !registrationPath && !contentLink} onBack={() => closeScreen('editor')} onLogin={() => requestLogin(undefined, true)} onNavigate={openContent} />
           </ScreenRecovery>

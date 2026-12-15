@@ -27,7 +27,7 @@
 .oo-reply-report-sheet footer button:disabled { opacity: .52; }
 .oo-reply-report-sheet footer button.is-discard { color: var(--oo-danger); background: var(--oo-danger-surface); }
 @media (prefers-reduced-motion: no-preference) {
-  .oo-reply-report-sheet[open] { animation: oo-report-in 205ms cubic-bezier(.16,.84,.32,1); }
+  .oo-reply-report-sheet[open] { animation: oo-report-in 240ms cubic-bezier(.2,0,0,1); }
   .oo-reply-report-sheet button:active { transform: scale(.975); }
 }
-@keyframes oo-report-in { from { transform: translateY(35%); opacity: .4; } }
+@keyframes oo-report-in { from { transform: translateY(100%); } }

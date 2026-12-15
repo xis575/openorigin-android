@@ -1,3 +1,4 @@
+import { SheetHeader } from './SheetHeader';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Flag, LoaderCircle, X } from 'lucide-react';
@@ -71,8 +72,8 @@ export default function ReplyReport({ reply, page, onDismiss, onSent }: Props) {
   return createPortal(<dialog ref={dialog} aria-modal="true" aria-labelledby={title} className="oo-reply-report-sheet"
     onCancel={event => { event.preventDefault(); close(); }} onClick={e => { if (e.target === e.currentTarget) close(); }}>
     <form onSubmit={submit}>
-      <header><span><Flag size={19} /></span><h2 id={title}>{t('举报评论')}</h2>
-        <button type="button" disabled={busy} aria-label={t('关闭')} onClick={close}><X size={21}/></button></header>
+      <SheetHeader onDismiss={close} disabled={busy}><span><Flag size={19} /></span><h2 id={title}>{t('举报评论')}</h2>
+        <button type="button" disabled={busy} aria-label={t('关闭')} onClick={close}><X size={21}/></button></SheetHeader>
       <blockquote><strong>{reply.author}</strong>{reply.floor && <bdi>{reply.floor}</bdi>}
         {reply.excerpt && <p>{reply.excerpt}</p>}</blockquote>
       <label><span>{t('举报说明')}{field.maxLength && <small>{reason.length} / {field.maxLength}</small>}</span>

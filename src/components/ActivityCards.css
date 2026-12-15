@@ -9,29 +9,28 @@
 .oo-activity-icon[data-tone=amber] { --ink: #ae6005; --tint: #fff0d6; }
 .dark .oo-activity-icon { color: var(--tint); background: var(--ink); }
 .oo-activity-icon img { width: 100%; height: 100%; object-fit: cover; }
-.oo-inbox-updates { display: grid; min-width: 0; gap: 10px; }
+.oo-inbox-updates { display: grid; min-width: 0; gap: 8px; }
 .oo-forum-scroll .oo-forum-group.oo-notice-stack { background: transparent; padding: 0; border: 0; }
 .oo-forum-scroll .oo-notice-stack .oo-hub.is-filters { background: var(--oo-surface); }
 .oo-forum-scroll .oo-notice-stack .oo-hub.is-filters .is-current { background: var(--oo-primary-soft); box-shadow: none; }
 .oo-forum-message { margin-block: 10px; }
 .oo-activity-card.oo-inbox-row, .oo-activity-card.oo-forum-message-open {
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; width: 100%; padding: 14px 15px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; width: 100%; padding: 12px;
   color: var(--oo-text); background: var(--oo-surface); border: 1px solid transparent;
-  border-radius: 19px; text-align: start; box-shadow: 0 2px 6px #17284506; overflow-wrap: anywhere;
+  border-radius: 14px; text-align: start; overflow-wrap: anywhere;
 }
 .oo-activity-card.is-unread {
-  background: linear-gradient(115deg,var(--oo-primary-soft),transparent 65%),var(--oo-surface);
-  border-color: var(--oo-primary-soft);
+  background: var(--oo-surface);
 }
 .oo-activity-card .oo-activity-head { display: flex; align-items: center; gap: 10px; width: 100%; }
-.oo-activity-title { flex: 1; min-width: 0; font-size: 16px; font-weight: 650; line-height: 1.45; }
+.oo-activity-title { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; line-height: 1.5; }
 .oo-activity-card .oo-inbox-unread { flex: none; max-width: 32%; color: var(--oo-primary-strong); font-weight: 600; }
 .oo-activity-body { display: block; white-space: pre-line; font-size: 14px; line-height: 1.65; }
 .oo-inbox-updates .oo-activity-body { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .oo-activity-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; color: var(--oo-secondary); font-size: 12px; }
 .oo-activity-foot time, .oo-activity-go { display: inline-flex; gap: 4px; align-items: center; }
 .oo-activity-foot svg, .oo-growth-record svg { flex: none; }
-.oo-activity-go { margin-inline-start: auto; padding: 7px 9px 7px 13px; border-radius: 20px; color: var(--oo-primary-strong); background: var(--oo-primary-soft); font-size: 13px; font-weight: 600; }
+.oo-activity-go { margin-inline-start: auto; padding: 4px 0; color: var(--oo-primary-strong); font-size: 13px; font-weight: 500; }
 .oo-activity-card:focus-visible, .oo-growth-record:focus-visible { outline: 2px solid var(--oo-primary-strong); }
 button.oo-activity-card:active, button.oo-growth-record:active { opacity: .76; transform: scale(.985); }
 .oo-growth-timeline { list-style: none; padding: 0; margin: 4px 0; }
@@ -51,7 +50,7 @@ button.oo-activity-card:active, button.oo-growth-record:active { opacity: .76; t
 
 .oo-activity-card.oo-case-update { padding: 0; gap: 0; }
 .oo-case-main, .oo-case-secondary { width:100%; min-width:0; text-align:start; color:inherit; font:inherit; background:none; border:0; }
-.oo-case-main { display:grid; gap:10px; grid-template-columns:minmax(0,1fr); padding:14px 15px; border-radius:18px; }
+.oo-case-main { display:grid; gap:7px; grid-template-columns:minmax(0,1fr); padding:12px; border-radius:14px; }
 .oo-case-main:not([aria-expanded=false]) .oo-activity-body { display:block; overflow:visible; -webkit-line-clamp:unset; }
 .oo-inbox-updates .oo-activity-body.is-full { display:block; -webkit-line-clamp:unset; overflow:visible; }
 .oo-activity-card[aria-expanded=true] .oo-activity-go svg,
@@ -66,3 +65,11 @@ button.oo-activity-card:active, button.oo-growth-record:active { opacity: .76; t
 .oo-case-secondary svg:last-child { margin-inline-start:auto; }
 .oo-case-update button:active { opacity:.72; }
 .oo-case-update button:focus-visible { outline:2px solid var(--oo-primary-strong); outline-offset:-3px; }
+
+/* A single hit target per notification, including the trailing action.
+   No second raised "button" competing with the row. */
+.oo-activity-head .oo-activity-icon { width: 32px; height: 32px; border-radius: 50%; }
+.oo-activity-card.is-unread .oo-activity-title { font-weight: 700; }
+.oo-activity-card .oo-activity-foot time { font-variant-numeric: tabular-nums; }
+.oo-activity-card .oo-activity-go { min-height: 24px; }
+.oo-case-main:active { background-color: var(--oo-primary-soft); }

@@ -62,8 +62,7 @@
 .oo-inbox-tabs > button:focus-visible { outline-offset: -3px; }
 
 /* Opaque by default. No filters on lists, user text, input fields or media.
-   Never turn .oo-forum-toolbar into a containing block: its More panel covers
-   the entire page, so the backing layer belongs to the page instead. */
+   Forum tools render directly under the current screen, outside its toolbar. */
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   @media not (prefers-reduced-transparency: reduce) {
     :root {
@@ -136,7 +135,7 @@
 }
 :is(.oo-filter-screen, .oo-link-sheet, .oo-forum-tools-shade)[data-leaving] > * { pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .oo-filter-screen { animation: oo-screen-enter .22s cubic-bezier(.2,0,0,1); }
+  .oo-filter-screen { animation: oo-screen-enter .3s cubic-bezier(.2,0,0,1); }
   .oo-inbox-tabs::before { transition: transform .24s cubic-bezier(.2,0,0,1); }
   .oo-forum-indicator {
     opacity: calc(.8 + var(--oo-navigation-press, 0) * .2);
@@ -163,13 +162,63 @@
     animation: oo-scrim-in .16s ease-out;
   }
   .oo-link-sheet > section, .oo-forum-tools-panel { animation: oo-panel-in .24s cubic-bezier(.2,0,0,1); }
-  .oo-reader-menu { transform-origin: right top; animation: oo-pop-in .18s cubic-bezier(.2,0,0,1); }
+  .oo-reader-menu { transform-origin: right top; animation: oo-menu-open .22s cubic-bezier(.2,0,0,1); }
+  @keyframes oo-menu-open { from { transform: scale(.86); opacity: 0; } 64% { opacity: 1; } }
   .oo-thread-leave-shade > section, .oo-forum-dialog, .oo-editor-dialog,
   .oo-reader-leave-shade > section, .oo-coin-dialog, .oo-zip-dialog {
     animation: oo-pop-in .2s cubic-bezier(.2,0,0,1);
   }
   @keyframes oo-scrim-in { from { opacity: 0; } }
-  @keyframes oo-panel-in { from { opacity: .2; transform: translateY(32px); } }
+  @keyframes oo-panel-in { from { transform: translate3d(0,100%,0); } }
   @keyframes oo-pop-in { from { opacity: .2; transform: scale(.955); } }
   @keyframes oo-select-pop { 45% { transform: translateY(-1px) scale(1.1); } }
 }
+
+/* Konsta applies z-10 to every button. Keep it a self-contained layer (the
+   ripple needs it) without promoting it over sticky bars, dialogs or menus.
+   Do not isolate whole scroll views: some contain viewport-level panels. */
+.oo-page .k-button { z-index: 0; }
+.oo-screen-enter.is-closing > * { pointer-events: none; }
+.oo-page .oo-reader-toast { z-index: 4; pointer-events: none; }
+.oo-page .oo-reader-menu {
+  max-height: calc(100% - 60px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.oo-link-sheet { justify-content: center; padding-top: env(safe-area-inset-top, 0px); }
+.oo-link-sheet > section { max-width: 540px; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+.oo-link-shade { touch-action: none; }
+.oo-page :is(.oo-thread-leave-shade, .oo-editor-dialog-backdrop, .oo-reader-leave-shade) {
+  grid-template-rows: minmax(0, 1fr);
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Only shift the actual root content, never each card, the reply dock or
+     full-screen media. 'translate' keeps the scroll element's transform free. */
+  .oo-page > :is(.oo-main, .oo-topbar) {
+    transition: translate .22s cubic-bezier(.2,0,0,1);
+  }
+  .oo-page[data-root-covered] > :is(.oo-main, .oo-topbar) {
+    translate: -1.8% 0; transition-duration: var(--oo-motion-duration);
+  }
+  .oo-page :is(.oo-app-panel-row, .oo-forum-link, .oo-inbox-row, .oo-activity-card, .oo-security-row > summary,
+      .oo-editor-tools button, .oo-wallet-entry-link, .oo-about-repo-actions button, .oo-reader-menu button) {
+    transition: background-color .15s, color .15s, transform .16s cubic-bezier(.2,0,0,1);
+  }
+  .oo-page :is(.oo-forum-toolbar, .oo-reader-toolbar, .oo-thread-toolbar, .oo-editor-header,
+      .oo-about-toolbar, .oo-app-panel > header, .oo-language-page > header, .oo-wallet-toolbar,
+      .oo-ai-news-toolbar, .oo-treasure-toolbar) > button:enabled:active {
+    background-color: var(--oo-primary-soft); color: var(--oo-primary-strong); border-radius: 22px;
+  }
+  :is(.oo-security-row, .oo-forum-details, .oo-editor-media, .oo-editor-metadata)[open] > :not(summary),
+  .oo-case-summary, .oo-thread-inset, .oo-activity-body.is-full { animation: oo-content-reveal .18s cubic-bezier(.2,0,0,1); }
+  @keyframes oo-content-reveal { from { opacity: .4; transform: translateY(-4px); } }
+}
+
+.oo-sheet-grip { position: relative; touch-action: pan-x; user-select: none; cursor: grab; }
+.oo-sheet-grip:active { cursor: grabbing; }
+.oo-sheet-grip::before {
+  content: ''; position: absolute; inset-inline-start: calc(50% - 17px); top: 1px;
+  width: 34px; height: 4px; border-radius: 2px; background: var(--oo-outline); pointer-events: none;
+}
+.oo-forum-tools-panel > .oo-sheet-grip::before { top: 6px; }
+.oo-reply-report-sheet .oo-sheet-grip::before { content: none; }
+.oo-sheet-grip > button { cursor: pointer; }
