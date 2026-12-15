@@ -8,7 +8,7 @@ openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 A
 
 [下载与版本记录](https://github.com/xis575/openorigin-android/releases) · [报告问题](https://github.com/xis575/openorigin-android/issues) · [论坛](https://openorigin.link/)
 
-**最新正式版 1.5.16 · 构建 34**　[下载 Android APK](https://github.com/xis575/openorigin-android/releases/download/v1.5.16/openorigin-1.5.16-release.apk) · [更新说明与校验文件](https://github.com/xis575/openorigin-android/releases/tag/v1.5.16) · [论坛原帖](https://openorigin.link/msg?id=1067)
+**最新正式版 1.5.17 · 构建 35 · 2026-12-15**　[下载 Android APK](https://github.com/xis575/openorigin-android/releases/download/v1.5.17/openorigin-1.5.17-release.apk) · [更新说明与校验文件](https://github.com/xis575/openorigin-android/releases/tag/v1.5.17) · [论坛原帖](https://openorigin.link/msg?id=1067)
 
 已安装正式版可直接覆盖安装。进入「我的 → 设置 → 关于 App → 检查更新」可立即检查，无需逐版安装。开启自动检查后，应用启动或回到前台时会定期检查新版本。
 
@@ -25,6 +25,12 @@ openorigin 社区的 Android 客户端。使用 Konsta UI Material、React 和 A
 - **关于 App**：当前版本、开源许可与 GitHub 仓库；检查正式 Release，下载后由安卓系统确认安装。
 
 论坛功能使用 App 界面承接。系统文件选择、分享和 APK 安装使用 Android 自带界面；帖子中的站外引用提供复制链接操作。
+
+## 1.5.17 · 界面、弹层与转场优化
+
+- 首页、板块、搜索和消息列表采用更紧凑的布局。个人中心常用入口集中，页面操作优先显示对应功能。
+- 修复底层保存按钮盖住菜单的问题，打开菜单时背景不可交互。个人设置可直接定位资料与账号安全。
+- 底栏、二级页面和底部面板分别处理动效，支持下拉关闭、短拖回弹和减少动画。可从 1.5.16 直接覆盖升级。[验收记录](docs/VERIFICATION.md)
 
 ## 1.5.16 · 私信自动已读与草稿保护
 

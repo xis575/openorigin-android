@@ -2,6 +2,10 @@
 
 应用从 `release.config.json` 指定仓库的最新正式 GitHub Release 检查更新。仓库源码更新不会直接触发客户端下载；需要发布带 APK 的正式 Release。
 
+## 1.5.17 / 35 已正式发布 · 2026-12-15
+
+[正式版](https://github.com/xis575/openorigin-android/releases/tag/v1.5.17)基于 4ac095a。[源码检查](https://github.com/xis575/openorigin-android/actions/runs/49531450621)和[发布工作流](https://github.com/xis575/openorigin-android/actions/runs/49531985982)均通过。最新正式版指向 v1.5.17，公开 APK 与签名包一致。
+
 ## 1.5.16 / 34 已正式发布
 
 [正式版](https://github.com/xis575/openorigin-android/releases/tag/v1.5.16)基于 `c8af4c7`；[源码检查](https://github.com/xis575/openorigin-android/actions/runs/49525264051) 与[发布任务](https://github.com/xis575/openorigin-android/actions/runs/49525864760)均通过。应用内检查使用同一份 GitHub 最新正式版信息。1.5.15 仅为本地候选。
