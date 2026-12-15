@@ -82,6 +82,7 @@
   display: flex;
   flex-direction: column;
 }
+.oo-reader-bottom[hidden] { display: none; }
 .oo-reader-bottom {
   position: relative;
   display: flex;
@@ -136,6 +137,11 @@
 .oo-reader-action-error > div > button { min-height: 26px; margin-top: -4px; color: var(--oo-secondary); }
 .oo-reader-action-error > footer { display: flex; justify-content: flex-end; gap: 18px; }
 .oo-reader-action-panel { min-height: 0; max-height: 55vh; overflow: auto; overscroll-behavior: contain; padding: 10px 16px 13px; border-top: 1px solid var(--oo-outline); background: var(--oo-surface); }
+/* When replying, the composer replaces the toolbar at the bottom edge. */
+.oo-reader-action-panel[data-panel=reply] {
+  padding-bottom: calc(13px + env(safe-area-inset-bottom, 0px));
+  max-height: max(55vh, calc(300px + env(safe-area-inset-bottom, 0px)));
+}
 .oo-reader-action-panel > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; min-height: 33px; }
 .oo-reader-action-panel > header > strong { min-width: 0; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
 .oo-reader-action-panel > header > button { display: grid; place-items: center; flex-shrink: 0; width: 36px; height: 33px; border: none; background: transparent; color: var(--oo-secondary); }

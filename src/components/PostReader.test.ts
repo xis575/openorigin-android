@@ -92,6 +92,36 @@ describe('帖子互动界面与真实协议集成', () => {
     expect(openAppPage).not.toHaveBeenCalled();
   });
 
+  it('底栏只在撰写回复期间隐藏，收起后恢复继续编辑入口', async () => {
+    await render();
+    const toolbar = host.querySelector<HTMLElement>('.oo-reader-bottom')!;
+    const entry = toolbar.querySelector<HTMLButtonElement>('.oo-reader-reply-entry')!;
+    expect(toolbar.hidden).toBe(false);
+    await click(entry);
+    expect(toolbar.hidden).toBe(true);
+    expect(host.querySelector('.oo-reader-compose-actions button[type=submit]')).not.toBeNull();
+    await draft('保留我的草稿');
+    await click(button('收起编辑区'));
+    expect(toolbar.hidden).toBe(false);
+    expect(entry.textContent).toBe('继续编辑');
+    await click(entry);
+    expect(toolbar.hidden).toBe(true);
+    expect(host.querySelector('textarea')?.value).toBe('保留我的草稿');
+  });
+
+  it('回复评论、取消引用都不显示底栏，空输入返回时恢复', async () => {
+    await render();
+    const toolbar = host.querySelector<HTMLElement>('.oo-reader-bottom')!;
+    await click(host.querySelector<HTMLButtonElement>('.oo-reply-write')!);
+    expect(toolbar.hidden).toBe(true);
+    await click(host.querySelector<HTMLButtonElement>('.oo-reader-quote-target button')!);
+    expect(host.querySelector('.oo-reader-quote-target')).toBeNull();
+    expect(toolbar.hidden).toBe(true);
+    await act(async () => window.dispatchEvent(new Event('openorigin:back', { cancelable: true })));
+    expect(host.querySelector('.oo-reader-action-panel')).toBeNull();
+    expect(toolbar.hidden).toBe(false);
+  });
+
   it('收起过渡中立即重开：取消退出，不丢草稿也不误发', async () => {
     await render();
     const open = host.querySelector<HTMLButtonElement>('.oo-reader-reply-entry')!;
@@ -102,7 +132,8 @@ describe('帖子互动界面与真实协议集成', () => {
     Object.defineProperty(panel, 'animate', { value: () => exit });
     await click(button('收起编辑区'));
     expect(panel.inert).toBe(true);
-    await click(open);
+    expect(open.closest('footer')?.hidden).toBe(true);
+    await click(host.querySelector<HTMLButtonElement>('.oo-reply-write')!);
     expect(exit.cancel).toHaveBeenCalledOnce();
     await act(async () => exit.onfinish());
     expect(panel.inert).toBe(false);
@@ -128,6 +159,7 @@ describe('帖子互动界面与真实协议集成', () => {
     expect(data.get('quote_id')).toBe('17');
     expect(host.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('保留这段回复');
     expect(host.querySelector('.oo-reader-action-error')?.textContent).toContain('页面校验已失效');
+    expect(host.querySelector<HTMLElement>('.oo-reader-bottom')?.hidden).toBe(true);
     expect(host.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
     const refresh = Array.from(host.querySelectorAll<HTMLButtonElement>('.oo-reader-action-error button')).find((item) => item.textContent === '刷新核对')!;
     await click(refresh);
@@ -138,6 +170,7 @@ describe('帖子互动界面与真实协议集成', () => {
   it('评分选择只作为待提交值，确认响应才更新底栏评分', async () => {
     await render();
     await click(button('评分帖子'));
+    expect(host.querySelector<HTMLElement>('.oo-reader-bottom')?.hidden).toBe(false);
     await click(button('5 星'));
     expect(button('评分帖子').textContent).toBe('评分');
     fetchMock.mockResolvedValueOnce(json({ summary: { my_score: 5, avg: 4.5, count: 3, dist: { 5: 2 } } }));
